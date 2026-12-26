@@ -1,0 +1,9 @@
+name = "constrained-zeta-lean"
+version = "0.1.0"
+defaultTargets = ["ConstrainedZeta", "ConstrainedZetaBench"]
+
+[[lean_lib]]
+name = "ConstrainedZeta"
+
+[[lean_lib]]
+name = "ConstrainedZetaBench"
