@@ -47,8 +47,8 @@ jobs:
           lake update
           test "$(git -C .lake/packages/mathlib rev-parse HEAD)" = 0df444a360eaa60ab8c11dca51a86af692955474
           mapfile -t modules < <(awk '$1 == "import" && $2 ~ /^Mathlib\./ {print $2}' \
-            ../Analysis/*.lean ../scripts/*Regression.lean | sort -u)
-          test "${#modules[@]}" -ge 1
+            ../Analysis/*.lean ../scripts/*Regression.lean | tr -d '\r' | sort -u)
+          test "${#modules[@]}" -eq 57
           lake exe cache get "${modules[@]}"
 
       - name: Build, audit, replay and test
