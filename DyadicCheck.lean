@@ -4873,12 +4873,11 @@ theorem zoneU_large (c : ℝ) {T : ℝ} (hT : 0 ≤ T) : 1 < zoneU c T := by
 
 theorem zoneU_lower {c T : ℝ} (hc : 0 < c) (hT : 0 ≤ T) :
     28 ≤ zoneU c T * width c T ^ 2 := by
-  have hw := width_pos hT hc
   have h0 := zero_lt_one.trans_le (logSize_one hT)
   have h : 1 ≤ (sizeConst/c) * (1+T) * width c T := by
     rw [width, ← mul_div_assoc, le_div_iff₀ h0, one_mul]
-    convert logSize_linear hT using 1
-    field_simp
+    rw [mul_right_comm (sizeConst/c) (1+T) c, div_mul_cancel₀ _ hc.ne']
+    exact logSize_linear hT
   calc
     (28:ℝ) ≤ 28 * ((sizeConst/c) * (1+T) * width c T)^2 :=
       le_mul_of_one_le_right (by norm_num) (one_le_pow₀ h)
@@ -5096,5 +5095,163 @@ theorem ris_gain {s : ℂ} {k l d : ℕ} (N : ℝ)
 #print axioms smoothK_two
 #print axioms smoothK_tail
 #print axioms ris_gain
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set MeasureTheory
+open scoped Interval
+
+def tailMass := ∫ t : ℝ, (1+t^2)⁻¹
+
+theorem tailMass_nonneg : 0 ≤ tailMass :=
+  integral_nonneg fun _ => by positivity
+
+theorem set_tail_bound {S : Set ℝ} (hS : MeasurableSet S) {f : ℝ → ℂ}
+    {C : ℝ} (hC : 0 ≤ C) (hb : ∀ t ∈ S, ‖f t‖ ≤ C * (1+t^2)⁻¹) :
+    ‖∫ t in S, f t‖ ≤ C * tailMass := by
+  have hi := integrable_inv_one_add_sq.const_mul C
+  unfold tailMass
+  rw [← integral_const_mul]
+  refine (norm_integral_le_of_norm_le hi.integrableOn ?_).trans
+    (setIntegral_le_integral hi (Eventually.of_forall fun t => by
+      change 0 ≤ C * (1+t^2)⁻¹
+      positivity))
+  filter_upwards [ae_restrict_mem hS] with t ht using hb t ht
+
+theorem rect_bound {f : ℂ → ℂ} {a T C : ℝ}
+    (ha : 0 ≤ a) (ha' : a ≤ 1) (hT : 0 ≤ T) (hC : 0 ≤ C)
+    (hi : Integrable (fun t : ℝ => f (line 1 t)))
+    (hd : ∀ z : ℂ, a ≤ z.re → z.re ≤ 1 → |z.im| ≤ T → DifferentiableAt ℂ f z)
+    (hv : ∀ t : ℝ, |t| ≤ T → ‖f (line a t)‖ ≤ C * (1+t^2)⁻¹)
+    (hh : ∀ z : ℂ, a ≤ z.re → z.re ≤ 1 → |z.im| = T → ‖f z‖ ≤ C)
+    (ht : ∀ t : ℝ, T ≤ |t| → ‖f (line 1 t)‖ ≤ C * (1+t^2)⁻¹) :
+    ‖∫ t : ℝ, f (line 1 t)‖ ≤ (2*tailMass + 2) * C := by
+  have hT' : -T ≤ T := by linarith
+  have hv' : ‖∫ t in -T..T, f (line a t)‖ ≤ C * tailMass := by
+    rw [intervalIntegral.integral_of_le hT']
+    exact set_tail_bound measurableSet_Ioc hC fun t h => hv t (abs_le.mpr ⟨h.1.le,h.2⟩)
+  have he' (v : ℝ) (hv : |v| = T) : ‖∫ x in a..1, f (line x v)‖ ≤ C := by
+    refine (intervalIntegral.norm_integral_le_of_norm_le_const (C := C) (fun x hx => ?_)).trans ?_
+    · rw [uIoc_of_le ha'] at hx
+      exact hh _ (by rw [line_re]; exact hx.1.le) (by rw [line_re]; exact hx.2)
+        (by rw [line_im]; exact hv)
+    · rw [abs_of_nonneg (by linarith : 0 ≤ 1-a)]
+      exact mul_le_of_le_one_right hC (by linarith)
+  have hb := integral_boundary_rect_eq_zero_of_differentiableOn f ⟨a,-T⟩ ⟨1,T⟩ (by
+    intro z hz
+    have hzr : z.re ∈ [[a,(1:ℝ)]] := hz.1
+    have hzi : z.im ∈ [[-T,T]] := hz.2
+    rw [uIcc_of_le ha'] at hzr
+    rw [uIcc_of_le hT'] at hzi
+    exact (hd z hzr.1 hzr.2 (abs_le.mpr hzi)).differentiableWithinAt)
+  simp only [smul_eq_mul] at hb
+  let U := (∫ x in a..1, f (line x (-T))) - ∫ x in a..1, f (line x T)
+  have hU : ‖U‖ ≤ 2*C := by
+    refine (norm_sub_le _ _).trans ?_
+    linarith [he' (-T) (by rw [abs_neg, abs_of_nonneg hT]), he' T (abs_of_nonneg hT)]
+  have hk : I * (∫ t in -T..T, f (line 1 t)) =
+      I * (∫ t in -T..T, f (line a t)) - U := by
+    change U + I * (∫ t in -T..T, f (line 1 t)) - I * (∫ t in -T..T, f (line a t)) = 0 at hb
+    exact eq_sub_of_add_eq' (sub_eq_zero.mp hb)
+  have hk' := (congrArg norm hk).le.trans (norm_sub_le _ _)
+  rw [norm_mul, norm_I, one_mul, norm_mul, norm_I, one_mul,
+    intervalIntegral.integral_of_le hT'] at hk'
+  have ht' : ‖∫ t in (Ioc (-T) T)ᶜ, f (line 1 t)‖ ≤ C * tailMass := by
+    refine set_tail_bound measurableSet_Ioc.compl hC fun t h => ht t ?_
+    by_contra! he
+    exact h ⟨(abs_lt.mp he).1,(abs_lt.mp he).2.le⟩
+  rw [← integral_add_compl (measurableSet_Ioc (a := -T) (b := T)) hi]
+  refine (norm_add_le _ _).trans ?_
+  linarith only [hk',ht',hv',hU]
+
+#print axioms rect_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex MeasureTheory
+
+theorem edge_mono {c t T : ℝ} (hc : 0 < c) (ht : 0 ≤ t) (hT : t ≤ T) :
+    leftEdge c t ≤ leftEdge c T := by
+  have hp := dirMajor_pos 2
+  have hm : logSize t ≤ logSize T := by
+    unfold logSize logMax diskMax
+    gcongr
+  have hw : width c T ≤ width c t := div_le_div_of_nonneg_left hc.le
+    (zero_lt_one.trans_le (logSize_one ht)) hm
+  unfold leftEdge
+  linarith
+
+theorem zone_point {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re) (hr : s.re ≤ 2) :
+    ‖Lright s‖ ≤ zoneL c * stripBase s.im ^ 171 :=
+  zone_bound hc hc' hf (abs_nonneg s.im) le_rfl
+    ((edge_mono hc (abs_nonneg _) hs).trans hl) hr
+
+theorem zone_ris_diff {c T N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hN : 0 < N) (d : ℕ) {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re) :
+    DifferentiableAt ℂ (risIntegrand d N) s := by
+  have hT := (abs_nonneg _).trans hs
+  have hp : 0 < s.re := by linarith [edge_gt hc hc' hT]
+  exact (differentiableAt_id.const_cpow (.inl (ofReal_ne_zero.mpr hN.ne'))).mul
+    ((smoothK_diff d hp).mul (zone_diff hc hc' hf hT hs hl))
+
+def zoneScale (c : ℝ) := smoothC 172 * zoneL c
+
+theorem zoneScale_pos (c : ℝ) : 0 < zoneScale c :=
+  mul_pos (smoothC_pos _) (zoneL_pos _)
+
+theorem zone_ris_bound {c T σ N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hN : 1 ≤ N) {d l : ℕ} (hd : 172+l ≤ d) {s : ℂ} (hs : |s.im| ≤ T)
+    (hl : leftEdge c T ≤ s.re) (hr : s.re ≤ σ) (hu : σ ≤ 2)
+    (ht : l = 0 ∨ 2*(172+(l:ℝ)) ≤ |s.im|) :
+    ‖risIntegrand d N s‖ ≤ ((1/2:ℝ)^l * N^σ * zoneScale c) * (1+s.im^2)⁻¹ := by
+  have hp : 1/2 ≤ s.re := by linarith [edge_gt hc hc' ((abs_nonneg _).trans hs)]
+  have hp' : 0 < s.re := by linarith
+  have hg : ‖smoothK d s‖ ≤ (1/2:ℝ)^l * ‖smoothK 172 s‖ := by
+    rcases ht with h|h
+    · subst l
+      rw [pow_zero, one_mul]
+      exact smoothK_anti hp' hd
+    · exact smoothK_tail hp' hd (by simpa using h)
+  have h := ris_bound hN hp hr (zone_point hc hc' hf hs hl (hr.trans hu))
+  refine (ris_gain N hg).trans ?_
+  unfold zoneScale
+  simp only [mul_assoc] at h ⊢
+  exact mul_le_mul_of_nonneg_left h (by positivity)
+
+theorem zone_right_line {c σ N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hN : 1 ≤ N) {d : ℕ} (hd : 172 ≤ d)
+    {s : ℂ} (hl : 1 ≤ s.re) (hr : s.re ≤ σ) (hu : σ ≤ 2) :
+    ‖risIntegrand d N s‖ ≤ (N^σ * zoneScale c) * (1+s.im^2)⁻¹ := by
+  simpa only [pow_zero, one_mul] using
+    zone_ris_bound hc hc' hf hN (d := d) (l := 0) hd (s := s) (T := |s.im|) le_rfl
+      ((edge_lt hc (abs_nonneg s.im)).le.trans hl) hr hu (.inl rfl)
+
+theorem zone_line_int {c N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hN : 1 ≤ N) {d : ℕ} (hd : 172 ≤ d) :
+    Integrable (fun t : ℝ => risIntegrand d N (line 1 t)) := by
+  refine line_int (C := N^(1:ℝ) * zoneScale c) (fun z h => ?_) (fun z h => ?_)
+  · exact zone_ris_diff hc hc' hf (zero_lt_one.trans_le hN) d (s := z) le_rfl
+      ((edge_lt hc (abs_nonneg z.im)).le.trans h.ge)
+  · exact zone_right_line hc hc' hf hN hd h.ge h.le (by norm_num)
+
+theorem zone_line {c N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hN : 1 ≤ N) {d : ℕ} (hd : 172 ≤ d) :
+    risSum d N = (1 / (2 * Real.pi) : ℝ) •
+      (∫ t : ℝ, risIntegrand d N (line 1 t)) := by
+  have hv : (∫ t : ℝ, risIntegrand d N (line 2 t)) =
+      (∫ t : ℝ, risIntegrand d N (line 1 t)) := by
+    refine vertical_shift (C := N^(2:ℝ) * zoneScale c) (by norm_num : (1:ℝ) ≤ 2)
+      (fun z ha _ => ?_) (fun z ha hb => zone_right_line hc hc' hf hN hd ha hb le_rfl)
+    exact zone_ris_diff hc hc' hf (zero_lt_one.trans_le hN) d (s := z) le_rfl
+      ((edge_lt hc (abs_nonneg z.im)).le.trans ha)
+  rw [risSum_integral (by omega : 0 < d) (zero_lt_one.trans_le hN), hv]
+
+#print axioms zone_ris_bound
+#print axioms zone_line
 end RoundTwo
 end
