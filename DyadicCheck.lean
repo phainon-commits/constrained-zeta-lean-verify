@@ -6734,3 +6734,398 @@ theorem constant_blocks_iff_RH : ConstantBlocks ↔ RiemannHypothesis := by
 #print axioms constant_blocks_iff_RH
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset
+
+theorem mesh_decay (q : ℕ) (hq : 0 < q) (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
+    {l : ℝ} (hl : 0 < l) (lo : l ≤ r^q) (ne : 1-r^q ≠ 0) (k : ℕ) :
+    ∀ n, |1 - kernel q r (k+1) n| ≤ l⁻¹ * (1-l)^k := by
+  have hl' : l ≤ 1 := lo.trans (pow_le_one₀ hr hr'.le)
+  have hL : 1 ≤ l⁻¹ := (one_le_inv₀ hl).mpr hl'
+  have hU : den q r ≤ (q:ℝ) := by
+    calc
+      _ ≤ ∑ _j ∈ range q, (1:ℝ) := sum_le_sum fun _ _ => pow_le_one₀ hr hr'.le
+      _ = _ := by simp
+  have hD : (q:ℝ) * l ≤ den q r := by
+    calc
+      _ = ∑ _j ∈ range q, l := by simp
+      _ ≤ _ := sum_le_sum fun _ hj =>
+        lo.trans (pow_le_pow_of_le_one hr hr'.le (mem_range.mp hj).le)
+  have hp : (0:ℝ) < q := Nat.cast_pos.mpr hq
+  have hd : 0 < den q r := lt_of_lt_of_le (by positivity) hD
+  induction k with
+  | zero =>
+    intro n
+    rw [pow_zero,mul_one]
+    have non (i : ℕ) : 0 ≤ kernel q r 0 i := by
+      simp only [kernel,grid]
+      split <;> positivity
+    have ha : 0 ≤ kernel q r 1 n := by
+      apply le_of_mul_le_mul_left _ hd
+      rw [mul_zero,normalized q r ne 0]
+      exact sum_nonneg fun j _ => mul_nonneg (pow_nonneg hr _) (non _)
+    have hb : kernel q r 1 n ≤ l⁻¹ := by
+      apply le_of_mul_le_mul_left _ hd
+      rw [normalized q r ne 0,← div_eq_mul_inv, le_div_iff₀ hl]
+      refine le_trans (mul_le_mul_of_nonneg_right ?_ hl.le) hD
+      refine le_trans ?_ (kernel_window q hq r hr' ne 0 n).le
+      exact sum_le_sum fun j _ => mul_le_of_le_one_left (non _) (pow_le_one₀ hr hr'.le)
+    rw [abs_le]
+    constructor <;> linarith
+  | succ k ih =>
+    intro n
+    have eq : den q r * (1 - kernel q r (k+1+1) n) =
+        ∑ j ∈ range q, (r^j - l) * (1 - kernel q r (k+1) (n+j)) := by
+      rw [mul_sub, mul_one, normalized q r ne]
+      have hw := kernel_window q hq r hr' ne (k+1) n
+      unfold window at hw
+      simp only [sub_mul, mul_sub, mul_one, sum_sub_distrib, ← mul_sum, hw, shiftSum, den]
+      simp only [sum_const, card_range, nsmul_eq_mul]
+      ring
+    apply le_of_mul_le_mul_left _ hd
+    rw [← abs_of_pos hd, ← abs_mul, abs_of_pos hd, eq]
+    refine le_trans (abs_sum_le_sum_abs _ _) ?_
+    calc
+      _ ≤ ∑ j ∈ range q, (r^j - l) * (l⁻¹ * (1-l)^k) := by
+        apply sum_le_sum
+        intro j hj
+        have hh : 0 ≤ r^j - l :=
+          sub_nonneg.mpr (lo.trans (pow_le_pow_of_le_one hr hr'.le (mem_range.mp hj).le))
+        rw [abs_mul, abs_of_nonneg hh]
+        exact mul_le_mul_of_nonneg_left (ih _) hh
+      _ = (den q r - (q:ℝ)*l) * (l⁻¹ * (1-l)^k) := by
+        rw [← sum_mul, sum_sub_distrib]
+        simp only [sum_const, card_range, nsmul_eq_mul, den]
+        ring
+      _ ≤ den q r * (l⁻¹ * (1-l)^(k+1)) := by
+        have hle : den q r - (q:ℝ)*l ≤ den q r * (1-l) := by
+          linarith [mul_le_mul_of_nonneg_right hU hl.le]
+        have hz : 0 ≤ 1-l := sub_nonneg.mpr hl'
+        refine (mul_le_mul_of_nonneg_right hle (by positivity : 0 ≤ l⁻¹ * (1-l)^k)).trans ?_
+        exact le_of_eq (by rw [pow_succ]; ring)
+
+#print axioms mesh_decay
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset
+
+theorem scaled_edge (w : ℕ → ℕ → ℝ) (r v : ℝ) (N k : ℕ) (a : ℕ → ℝ) :
+    edge r (fun i j => v * w i j) N k a = v * edge r w N k a := by
+  induction k generalizing a with
+  | zero => simp [edge]
+  | succ k ih =>
+    rw [edge,edge,ih]
+    ring
+
+theorem row_cost {t : ℝ} (ht : 0 ≤ t) (ht' : t < 1)
+    (N D : ℕ) (a : ℕ → ℝ) : (1-t)^D * cost t (rows D a) N ≤ cost t a N := by
+  induction D generalizing a with
+  | zero => simp [rows]
+  | succ D ih =>
+    rw [rows,pow_succ',mul_assoc]
+    exact (mul_le_mul_of_nonneg_left (ih (inc a)) (sub_nonneg.mpr ht'.le)).trans
+      (cost_step t ht ht' a N)
+
+theorem mesh_edge {r t R A : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
+    (ht : 0 ≤ t) (ht' : t < 1) (hR : 0 ≤ R) (hprod : r = R*t)
+    (hgap : 1-r = 2*(1-t)) (hA : 0 < A) (w : ℕ → ℕ → ℝ)
+    (hw : ∀ h n, |w (h+1) n| ≤ 2*A)
+    (N D k : ℕ) (a : ℕ → ℝ) :
+    (1-r)^D * |edge r w N k (rows D a)| ≤
+      2*A*(2:ℝ)^(D+k) * R^N * cost t a N := by
+  have hb (i n : ℕ) : |A⁻¹ * w (i+1) n| ≤ 2 := by
+    rw [abs_mul,abs_of_pos (inv_pos.mpr hA),inv_mul_le_iff₀ hA, mul_comm A]
+    exact hw i n
+  have hf := edge_bound r t R hr hr' ht ht' hR hprod hgap
+    (fun i j => A⁻¹ * w i j) hb N k (rows D a)
+  rw [scaled_edge,abs_mul,abs_of_pos (inv_pos.mpr hA),inv_mul_le_iff₀ hA] at hf
+  have hcost := cost_nn t ht (rows D a) N
+  have hh : |edge r w N k (rows D a)| ≤ A*(2 * (2:ℝ)^k * R^N * cost t (rows D a) N) :=
+    hf.trans (by gcongr; linarith)
+  calc
+    _ ≤ (1-r)^D * (A*(2 * (2:ℝ)^k * R^N * cost t (rows D a) N)) :=
+      mul_le_mul_of_nonneg_left hh (pow_nonneg (sub_nonneg.mpr hr'.le) _)
+    _ = 2*A*(2:ℝ)^(D+k)*R^N * ((1-t)^D * cost t (rows D a) N) := by
+      rw [hgap,mul_pow,pow_add]; ring
+    _ ≤ _ := mul_le_mul_of_nonneg_left (row_cost ht ht' N D a) (by positivity)
+
+theorem rows_add (a : ℕ → ℝ) (D k : ℕ) :
+    rows k (rows D a) = rows (D+k) a := by
+  induction k with
+  | zero => rfl
+  | succ k ih => rw [rows_step,ih,← Nat.add_assoc,rows_step a]
+
+#print axioms mesh_edge
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset
+
+theorem mesh_weighted {q N k : ℕ} {r M b : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
+    (hq : 0 < q) (a : ℕ → ℝ) (hM : 0 ≤ M) (hb : 0 ≤ b)
+    (size : ∀ n < N, |a n| ≤ M)
+    (small : ∀ n, |1 - kernel q r k n| ≤ b)
+    (test : ∀ n < N, q ∣ n+1 → rows k a n ≤ 0) :
+    (∑ n ∈ range N, r^n * a n) ≤ b * M * (1-r)⁻¹ + |edge r (kernel q r) N k a| := by
+  have h0 : weighted r (rows k a) (grid q) N ≤ 0 := by
+    apply sum_nonpos
+    intro n hn
+    by_cases hd : q ∣ n+1
+    · rw [grid, if_pos hd]
+      exact mul_nonpos_of_nonneg_of_nonpos (by positivity) (test n (mem_range.mp hn) hd)
+    · simp [grid,hd]
+  have h1 : weighted r a (kernel q r k) N ≤ |edge r (kernel q r) N k a| := by
+    rw [grid_transfer q r (sub_ne_zero.mpr (pow_lt_one₀ hr hr' hq.ne').ne')]
+    exact (add_le_of_nonpos_left (mul_nonpos_of_nonneg_of_nonpos
+      (pow_nonneg (sub_nonneg.mpr hr'.le) k) h0)).trans (le_abs_self _)
+  have h2 : den N r ≤ (1-r)⁻¹ :=
+    geometric_bound N _ _ hr hr' (inv_mul_cancel₀ (sub_pos.mpr hr').ne').ge
+  refine le_trans ?_ (add_le_add (mul_le_mul_of_nonneg_left h2 (by positivity :
+    0 ≤ b*M)) h1)
+  unfold den weighted
+  rw [mul_sum,← sum_add_distrib]
+  refine sum_le_sum fun n hn => ?_
+  have ht : (1-kernel q r k n) * a n ≤ b*M := by
+    refine (le_abs_self _).trans ?_
+    rw [abs_mul]
+    exact mul_le_mul (small n) (size n (mem_range.mp hn)) (abs_nonneg _) hb
+  linarith [mul_le_mul_of_nonneg_left ht (pow_nonneg hr n)]
+
+theorem mesh_transfer {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
+    {r t R l M : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
+    (ht : 0 ≤ t) (ht' : t < 1) (hR : 0 ≤ R) (hprod : r = R*t)
+    (hgap : 1-r = 2*(1-t)) (hl : 0 < l) (lo : l ≤ r^q)
+    (hM : 0 ≤ M) (a : ℕ → ℝ) (size : ∀ n < N, |rows D a n| ≤ M)
+    (test : ∀ n < N, q ∣ n+1 → rows h a n ≤ 0) :
+    (∑ n ∈ range N, r^n * a n) ≤
+      (l⁻¹ * (1-l)^k * ((1-r)^D*M)) * (1-r)⁻¹ +
+       4*l⁻¹*2^h * R^N * cost t a N := by
+  have hl' : l ≤ 1 := lo.trans (pow_le_one₀ hr hr'.le)
+  have hL : 1 ≤ l⁻¹ := (one_le_inv₀ hl).mpr hl'
+  have hz : 0 ≤ 1-l := sub_nonneg.mpr hl'
+  have ne := sub_ne_zero.mpr (pow_lt_one₀ hr hr' hq.ne').ne'
+  have hb := mesh_decay q hq r hr hr' hl lo ne
+  have hw (i n : ℕ) : |kernel q r (i+1) n| ≤ 2*l⁻¹ := by
+    have hh := mul_le_of_le_one_right (inv_pos.mpr hl).le
+      (show (1-l)^i ≤ 1 from pow_le_one₀ hz (show 1-l ≤ 1 by linarith))
+    have hf := abs_le.mp ((hb i n).trans hh)
+    rw [abs_le]
+    constructor <;> linarith
+  have h1 := mesh_edge hr hr' ht ht' hR hprod hgap (inv_pos.mpr hl)
+    (fun _ _ => 1) (fun _ _ => by rw [abs_one]; linarith) N 0 D a
+  rw [zero_add,pow_zero,one_mul,rows] at h1
+  have h2 := mesh_edge hr hr' ht ht' hR hprod hgap (inv_pos.mpr hl)
+    _ hw N D (k+1) a
+  rw [hdk] at h2
+  have h3 := mesh_weighted hr hr' hq (rows D a) hM
+    (show 0 ≤ l⁻¹ * (1-l)^k by positivity) size (hb k)
+    (by rw [rows_add,hdk];exact test)
+  have h4 := exact_transfer r (fun _ _ => 1) (by intro i n; ring) N D a
+  simp only [weighted,mul_one] at h4
+  have h5 := pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (show D ≤ h by omega)
+  have hc := cost_nn t ht a N
+  have h6 : |edge r (fun _ _ => 1) N D a| ≤ 2*l⁻¹ *2^h*R^N * cost t a N :=
+    h1.trans (by gcongr)
+  rw [h4]
+  have hh := mul_le_mul_of_nonneg_left h3 (pow_nonneg (sub_nonneg.mpr hr'.le) D)
+  linarith only [hh,h2,h6,le_abs_self (edge r (fun _ _ => 1) N D a)]
+
+#print axioms mesh_transfer
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset
+
+theorem mesh_truncate {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
+    {r l M : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
+    (hl : 0 < l) (lo : l ≤ r^q) (cut : (r / ((1+r)/2))^N ≤ (1/2:ℝ)^(2*h))
+    (hM : 0 ≤ M) (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1)
+    (size : ∀ n < N, |rows D a n| ≤ M)
+    (test : ∀ n < N, q ∣ n+1 → rows h a n ≤ 0) (m : ℕ) :
+    (1-r) * (∑ n ∈ range (N+m), r^n * a n) ≤
+      l⁻¹ * (1-l)^k * ((1-r)^D*M) + 9*l⁻¹*(1/2:ℝ)^h := by
+  let t := (1+r)/2
+  let R := r / t
+  have ht : 0 < t := by unfold t; linarith
+  have ht' : t < 1 := by unfold t; linarith
+  have hR : 0 ≤ R := div_nonneg hr ht.le
+  have hprod : r = R*t := (div_mul_cancel₀ r ht.ne').symm
+  have hgap : 1-r = 2*(1-t) := by unfold t;ring
+  have hd : 0 < 1-r := sub_pos.mpr hr'
+  have hl' : l ≤ 1 := lo.trans (pow_le_one₀ hr hr'.le)
+  have hL : 1 ≤ l⁻¹ := (one_le_inv₀ hl).mpr hl'
+  have hu : (2:ℝ)^h * R^N ≤ (1/2:ℝ)^h := by
+    refine (mul_le_mul_of_nonneg_left cut (by positivity : 0 ≤ (2:ℝ)^h)).trans ?_
+    rw [pow_mul,← mul_pow,show (2:ℝ)*(1/2)^2=1/2 by norm_num]
+  have hc : (1-r) * cost t a N ≤ 2 := by
+    have hp := mul_le_mul_of_nonneg_left (cost_bound N t ht.le a small) (sub_nonneg.mpr ht'.le)
+    rw [geometric] at hp
+    rw [hgap]
+    linarith [pow_nonneg ht.le N]
+  have h1 := mesh_transfer hq hdk hr hr' ht.le ht' hR hprod hgap hl lo hM a size test
+  have h2 := mul_le_mul_of_nonneg_left h1 hd.le
+  rw [mul_add, mul_left_comm (1-r) _ (1-r)⁻¹,mul_inv_cancel₀ hd.ne',mul_one] at h2
+  have h3 := mul_le_mul_of_nonneg_left (mul_le_mul hu hc
+    (mul_nonneg hd.le (cost_nn t ht.le a N)) (by positivity)) (by positivity : 0 ≤ 4*l⁻¹)
+  have h4 : r^N ≤ l⁻¹ * (1/2:ℝ)^h := by
+    have he : r ≤ R := hprod.le.trans (mul_le_of_le_one_right hR ht'.le)
+    exact (pow_le_pow_left₀ hr he _).trans <|
+      (le_mul_of_one_le_left (pow_nonneg hR _) (show (1:ℝ) ≤ 2^h from one_le_pow₀ (by norm_num))).trans <| hu.trans (le_mul_of_one_le_left (by positivity) hL)
+  have h5 : (1-r)*(∑ n ∈ range m, r^(N+n)*a (N+n)) ≤ l⁻¹ * (1/2:ℝ)^h := by
+    calc
+      _ ≤ (1-r)*(r^N*den m r) := by
+        apply mul_le_mul_of_nonneg_left _ hd.le
+        unfold den
+        rw [mul_sum]
+        exact sum_le_sum fun n _ => by
+          rw [← pow_add]
+          exact mul_le_of_le_one_right (pow_nonneg hr _) ((le_abs_self _).trans (small _))
+      _ ≤ r^N := by
+        rw [mul_left_comm,geometric]
+        exact mul_le_of_le_one_right (pow_nonneg hr _) (sub_le_self _ (pow_nonneg hr _))
+      _ ≤ _ := h4
+  rw [sum_range_add,mul_add]
+  linarith only [h2,h3,h5]
+
+def excessSeq (e : ℝ) := fun n => (liouvilleSeq n - e * 1) / 2
+
+theorem mesh_G {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
+    {r l M e : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
+    (hl : 0 < l) (lo : l ≤ r^q) (cut : (r / ((1+r)/2))^N ≤ (1/2:ℝ)^(2*h))
+    (hM : 0 ≤ M) (he : 0 ≤ e) (he' : e ≤ 1)
+    (size : ∀ n < N, |rows D (excessSeq e) n| ≤ M)
+    (test : ∀ n < N, q ∣ n+1 → rows h liouvilleSeq n ≤ e * baseRow h n) :
+    (1-r) * G r ≤ e + 2 * (l⁻¹ * (1-l)^k * ((1-r)^D*M) + 9*l⁻¹*(1/2:ℝ)^h) := by
+  have hb (n : ℕ) : |excessSeq e n| ≤ 1 := by
+    have hh := abs_le.mp (liouville_size n)
+    rw [excessSeq,abs_le]
+    constructor <;> linarith
+  have hs : ∀ n < N, q ∣ n+1 → rows h (excessSeq e) n ≤ 0 := by
+    intro n hn hd
+    rw [excessSeq,shift_rows h liouvilleSeq (fun _ => 1) e]
+    exact div_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr (test n hn hd)) (by norm_num)
+  apply le_of_tendsto ((geometric_liouville hr hr').hasSum.tendsto_sum_nat.const_mul (1-r))
+  refine Filter.eventually_atTop.2 ⟨N,fun m hm => ?_⟩
+  obtain ⟨v, rfl⟩ := Nat.exists_eq_add_of_le hm
+  have hi := mesh_truncate hq hdk hr hr' hl lo cut hM _ hb size hs v
+  have hd := mul_le_mul_of_nonneg_left (sub_le_self 1 (pow_nonneg hr (N+v))) he
+  rw [← geometric] at hd
+  have eq : (∑ n ∈ range (N+v), r^n * liouvilleSeq n) =
+      2 * (∑ n ∈ range (N+v), r^n * excessSeq e n) + e * den (N+v) r := by
+    unfold den
+    rw [mul_sum,mul_sum,← sum_add_distrib]
+    apply sum_congr rfl
+    intro n _
+    unfold excessSeq
+    ring
+  dsimp only
+  rw [eq]
+  linarith only [hi,hd]
+
+#print axioms mesh_truncate
+#print axioms mesh_G
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Filter
+
+def ShortAt (m L h : ℕ) : Prop :=
+  ∀ j : ℕ, 1 ≤ j → j ≤ h / L →
+    rows h liouvilleSeq (j*2^h-1) ≤
+      ((2:ℝ)^h)^(-alpha m) * baseRow h (j*2^h-1)
+
+def ShortOften (m L : ℕ) : Prop :=
+  ∀ᶠ k : ℕ in atTop, ∃ h ≥ k, h ≤ k+L ∧ ShortAt m L h
+
+theorem mesh_choice {m L : ℕ} (hw : ShortOften m L)
+    {A : ℝ} (hA : 0 < A) (M : ℕ) :
+    ∃ d : ℝ, 0 < d ∧ ∀ x : ℝ, 0 < x → x < d →
+      ∃ h ≥ M, ShortAt m L h ∧ A ≤ (2:ℝ)^h * x ∧ (2:ℝ)^h * x ≤ 2^(L+1)*A := by
+  classical
+  obtain ⟨K,hK⟩ := eventually_atTop.1 hw
+  refine ⟨A / (2:ℝ)^(K+M),by positivity,?_⟩
+  intro x hx hd
+  have ex : ∃ n : ℕ, A ≤ (2:ℝ)^n*x := by
+    obtain ⟨n, hn⟩ := pow_unbounded_of_one_lt (A/x) (show (1:ℝ) < 2 by norm_num)
+    exact ⟨n,((div_lt_iff₀ hx).mp hn).le⟩
+  let k := Nat.find ex
+  have hk : A ≤ (2:ℝ)^k*x := Nat.find_spec ex
+  have hl : K+M < k := by
+    by_contra! h
+    have hn := mul_le_mul_of_nonneg_right (pow_le_pow_right₀
+      (by norm_num : (1:ℝ) ≤ 2) h) hx.le
+    rw [lt_div_iff₀ (by positivity)] at hd
+    linarith
+  have hu : (2:ℝ)^k*x ≤ 2*A := by
+    have he : ¬ A ≤ (2:ℝ)^(k-1)*x := Nat.find_min ex (show k-1 < k by omega)
+    calc
+      _ = 2 * ((2:ℝ)^(k-1)*x) := by rw [← mul_assoc,← pow_succ',Nat.sub_add_cancel (by omega)]
+      _ ≤ _ := by linarith
+  obtain ⟨h,hk',hh,hs⟩ := hK k (by omega)
+  refine ⟨h,by omega,hs,hk.trans (mul_le_mul_of_nonneg_right
+    (pow_le_pow_right₀ (by norm_num) hk') hx.le),?_⟩
+  calc
+    _ ≤ (2:ℝ)^(k+L)*x := mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) hh) hx.le
+    _ = 2^L * ((2:ℝ)^k*x) := by rw [pow_add]; ring
+    _ ≤ 2^L * (2*A) := mul_le_mul_of_nonneg_left hu (by positivity)
+    _ = _ := by rw [pow_succ]; ring
+
+theorem mesh_samples {m L h : ℕ} (hs : ShortAt m L h) :
+    ∀ n < (2^h)*(h/L), 2^h ∣ n+1 →
+       rows h liouvilleSeq n ≤ ((2:ℝ)^h)^(-alpha m) * baseRow h n := by
+  intro n hn hd
+  obtain ⟨j,hj⟩ := hd
+  have hj0 : 1 ≤ j := by
+    by_contra! h
+    rw [show j=0 by omega,mul_zero] at hj
+    omega
+  have hj1 : j ≤ h/L := by
+    apply le_of_mul_le_mul_left _ (by positivity : 0 < 2^h)
+    rw [← hj]
+    omega
+  have he : j*2^h-1 = n := by rw [mul_comm]; omega
+  simpa only [he] using hs j hj0 hj1
+
+theorem mesh_cutoff {x : ℝ} {h L : ℕ} (hL : 1 ≤ L) (hh : 2*L ≤ h)
+    (hA : 8*(L:ℝ) ≤ (2:ℝ)^h * x) :
+    (Real.exp (-x) / ((1+Real.exp (-x))/2))^(2^h*(h/L)) ≤ (1/2:ℝ)^(2*h) := by
+  have he : Real.exp (-x) / ((1+Real.exp (-x))/2) ≤ Real.exp (-x/2) := by
+    rw [div_le_iff₀ (by positivity)]
+    have ha : Real.exp (-x/2)*Real.exp (-x/2) = Real.exp (-x) := by
+      rw [← Real.exp_add,show -x/2 + -x/2 = -x by ring]
+    have hb := mul_nonneg (Real.exp_pos (-x/2)).le (sq_nonneg (1-Real.exp (-x/2)))
+    nlinarith [congrArg (fun y : ℝ => Real.exp (-x/2)*y) ha]
+  have hn : h ≤ (h/L)*(2*L) := by
+    have h1 : L ≤ h/L*L := by
+      simpa using Nat.mul_le_mul_right L ((Nat.le_div_iff_mul_le hL).mpr
+        (show 1*L ≤ h by omega))
+    have h2 := Nat.div_add_mod h L
+    have h3 := Nat.mod_lt h hL
+    rw [Nat.mul_comm L (h/L)] at h2
+    rw [show h/L * (2*L) = 2*(h/L*L) by ring]
+    omega
+  have hn' : (h:ℝ) ≤ ((h/L:ℕ):ℝ)*(2*(L:ℝ)) := by exact_mod_cast hn
+  have hlog : Real.log 2 ≤ 1 := by linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ)<2)]
+  refine (pow_le_pow_left₀ (by positivity) he _).trans ?_
+  rw [← Real.exp_nat_mul, ← Real.rpow_natCast (1/2:ℝ) (2*h),
+    Real.rpow_def_of_pos (by norm_num : (0:ℝ)<1/2),Real.log_div (by norm_num) (by norm_num),
+    Real.log_one,Real.exp_le_exp]
+  push_cast
+  linarith [mul_le_mul_of_nonneg_right hA (Nat.cast_nonneg (α := ℝ) (h/L)),
+    mul_le_mul_of_nonneg_right hlog (Nat.cast_nonneg (α := ℝ) h)]
+
+#print axioms mesh_choice
+#print axioms mesh_cutoff
+end RoundTwo
+end
