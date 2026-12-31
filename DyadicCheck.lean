@@ -8424,12 +8424,14 @@ def logProfile (T : ℝ) (j : ℕ) (x : ℝ) := T*(Nat.factorial j:ℝ)/x^(j+1)
 
 theorem log_profile_step (T : ℝ) (j : ℕ) (x : ℝ) (hx : 0 < x) :
     HasDerivAt (logProfile T j) (-logProfile T (j+1) x) x := by
-  unfold logProfile
-  convert (hasDerivAt_const x (T*(Nat.factorial j:ℝ))).fun_div
-    (hasDerivAt_pow (j+1) x) (pow_ne_zero _ hx.ne') using 1
-  simp only [Nat.factorial_succ,Nat.cast_mul,Nat.cast_succ,Nat.add_sub_cancel,pow_succ]
-  field_simp
-  <;> ring
+  have he : -logProfile T (j+1) x =
+      (0*x^(j+1) - (T*(Nat.factorial j:ℝ))*(((j+1:ℕ):ℝ)*x^(j+1-1)))/(x^(j+1))^2 := by
+    simp only [logProfile,Nat.factorial_succ,Nat.cast_mul,Nat.cast_succ,Nat.add_sub_cancel,pow_succ]
+    field_simp
+    <;> ring
+  rw [he]
+  exact (hasDerivAt_const x (T*(Nat.factorial j:ℝ))).fun_div
+    (hasDerivAt_pow (j+1) x) (pow_ne_zero _ hx.ne')
 
 theorem log_profile {N a b : ℕ} {T : ℝ} (hN : 0 < N)
     (ha : N ≤ a) (hb : b ≤ 2*N) (hT : 0 < T) (k : ℕ) :
@@ -8535,6 +8537,7 @@ theorem osc_power (K : ℕ) :
     congr 1
     unfold δ
     field_simp
+    norm_num
   have hL : x^4 ≤ |t| := by
     apply (pow_le_pow_iff_left₀ (by positivity) (abs_nonneg t) (by decide : (4:ℕ) ≠ 0)).mp
     rw [← pow_mul]
@@ -8644,5 +8647,242 @@ theorem zetaBlock_small (s : ℂ) {N K : ℕ} {δ : ℝ} (hn : 1 ≤ N)
 
 #print axioms zetaBlock_basic
 #print axioms zetaBlock_small
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set Filter MeasureTheory
+
+def firstOnes (n : ℕ) : ℂ := if n=0 then 0 else 1
+
+theorem sum_firstOnes (f : ℕ → ℂ) (m : ℕ) :
+    ∑ k ∈ Finset.Icc 0 m, f k * firstOnes k = ∑ k ∈ Finset.Icc 1 m, f k := by
+  rw [Finset.Icc_eq_cons_Ioc (Nat.zero_le _), Finset.sum_cons,
+    ← Finset.Icc_add_one_left_eq_Ioc, firstOnes, if_pos rfl, mul_zero, zero_add]
+  refine Finset.sum_congr rfl fun k hk => ?_
+  rw [firstOnes, if_neg (show k ≠ 0 by have := (Finset.mem_Icc.mp hk).1;omega),mul_one]
+
+theorem prefix_firstOnes (m : ℕ) : ∑ k ∈ Finset.Icc 0 m, firstOnes k = (m:ℂ) := by
+  simpa [Nat.card_Icc] using sum_firstOnes (fun _ => 1) m
+
+theorem abel_prefix {s : ℂ} (hs : 0 < s.re) (m : ℕ) :
+    ∑ n ∈ Finset.Icc 1 m, (n:ℂ)^(-s) =
+      (m:ℂ)^(-s)*m - ∫ x in Ioc (1:ℝ) m, deriv (fun y : ℝ => (y:ℂ)^(-s)) x * (⌊x⌋₊:ℂ) := by
+  have hh : (-s).re < 0 := by rw [neg_re];linarith
+  have hi := integrableOn_Ici_iff_integrableOn_Ioi.mpr
+    (integrableOn_Ioi_deriv_ofReal_cpow zero_lt_one hh)
+  have hd (t : ℝ) (ht : t ∈ Icc (1:ℝ) (m:ℝ)) :
+      DifferentiableAt ℝ (fun y : ℝ => (y:ℂ)^(-s)) t :=
+    (hasDerivAt_ofReal_cpow_const (zero_lt_one.trans_le ht.1).ne'
+      (neg_ne_zero.mpr (ne_zero_of_re_pos hs))).differentiableAt
+  have h := sum_mul_eq_sub_integral_mul₀' firstOnes (by simp [firstOnes]) m hd
+    (hi.mono_set Icc_subset_Ici_self)
+  simp only [ofReal_natCast,prefix_firstOnes] at h
+  rw [← sum_firstOnes (fun n => (n:ℂ)^(-s)) m]
+  exact h
+
+def fracTail (s : ℂ) (m : ℝ) :=
+  ∫ x in Ioi m, fracWeight x * (x:ℂ)^(-(s+1))
+
+theorem frac_integrable {s : ℂ} (hs : 0 < s.re) :
+    IntegrableOn (fun x : ℝ => fracWeight x * (x:ℂ)^(-(s+1))) (Ioi 1) := by
+  have h : (-(s+1)).re < -1 := by rw [neg_re,add_re,one_re];linarith
+  exact (integrableOn_Ioi_cpow_of_lt h zero_lt_one).bdd_mul fracWeight_meas.aestronglyMeasurable
+    (Eventually.of_forall fracWeight_le)
+
+theorem frac_split {s : ℂ} (hs : 0 < s.re) {m : ℝ} (hm : 1 ≤ m) :
+    (∫ x in Ioc (1:ℝ) m, fracWeight x * (x:ℂ)^(-(s+1))) =
+      fracMellin s - fracTail s m := by
+  have hi := frac_integrable hs
+  rw [fracMellin_eq,fracTail,intervalIntegral.integral_Ioi_sub_Ioi hi hm,
+    intervalIntegral.integral_of_le hm]
+
+#print axioms abel_prefix
+#print axioms frac_split
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set Filter MeasureTheory
+
+theorem cut_derivative {s : ℂ} (hs : 0 < s.re) {x : ℝ} (hx : 1 < x) :
+    deriv (fun y : ℝ => (y:ℂ)^(-s)) x * (⌊x⌋₊:ℂ) =
+      (-s)*((x:ℂ)^(-s) - fracWeight x * (x:ℂ)^(-(s+1))) := by
+  have hp := zero_lt_one.trans hx
+  have hn : (x:ℂ) ≠ 0 := ofReal_ne_zero.mpr hp.ne'
+  have he : (x:ℂ)^(-s) = (x:ℂ)*(x:ℂ)^(-(s+1)) := by
+    rw [show -s = 1 + -(s+1) by ring, cpow_add _ _ hn, cpow_one]
+  rw [deriv_ofReal_cpow_const hp.ne' (neg_ne_zero.mpr <| ne_zero_of_re_pos hs),
+    show -s-1 = -(s+1) by ring,he,fracWeight,indicator_of_mem (show x ∈ Ioi 1 from hx)]
+  ring
+
+theorem cut_integral {s : ℂ} (hs : 0 < s.re) (hs1 : s ≠ 1) {m : ℝ} (hm : 1 ≤ m) :
+    (∫ x in Ioc (1:ℝ) m, deriv (fun y : ℝ => (y:ℂ)^(-s)) x * (⌊x⌋₊:ℂ)) =
+      (-s)*(((m:ℂ)^(-s)*m-1)/(1-s) - (fracMellin s - fracTail s m)) := by
+  have hc : (0:ℝ) ∉ uIcc 1 m := by rw [uIcc_of_le hm];simp
+  have hi : IntegrableOn (fun x : ℝ => (x:ℂ)^(-s)) (Ioc 1 m) :=
+    (intervalIntegrable_iff_integrableOn_Ioc_of_le hm).mp
+      (intervalIntegral.intervalIntegrable_cpow (Or.inr hc))
+  have hj := (frac_integrable hs).mono_set (show Ioc 1 m ⊆ Ioi 1 from Ioc_subset_Ioi_self)
+  have h1 : -s ≠ -1 := neg_ne_neg.mpr hs1
+  have hm0 : (m:ℂ) ≠ 0 := ofReal_ne_zero.mpr (zero_lt_one.trans_le hm).ne'
+  rw [setIntegral_congr_fun measurableSet_Ioc
+    (fun x hx => cut_derivative hs (show 1 < x from hx.1)),integral_const_mul,
+    integral_sub hi hj,frac_split hs hm,← intervalIntegral.integral_of_le hm,
+    integral_cpow (Or.inr ⟨h1,hc⟩),ofReal_one,one_cpow,cpow_add _ _ hm0,cpow_one,
+    show -s+1 = 1-s by ring]
+
+theorem zeta_truncation {s : ℂ} (hs : 0 < s.re) (hs1 : s ≠ 1)
+    {m : ℕ} (hm : 1 ≤ m) :
+    riemannZeta s = (∑ n ∈ Finset.Icc 1 m, (n:ℂ)^(-s)) +
+      (m:ℂ)^(-s)*m/(s-1) - s*fracTail s m := by
+  have he := regularZeta_formula hs
+  rw [regularZeta_eq (ne_zero_of_re_pos hs) hs1] at he
+  have hn := sub_ne_zero.mpr hs1
+  have hz : riemannZeta s = (s - s*(s-1)*fracMellin s)/(s-1) :=
+    (eq_div_iff hn).mpr ((mul_comm _ _).trans he)
+  rw [hz,abel_prefix hs m,cut_integral hs hs1 (by exact_mod_cast hm : 1 ≤ (m:ℝ)),
+    ofReal_natCast,show 1-s = -(s-1) by ring]
+  field_simp
+  <;> ring
+
+#print axioms cut_integral
+#print axioms zeta_truncation
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set Filter MeasureTheory
+
+theorem frac_tail_bound {s : ℂ} (hs : 1/2 ≤ s.re) {m : ℝ} (hm : 1 ≤ m) :
+    ‖fracTail s m‖ ≤ 2/Real.sqrt m := by
+  have hp := zero_lt_one.trans_le hm
+  have hlt : (-3/2:ℝ) < -1 := by norm_num
+  refine (norm_integral_le_of_norm_le (integrableOn_Ioi_rpow_of_lt hlt hp) ?_).trans ?_
+  · filter_upwards [ae_restrict_mem (measurableSet_Ioi (a := m))] with x hx
+    have hx1 : m < x := hx
+    rw [norm_mul, norm_cpow_eq_rpow_re_of_pos (hp.trans hx1), neg_re, add_re, one_re]
+    refine (mul_le_of_le_one_left (by positivity) (fracWeight_le x)).trans ?_
+    exact Real.rpow_le_rpow_of_exponent_le (hm.trans hx1.le) (by linarith)
+  · rw [integral_Ioi_rpow_of_lt hlt hp,show (-3/2:ℝ)+1 = -(1/2) by norm_num,
+      Real.rpow_neg hp.le,← Real.sqrt_eq_rpow,div_eq_mul_inv]
+    exact le_of_eq (by ring)
+
+theorem cut_pole_bound {s : ℂ} {m : ℕ} (hs : 1/2 ≤ s.re) (ht : 1 ≤ |s.im|)
+    (hm : 1 ≤ m) (hu : (m:ℝ) ≤ 2*|s.im|^2) :
+    ‖(m:ℂ)^(-s)*m/(s-1)‖ ≤ 2 := by
+  have h1 : 1 ≤ (m:ℝ) := by exact_mod_cast hm
+  have hp : 0 < ‖s-1‖ := lt_of_lt_of_le (zero_lt_one.trans_le ht)
+    (by simpa using abs_im_le_norm (s-1))
+  have hr : Real.sqrt m ≤ 2*|s.im| := by
+    have he := Real.sq_sqrt (Nat.cast_nonneg (α := ℝ) m)
+    nlinarith [Real.sqrt_nonneg m,abs_nonneg s.im]
+  rw [norm_div,norm_mul,norm_natCast_cpow_of_pos (show 0 < m from hm), neg_re,norm_natCast,
+    div_le_iff₀ hp]
+  calc
+    _ = (m:ℝ)^(1-s.re) := by
+      rw [sub_eq_add_neg,Real.rpow_add (zero_lt_one.trans_le h1),Real.rpow_one,mul_comm]
+    _ ≤ (m:ℝ)^((1:ℝ)/2) := Real.rpow_le_rpow_of_exponent_le h1 (by linarith)
+    _ ≤ _ := by
+      rw [← Real.sqrt_eq_rpow]
+      exact hr.trans (mul_le_mul_of_nonneg_left (by simpa using abs_im_le_norm (s-1))
+        (by norm_num))
+
+theorem cut_tail_bound {s : ℂ} {m : ℕ} (hs : 1/2 ≤ s.re) (hs' : s.re ≤ 2)
+    (ht : 1 ≤ |s.im|) (hm : 1 ≤ m) (hl : |s.im|^2 ≤ (m:ℝ)) :
+    ‖s*fracTail s m‖ ≤ 6 := by
+  have h1 : 1 ≤ (m:ℝ) := by exact_mod_cast hm
+  have hp : 0 < Real.sqrt m := Real.sqrt_pos.mpr (by linarith)
+  have hr : |s.im| ≤ Real.sqrt m :=
+    (Real.le_sqrt (abs_nonneg _) (Nat.cast_nonneg _)).mpr hl
+  have hn : ‖s‖ ≤ 3*Real.sqrt m := by
+    refine (norm_le_abs_re_add_abs_im s).trans ?_
+    rw [abs_of_nonneg (by linarith : 0 ≤ s.re)]
+    linarith
+  rw [norm_mul]
+  exact (mul_le_mul hn (frac_tail_bound hs h1) (norm_nonneg _) (by positivity)).trans_eq
+    (by field_simp <;> ring)
+
+#print axioms frac_tail_bound
+#print axioms cut_pole_bound
+#print axioms cut_tail_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Complex
+
+theorem dyadic_partial (s : ℂ) (J : ℕ) :
+    (∑ n ∈ Ico 1 (2^J), (n:ℂ)^(-s)) = ∑ j ∈ range J, zetaBlock s (2^j) := by
+  induction J with
+  | zero => simp
+  | succ J ih =>
+    rw [sum_range_succ,← ih,zetaBlock,pow_succ',sum_Ico_consecutive _
+      (show 1 ≤ (2:ℕ)^J from one_le_pow₀ (by decide)) (by omega)]
+
+theorem dyadic_truncation {s : ℂ} (hs : 1/2 ≤ s.re) (hs' : s.re ≤ 2)
+    (ht : 1 ≤ |s.im|) {J : ℕ} (hl : |s.im|^2 ≤ (2:ℝ)^J)
+    (hu : (2:ℝ)^J ≤ 2*|s.im|^2) :
+    ‖riemannZeta s‖ ≤ ‖∑ j ∈ range J, zetaBlock s (2^j)‖ + 9 := by
+  let m : ℕ := 2^J
+  have hm : 1 ≤ m := one_le_pow₀ (by decide)
+  have hl' : |s.im|^2 ≤ (m:ℝ) := by unfold m;push_cast;exact hl
+  have hu' : (m:ℝ) ≤ 2*|s.im|^2 := by unfold m;push_cast;exact hu
+  have hne : s ≠ 1 := by rintro rfl;norm_num at ht
+  have h1 : ‖(m:ℂ)^(-s)‖ ≤ 1 := by
+    rw [norm_natCast_cpow_of_pos (show 0 < m from hm),neg_re]
+    exact Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hm) (by linarith)
+  have he : (∑ n ∈ Icc 1 m, (n:ℂ)^(-s)) =
+      (∑ j ∈ range J, zetaBlock s (2^j)) + (m:ℂ)^(-s) := by
+    rw [← dyadic_partial,← Ico_add_one_right_eq_Icc,sum_Ico_succ_top hm]
+  rw [zeta_truncation (by linarith : 0 < s.re) hne hm,he]
+  refine (norm_sub_le _ _).trans ?_
+  have hp := cut_pole_bound hs ht hm hu'
+  have hq := cut_tail_bound hs hs' ht hm hl'
+  exact (add_le_add ((norm_add_le _ _).trans
+    (add_le_add ((norm_add_le _ _).trans (add_le_add le_rfl h1)) hp)) hq).trans_eq (by ring)
+
+#print axioms dyadic_partial
+#print axioms dyadic_truncation
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+theorem shift_cost {K : ℕ} (hk : 1 ≤ K) {N : ℕ} (hn : 1 ≤ N)
+    {t δ : ℝ} (hδ : 0 < δ) (ht : (N:ℝ)^K ≤ t) :
+    (N:ℝ)^δ ≤ t^(2*δ/K)*(N:ℝ)^(-δ) := by
+  have hp : 0 < (N:ℝ) := by exact_mod_cast (show 0 < N from hn)
+  have hk' : 0 < (K:ℝ) := by exact_mod_cast (show 0 < K from hk)
+  have he : ((N:ℝ)^K)^((2*δ)/(K:ℝ)) * (N:ℝ)^(-δ) = (N:ℝ)^δ := by
+    rw [← Real.rpow_natCast_mul hp.le,← Real.rpow_add hp]
+    congr 1
+    field_simp
+    <;> ring
+  exact he.ge.trans (mul_le_mul_of_nonneg_right
+    (Real.rpow_le_rpow (by positivity) ht (by positivity)) (by positivity))
+
+theorem unified_envelope {K N₀ : ℕ} {δ : ℝ}
+    (hk : 1 ≤ K) (hδ : 0 < δ) (hd : δ < 1/16)
+    (ho : ∀ N ≥ N₀, OscRange K δ N)
+    {s : ℂ} (hs : 1-δ ≤ s.re) (ht : 1 ≤ |s.im|) (ht' : (N₀:ℝ)^K ≤ |s.im|)
+    {N : ℕ} (hn : 1 ≤ N) (hl : (N:ℝ) ≤ |s.im|^4) :
+    ‖zetaBlock s N‖ ≤ |s.im|^(2*δ/K)*(N:ℝ)^(-δ) := by
+  rcases le_total ((N:ℝ)^K) |s.im| with hu|hu
+  · refine (zetaBlock_basic s hn (by linarith)).trans (le_trans ?_ (shift_cost hk hn hδ hu))
+    exact Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast hn) (by linarith)
+  have hn' : N₀ ≤ N := by
+    exact_mod_cast (pow_le_pow_iff_left₀ (Nat.cast_nonneg (α := ℝ) N₀) (Nat.cast_nonneg N)
+      (by omega : K ≠ 0)).mp (ht'.trans hu)
+  exact (zetaBlock_small s hn hd hs (ho N hn') hl hu).trans
+    (le_mul_of_one_le_left (by positivity) (Real.one_le_rpow ht (by positivity)))
+
+#print axioms unified_envelope
 end RoundTwo
 end
