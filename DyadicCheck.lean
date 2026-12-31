@@ -8555,23 +8555,16 @@ def OscRange (K : ℕ) (δ : ℝ) (N : ℕ) : Prop :=
   ∀ a b : ℕ, N ≤ a → b ≤ 2*N → ∀ t : ℝ, (N:ℝ) ≤ |t|^4 → |t| ≤ (N:ℝ)^K →
     ‖oscSum (fun u => -t*Real.log u) a b‖ ≤ (N:ℝ)^((1:ℝ)-2*δ)
 
-theorem osc_power (K : ℕ) :
-    ∃ δ : ℝ, 0 < δ ∧ δ < 1/16 ∧ ∀ᶠ N : ℕ in atTop, OscRange K δ N := by
+def freqScale (K : ℕ) : ℝ := 32*6^(16*K)
+
+theorem osc_power_at (K N : ℕ) (hn : 1 ≤ N)
+    (h4 : 4 ≤ (N:ℝ)^(1/16:ℝ)) (hc : logEnvelope (16*K) ≤ (N:ℝ)^(1/16:ℝ))
+    (h2 : 2 ≤ (N:ℝ)^(2*(1/freqScale K))) :
+    OscRange K (1/freqScale K) N := by
   let k := 16*K
   let δ : ℝ := 1/(32*(6:ℝ)^k)
-  have hδ : 0 < δ := by unfold δ;positivity
-  have hδ' : δ < 1/16 := by
-    unfold δ
-    rw [div_lt_div_iff₀ (by positivity) (by norm_num)]
-    linarith [show 1 ≤ (6:ℝ)^k from one_le_pow₀ (by norm_num)]
-  refine ⟨δ,hδ,hδ',?_⟩
-  have hx := (tendsto_rpow_atTop (by norm_num : (0:ℝ) < 1/16)).comp
-    (tendsto_natCast_atTop_atTop (R := ℝ))
-  have hy := (tendsto_rpow_atTop (by positivity : (0:ℝ) < 2*δ)).comp
-    (tendsto_natCast_atTop_atTop (R := ℝ))
-  filter_upwards [hx.eventually (eventually_ge_atTop 4),
-    hx.eventually (eventually_ge_atTop (logEnvelope k)),
-    hy.eventually (eventually_ge_atTop 2), eventually_ge_atTop 1] with N h4 hc h2 hn
+  change OscRange K δ N
+  change 2 ≤ (N:ℝ)^(2*δ) at h2
   intro a b ha hb t ht hu
   let x := (N:ℝ) ^ (1/16:ℝ)
   let y := (N:ℝ) ^ (2*δ)
@@ -8600,6 +8593,25 @@ theorem osc_power (K : ℕ) :
   rw [Real.rpow_sub hp,Real.rpow_one]
   exact osc_log_abs hx0 hN hNp (show logEnvelope k ≤ x from hc) ha hb
     (show 2 ≤ y from h2) he.le hL hU
+
+theorem osc_power (K : ℕ) :
+    ∃ δ : ℝ, 0 < δ ∧ δ < 1/16 ∧ ∀ᶠ N : ℕ in atTop, OscRange K δ N := by
+  let k := 16*K
+  let δ : ℝ := 1/(32*(6:ℝ)^k)
+  have hδ : 0 < δ := by unfold δ;positivity
+  have hδ' : δ < 1/16 := by
+    unfold δ
+    rw [div_lt_div_iff₀ (by positivity) (by norm_num)]
+    linarith [show 1 ≤ (6:ℝ)^k from one_le_pow₀ (by norm_num)]
+  refine ⟨δ,hδ,hδ',?_⟩
+  have hx := (tendsto_rpow_atTop (by norm_num : (0:ℝ) < 1/16)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  have hy := (tendsto_rpow_atTop (by positivity : (0:ℝ) < 2*δ)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [hx.eventually (eventually_ge_atTop 4),
+    hx.eventually (eventually_ge_atTop (logEnvelope k)),
+    hy.eventually (eventually_ge_atTop 2), eventually_ge_atTop 1] with N h4 hc h2 hn
+  exact osc_power_at K N hn h4 hc h2
 
 #print axioms osc_log_abs
 #print axioms osc_power
@@ -8921,19 +8933,16 @@ theorem shift_cost {K : ℕ} (hk : 1 ≤ K) {N : ℕ} (hn : 1 ≤ N)
   exact he.ge.trans (mul_le_mul_of_nonneg_right
     (Real.rpow_le_rpow (by positivity) ht (by positivity)) (by positivity))
 
-theorem unified_envelope {K N₀ : ℕ} {δ : ℝ}
+theorem unified_envelope {K : ℕ} {δ : ℝ}
     (hk : 1 ≤ K) (hδ : 0 < δ) (hd : δ < 1/16)
-    (ho : ∀ N ≥ N₀, OscRange K δ N)
-    {s : ℂ} (hs : 1-δ ≤ s.re) (ht : 1 ≤ |s.im|) (ht' : (N₀:ℝ)^K ≤ |s.im|)
+    {s : ℂ} (hs : 1-δ ≤ s.re) (ht : 1 ≤ |s.im|)
+    (ho : ∀ N : ℕ, 1 ≤ N → |s.im| ≤ (N:ℝ)^K → OscRange K δ N)
     {N : ℕ} (hn : 1 ≤ N) (hl : (N:ℝ) ≤ |s.im|^4) :
     ‖zetaBlock s N‖ ≤ |s.im|^(2*δ/K)*(N:ℝ)^(-δ) := by
   rcases le_total ((N:ℝ)^K) |s.im| with hu|hu
   · refine (zetaBlock_basic s hn (by linarith)).trans (le_trans ?_ (shift_cost hk hn hδ hu))
     exact Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast hn) (by linarith)
-  have hn' : N₀ ≤ N := by
-    exact_mod_cast (pow_le_pow_iff_left₀ (Nat.cast_nonneg (α := ℝ) N₀) (Nat.cast_nonneg N)
-      (by omega : K ≠ 0)).mp (ht'.trans hu)
-  exact (zetaBlock_small s hn hd hs (ho N hn') hl hu).trans
+  exact (zetaBlock_small s hn hd hs (ho N hn hu) hl hu).trans
     (le_mul_of_one_le_left (by positivity) (Real.one_le_rpow ht (by positivity)))
 
 #print axioms unified_envelope
@@ -8964,16 +8973,19 @@ theorem block_collect {s : ℂ} {J : ℕ} {v U : ℝ} (hv : 0 < v) (hv' : v < 1)
   exact mul_le_mul_of_nonneg_left
     ((summable_geometric_of_lt_one hv.le hv').sum_le_tsum _ (fun _ _ => by positivity)) hu
 
-theorem thin_strip {K : ℕ} (hk : 1 ≤ K) : Nonempty (ThinStrip K) := by
-  obtain ⟨δ,hδ,hd,h⟩ := osc_power K
-  obtain ⟨N₀,hN₀⟩ := eventually_atTop.1 h
+def stripCoeff (δ : ℝ) := (1-(2:ℝ)^(-δ))⁻¹+9
+
+theorem build_thin_strip {K : ℕ} (hk : 1 ≤ K) {δ B : ℝ} (hδ : 0 < δ)
+    (hd : δ < 1/16) (hb : 1 ≤ B)
+    (ho : ∀ N : ℕ, 1 ≤ N → B ≤ (N:ℝ)^K → OscRange K δ N) :
+    ∃ G : ThinStrip K, G.r = δ ∧ G.A = stripCoeff δ ∧ G.B = B := by
   let v := (2:ℝ)^(-δ)
   have hv : 0 < v := by unfold v;positivity
   have hv' : v < 1 := Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) (by linarith)
-  refine ⟨⟨δ,(1-v)⁻¹+9,max 1 ((N₀:ℝ)^K),hk,hδ,hd,?_,le_max_left _ _,?_⟩⟩
+  refine ⟨⟨δ,(1-v)⁻¹+9,B,hk,hδ,hd,?_,hb,?_⟩,rfl,rfl,rfl⟩
   · linarith [inv_pos.mpr (sub_pos.mpr hv')]
   intro s hs hs' ht
-  obtain ⟨ht1,ht'⟩ := max_le_iff.mp ht
+  have ht1 := hb.trans ht
   obtain ⟨J,hJ,hJ'⟩ := exists_nat_pow_near (show 1 ≤ |s.im|^2 from one_le_pow₀ ht1) (by norm_num : (1:ℝ) < 2)
   have hu : (2:ℝ)^(J+1) ≤ 2*|s.im|^2 := by rw [pow_succ'];gcongr
   refine (dyadic_truncation (by linarith : 1/2 ≤ s.re) hs' ht1 hJ'.le hu).trans ?_
@@ -8984,7 +8996,7 @@ theorem thin_strip {K : ℕ} (hk : 1 ≤ K) : Nonempty (ThinStrip K) := by
     have h2 : (2:ℝ)^j ≤ |s.im|^4 := by
       exact (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (Nat.le_of_lt_succ
         (mem_range.mp hj))).trans (hJ.trans (pow_le_pow_right₀ ht1 (by decide)))
-    have he := unified_envelope hk hδ hd hN₀ hs ht1 ht'
+    have he := unified_envelope hk hδ hd hs ht1 (fun N hn h => ho N hn (ht.trans h))
       (show 1 ≤ (2:ℕ)^j from one_le_pow₀ (by decide)) (by simpa using h2)
     push_cast at he
     unfold v U
@@ -8995,6 +9007,18 @@ theorem thin_strip {K : ℕ} (hk : 1 ≤ K) : Nonempty (ThinStrip K) := by
   change U * (1-v)⁻¹ + 9 ≤ ((1-v)⁻¹ + 9)*U
   linarith
 
+theorem thin_strip {K : ℕ} (hk : 1 ≤ K) : Nonempty (ThinStrip K) := by
+  obtain ⟨δ,hδ,hd,h⟩ := osc_power K
+  obtain ⟨N₀,hN₀⟩ := eventually_atTop.1 h
+  have ho : ∀ N : ℕ, 1 ≤ N → max 1 ((N₀:ℝ)^K) ≤ (N:ℝ)^K → OscRange K δ N := by
+    intro N _ hN
+    apply hN₀
+    exact_mod_cast (pow_le_pow_iff_left₀ (Nat.cast_nonneg (α := ℝ) N₀) (Nat.cast_nonneg N)
+      (by omega : K ≠ 0)).mp ((le_max_right _ _).trans hN)
+  obtain ⟨G,_⟩ := build_thin_strip hk hδ hd (le_max_left _ _) ho
+  exact ⟨G⟩
+
+#print axioms build_thin_strip
 #print axioms block_collect
 #print axioms thin_strip
 end RoundTwo
@@ -9207,6 +9231,32 @@ noncomputable section
 namespace RoundTwo
 open Complex Filter Topology
 
+theorem widen_at {K : ℕ} (G : ThinStrip K) {c c₀ T : ℝ} (hc : 0 < c)
+    (hf : InZone c₀) (hT : 0 ≤ T) (ha0 : width c T < 1/8)
+    (hr : width c T < G.r/8) (hl : width c T < width c₀ G.B)
+    (hu : width c T * G.fixedCost + 1500*c/K < gapMargin) : WideAt c T := by
+  have hG := G.hr
+  have hB : 0 ≤ G.B := zero_le_one.trans G.hB
+  have ha := width_pos hT hc
+  refine ⟨ha0,fun s hs hb => ?_⟩
+  by_cases hh : |s.im| ≤ G.B+1
+  · exact hf G.B hB s hh (by linarith)
+  by_cases hs1 : 1 ≤ s.re
+  · exact regularZeta_ne_line hs1
+  intro hz
+  have he : line s.re s.im = s := Complex.ext (line_re _ _) (line_im _ _)
+  have h0 : 0 < s.re := by linarith
+  have hne : s ≠ 1 := by intro e;rw [e,one_re] at hs1;exact hs1 le_rfl
+  rw [regularZeta_eq (ne_zero_of_re_pos h0) hne] at hz
+  have hz' : riemannZeta (line s.re s.im) = 0 := by
+    rw [he]
+    exact (mul_eq_zero.mp hz).resolve_left (sub_ne_zero.mpr hne)
+  have hma := G.margin (lt_of_not_ge hh).le hs hT ha ha0
+    ((div_lt_iff₀ hG).mpr (by linarith)) hb (le_of_not_ge hs1) hz'
+  rw [show width c T * logSize T = c from
+    div_mul_cancel₀ _ (zero_lt_one.trans_le (logSize_one hT)).ne'] at hma
+  exact (not_lt.mpr hma) hu
+
 theorem wide_log_zone {c : ℝ} (hc : 0 < c) : ∀ᶠ T : ℝ in atTop, WideAt c T := by
   obtain ⟨K,hK⟩ := exists_nat_gt (1500*c/gapMargin)
   have hm := gapMargin_pos
@@ -9229,26 +9279,9 @@ theorem wide_log_zone {c : ℝ} (hc : 0 < c) : ∀ᶠ T : ℝ in atTop, WideAt c
     (width_vanish c).eventually (gt_mem_nhds (show 0 < G.r/8 by positivity)),
     (width_vanish c).eventually (gt_mem_nhds (width_pos hB hc₀)),
     hg.eventually (gt_mem_nhds h1)] with T hT ha0 hr hl hu
-  have ha := width_pos hT hc
-  refine ⟨ha0,fun s hs hb => ?_⟩
-  by_cases hh : |s.im| ≤ G.B+1
-  · exact hf G.B hB s hh (by linarith)
-  by_cases hs1 : 1 ≤ s.re
-  · exact regularZeta_ne_line hs1
-  intro hz
-  have he : line s.re s.im = s := Complex.ext (line_re _ _) (line_im _ _)
-  have h0 : 0 < s.re := by linarith
-  have hne : s ≠ 1 := by intro e;rw [e,one_re] at hs1;exact hs1 le_rfl
-  rw [regularZeta_eq (ne_zero_of_re_pos h0) hne] at hz
-  have hz' : riemannZeta (line s.re s.im) = 0 := by
-    rw [he]
-    exact (mul_eq_zero.mp hz).resolve_left (sub_ne_zero.mpr hne)
-  have hma := G.margin (lt_of_not_ge hh).le hs hT ha ha0
-    ((div_lt_iff₀ hG).mpr (by linarith)) hb (le_of_not_ge hs1) hz'
-  rw [show width c T * logSize T = c from
-    div_mul_cancel₀ _ (zero_lt_one.trans_le (logSize_one hT)).ne'] at hma
-  exact (not_lt.mpr hma) hu
+  exact widen_at G hc hf hT ha0 hr hl hu
 
+#print axioms widen_at
 #print axioms wide_log_zone
 end RoundTwo
 end
@@ -9281,5 +9314,177 @@ theorem all_log_rates (k : ℝ) (hk : 0 < k) :
 
 #print axioms arbitrary_band
 #print axioms all_log_rates
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem freqScale_ge (K : ℕ) : 32 ≤ freqScale K := by
+  unfold freqScale
+  linarith [show 1 ≤ (6:ℝ)^(16*K) from one_le_pow₀ (by norm_num)]
+
+theorem freqScale_dom (K : ℕ) : (((16*K+2:ℕ):ℝ)) ≤ freqScale K := by
+  have h (n : ℕ) : (n:ℝ)+1 ≤ 6^n := by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [Nat.cast_succ,pow_succ]
+      linarith [Nat.cast_nonneg (α := ℝ) n]
+  have hh := h (16*K)
+  push_cast at hh ⊢
+  unfold freqScale
+  linarith [Nat.cast_nonneg (α := ℝ) K]
+
+theorem freqScale_K (K : ℕ) : (K:ℝ) ≤ freqScale K := by
+  have hh := freqScale_dom K
+  push_cast at hh
+  linarith [Nat.cast_nonneg (α := ℝ) K]
+
+theorem freqScale_tendsto : Tendsto freqScale atTop atTop :=
+  tendsto_atTop_mono freqScale_K tendsto_natCast_atTop_atTop
+
+theorem log_envelope_bound (K : ℕ) : Real.log (logEnvelope (16*K)) ≤ (freqScale K)^3 := by
+  let k := 16*K
+  let q := freqScale K
+  have hq : 32 ≤ q := freqScale_ge K
+  have h1 : 1 ≤ q := by linarith
+  have hp : 0 < q := by linarith
+  have he : ((k+2:ℕ):ℝ) ≤ q := freqScale_dom K
+  have hi : ((k+1:ℕ):ℝ) ≤ q := (Nat.cast_le.mpr (by omega : k+1 ≤ k+2)).trans he
+  have hh : logEnvelope k ≤ 3*q^(k+2) := by
+    have hf : (Nat.factorial (k+1):ℝ) ≤ q^(k+2) := by
+      calc
+        _ ≤ ((k+1:ℕ):ℝ)^(k+1) := by exact_mod_cast Nat.factorial_le_pow (k+1)
+        _ ≤ q^(k+1) := pow_le_pow_left₀ (by positivity) hi _
+        _ ≤ _ := pow_le_pow_right₀ h1 (by omega)
+    have hu := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 2) (by linarith : 2 ≤ q) (k+2)
+    unfold logEnvelope
+    linarith [show 1 ≤ q^(k+2) from one_le_pow₀ h1]
+  refine (Real.log_le_log (by unfold logEnvelope;positivity) hh).trans ?_
+  rw [Real.log_mul (by norm_num) (by positivity),Real.log_pow]
+  have h2 : ((k+2:ℕ):ℝ) * Real.log q ≤ q*q :=
+    mul_le_mul he (by linarith [Real.log_le_sub_one_of_pos hp])
+      (Real.log_nonneg h1) hp.le
+  change Real.log 3 + _ ≤ q^3
+  linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 3),
+    mul_le_mul_of_nonneg_right hq (sq_nonneg q),show 1 ≤ q^2 from one_le_pow₀ h1]
+
+#print axioms freqScale_tendsto
+#print axioms log_envelope_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem freq_log_lower {K N : ℕ} (hn : 1 ≤ N)
+    (ht : Real.exp ((freqScale K)^6) ≤ (N:ℝ)^K) :
+    (freqScale K)^5 ≤ Real.log N := by
+  have hq := freqScale_ge K
+  have hp : 0 < freqScale K := by linarith
+  have hN : 1 ≤ (N:ℝ) := by exact_mod_cast hn
+  have he := Real.log_le_log (Real.exp_pos _) ht
+  rw [Real.log_exp,Real.log_pow] at he
+  apply le_of_mul_le_mul_left _ hp
+  rw [← pow_succ']
+  exact he.trans (mul_le_mul_of_nonneg_right (freqScale_K K) (Real.log_nonneg hN))
+
+theorem freq_range {K N : ℕ} (hk : 1 ≤ K) (hn : 1 ≤ N)
+    (ht : Real.exp ((freqScale K)^6) ≤ (N:ℝ)^K) :
+    OscRange K (1/freqScale K) N := by
+  let q := freqScale K
+  have hQ : 32 ≤ q := freqScale_ge K
+  have hq : 1 ≤ q := by linarith
+  have hp : 0 < q := by linarith
+  have hN : 0 < (N:ℝ) := by exact_mod_cast (show 0 < N from hn)
+  have he : q^5 ≤ Real.log N := freq_log_lower hn ht
+  have h3 : 16*q^3 ≤ Real.log N := by
+    refine le_trans ?_ he
+    linarith [mul_le_mul_of_nonneg_right (show 16 ≤ q by linarith) (pow_nonneg hp.le 3),
+      pow_le_pow_right₀ hq (by decide : 4 ≤ 5)]
+  apply osc_power_at K N hn
+  · rw [← Real.log_le_log_iff (by norm_num) (by positivity), Real.log_rpow hN]
+    linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 4),
+      le_self_pow₀ hq (by decide : (3:ℕ) ≠ 0)]
+  · rw [← Real.log_le_log_iff (by unfold logEnvelope;positivity) (by positivity),Real.log_rpow hN]
+    linarith [show Real.log (logEnvelope (16*K)) ≤ q^3 from log_envelope_bound K]
+  · rw [← Real.log_le_log_iff (by norm_num) (by positivity), Real.log_rpow hN]
+    change Real.log 2 ≤ 2*(1/q)*Real.log N
+    rw [← mul_div_assoc, div_mul_eq_mul_div,le_div_iff₀ hp]
+    linarith [mul_le_mul_of_nonneg_right
+      (Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 2)) hp.le,
+      le_self_pow₀ hq (by decide : (5:ℕ) ≠ 0)]
+
+theorem controlled_strip {K : ℕ} (hk : 1 ≤ K) :
+    ∃ G : ThinStrip K, G.r = 1/freqScale K ∧ G.A = stripCoeff (1/freqScale K) ∧
+      G.B = Real.exp ((freqScale K)^6) := by
+  have hh := freqScale_ge K
+  have hp : 0 < freqScale K := by linarith
+  refine build_thin_strip hk (by positivity) ?_ (Real.one_le_exp (by positivity)) ?_
+  · rw [div_lt_div_iff₀ hp (by norm_num)]
+    linarith
+  · exact fun _ hn => freq_range hk hn
+
+#print axioms freq_range
+#print axioms controlled_strip
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem price_exp {x : ℝ} (hx : 0 < x) :
+    (1-Real.exp (-x))⁻¹ ≤ 1 + 1/x := by
+  have hh : x ≤ Real.exp x - 1 := by linarith [Real.add_one_le_exp x]
+  have hn := hx.trans_le hh
+  have hp := Real.exp_pos x
+  have he : 1-Real.exp (-x) = (Real.exp x - 1)/Real.exp x := by
+    rw [Real.exp_neg];field_simp
+  rw [he,inv_div,show Real.exp x / (Real.exp x - 1) =
+    1 + 1/(Real.exp x - 1) by field_simp;ring]
+  exact add_le_add le_rfl (one_div_le_one_div_of_le hx hh)
+
+theorem price_coeff {q : ℝ} (hq : 1 ≤ q) :
+    stripCoeff (1/q) ≤ (10+1/Real.log 2)*q := by
+  have hp := zero_lt_one.trans_le hq
+  have h2 := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  have h := price_exp (show 0 < Real.log 2*(1/q) by positivity)
+  rw [show 1/(Real.log 2*(1/q))=1/Real.log 2*q by field_simp] at h
+  unfold stripCoeff
+  rw [Real.rpow_def_of_pos (by norm_num : (0:ℝ) < 2),mul_neg]
+  linarith
+
+def priceConst := 900*logMax 0 + 1500*(38+1/Real.log 2)
+
+theorem priceConst_pos : 0 < priceConst := by
+  have h := zero_lt_one.trans_le (logMax_one le_rfl)
+  have h2 := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  unfold priceConst
+  positivity
+
+theorem price_bound {K : ℕ} (G : ThinStrip K) {q : ℝ} (hq : 1 ≤ q)
+    (hr : G.r = 1/q) (ha : G.A = stripCoeff (1/q)) :
+    G.fixedCost ≤ priceConst*q^2 := by
+  have hp := zero_lt_one.trans_le hq
+  have hm := dirMajor_near_one G.hr (by linarith [G.hr'])
+  rw [hr,← mul_div_assoc,mul_one,div_le_iff₀ hp] at hm
+  have hA := (Real.log_le_sub_one_of_pos (zero_lt_one.trans_le G.hA))
+  have hD := Real.log_le_sub_one_of_pos (dirMajor_pos (1+G.r))
+  have hh : G.cost ≤ (38+1/Real.log 2)*q := by
+    unfold ThinStrip.cost
+    rw [hr] at hD ⊢
+    linarith [ha.le.trans (price_coeff hq)]
+  have h0 := zero_lt_one.trans_le (logMax_one le_rfl)
+  unfold ThinStrip.fixedCost priceConst
+  rw [hr,div_div_eq_mul_div,div_one]
+  linarith [mul_le_mul_of_nonneg_right hh hp.le,
+    mul_le_mul_of_nonneg_left (show 1 ≤ q^2 from one_le_pow₀ hq) h0.le]
+
+#print axioms price_coeff
+#print axioms price_bound
 end RoundTwo
 end
