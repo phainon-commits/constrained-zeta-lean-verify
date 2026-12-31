@@ -9502,7 +9502,7 @@ theorem phase_remainder {K : ℕ} (hk : 1 ≤ K) :
   have hp : 0 < (K:ℝ) := by exact_mod_cast (show 0 < K from hk)
   unfold phaseWidth
   field_simp
-  <;> ring
+  ring
 
 theorem logSize_dom {T : ℝ} (ht : 1 ≤ T) : Real.log T ≤ logSize T := by
   have h0 := zero_lt_one.trans_le ht
@@ -9573,7 +9573,8 @@ theorem phase_wide {c₀ : ℝ} (hc₀ : 0 < c₀) (hf : InZone c₀)
     exact (lt_div_iff₀ hp).mpr (hq1.trans_lt hq6)
   · have h4 : a*q^6*(4*sizeConst) < c₀ :=
       (lt_div_iff₀ (by positivity)).mp (h.trans_lt h2)
-    rw [width c₀ G.B, lt_div_iff₀ (zero_lt_one.trans_le (logSize_one (zero_le_one.trans G.hB))),hB]
+    change a < c₀/logSize G.B
+    rw [lt_div_iff₀ (zero_lt_one.trans_le (logSize_one (zero_le_one.trans G.hB))),hB]
     exact (mul_le_mul_of_nonneg_left (low_price hq) ha.le).trans_lt
       ((by ring : a*(4*sizeConst*q^6)=a*q^6*(4*sizeConst)).trans_lt h4)
   · have h4 : a*q^6*priceConst < gapMargin/2 :=
@@ -9618,8 +9619,8 @@ theorem logBudget_pos : 0 < logBudget := by
   have hh := tailMass_nonneg
   have hs := smoothC_pos 172
   have hz := zoneL_pos phaseWidth
-  unfold logBudget
-  positivity
+  exact add_pos_of_pos_of_nonneg (Real.exp_pos _) (mul_nonneg
+    (mul_nonneg (norm_nonneg _) (by linarith)) (mul_nonneg hs.le hz.le))
 
 theorem zoneL_anti {a b : ℝ} (ha : 0 < a) (hab : a ≤ b) :
     zoneL b ≤ zoneL a := by
@@ -9643,7 +9644,7 @@ theorem outer_uniform {c x : ℝ} (hc : phaseWidth ≤ c) (W : Band c)
   have hd := zoneL_pos c
   have ht := zoneL_anti phaseWidth_pos hc
   let u := ‖(1 / (2 * Real.pi) : ℝ)‖ * (2*tailMass + 2)
-  have hu : 0 ≤ u := by unfold u; positivity
+  have hu : 0 ≤ u := mul_nonneg (norm_nonneg _) (by linarith)
   have hv : zoneFactor W ≤ u * (smoothC 172 * (zoneL phaseWidth * (2*x)^171)) := by
     change u * (smoothC 172 * (zoneL c*(1+W.L)^171)) ≤ _
     refine mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left ?_ hs.le) hu
