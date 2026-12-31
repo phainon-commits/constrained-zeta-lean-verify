@@ -3999,7 +3999,7 @@ theorem fixed_row {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
     _ ≤ (d.factorial:ℝ) * |rows (d+1) liouvilleSeq n| :=
       le_mul_of_one_le_left (abs_nonneg _) hf
     _ = |(d.factorial:ℝ) * rows (d+1) liouvilleSeq n| := by
-      rw [abs_mul, abs_of_nonneg (Nat.cast_nonneg _)]
+      rw [abs_mul, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) d.factorial)]
     _ ≤ |(d.factorial:ℝ) * rows (d+1) liouvilleSeq n - powerRow d n| + |powerRow d n| :=
       by linarith [abs_sub_abs_le_abs_sub ((d.factorial:ℝ) * rows (d+1) liouvilleSeq n) (powerRow d n)]
     _ ≤ _ := by
