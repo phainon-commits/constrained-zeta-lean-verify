@@ -6499,7 +6499,7 @@ theorem block_detector {m : ℕ} (hm : 2 ≤ m) {s : ℂ} {b : ℝ}
     refine (mul_le_mul ha (herr N z hr') (norm_nonneg _) (abs_nonneg A)).trans ?_
     rw [← mul_assoc]
     refine mul_le_mul_of_nonneg_right (le_trans ?_ (le_mul_of_one_le_right hC.le hH))
-      (by positivity)
+      (Real.rpow_nonneg (cutoff_pos N).le _)
     unfold C
     linarith [abs_nonneg B, mul_nonneg (abs_nonneg A) hD.le]
 
