@@ -1930,7 +1930,8 @@ def pweight (r : ℝ) (i : ℕ) := 1 / ((i:ℝ)+1)^r
 
 theorem pweight_sum {r : ℝ} (hr : 1 < r) : Summable (pweight r) := by
   have h := (summable_nat_add_iff 1).mpr (Real.summable_one_div_nat_rpow.mpr hr)
-  simpa only [pweight, Nat.cast_add, Nat.cast_one] using h
+  unfold pweight
+  simpa only [Nat.cast_add, Nat.cast_one] using h
 
 def sqWeight (i : ℕ) := 1 / (i:ℝ)^(2:ℝ)
 
@@ -2123,7 +2124,7 @@ theorem avgK_lower {t : ℝ} (ht : 0 < t) (N : ℕ) (hN : (N:ℝ)^2*t ≤ 1) :
   have hb := K_integrable ht
   let C := (N:ℝ) * (exp (-4) / (2*t))
   have hc : IntegrableOn (fun _ : ℝ => C) (Ioc t (2*t)) :=
-    integrableOn_const (by finiteness)
+    integrableOn_const (by rw [Real.volume_Ioc]; exact ENNReal.ofReal_ne_top)
   have he : (N:ℝ) * (exp (-4)/2) = ∫ _x in Ioc t (2*t), C := by
     rw [setIntegral_const, Real.volume_real_Ioc_of_le h1, smul_eq_mul]
     unfold C
@@ -2131,7 +2132,11 @@ theorem avgK_lower {t : ℝ} (ht : 0 < t) (N : ℕ) (hN : (N:ℝ)^2*t ≤ 1) :
     <;> ring
   rw [he]
   unfold avgK
-  refine le_trans ?_ (setIntegral_mono_set hb ?_ Ioc_subset_Ioi_self.eventuallyLE)
+  have hnon : 0 ≤ᵐ[volume.restrict (Ioi t)] (fun x => K x / x^2) := by
+    filter_upwards [ae_restrict_mem (μ := volume) (measurableSet_Ioi (a := t))] with x hx
+    exact div_nonneg (K_pos (ht.trans hx)) (sq_nonneg _)
+  refine le_trans ?_ (setIntegral_mono_set hb hnon
+    (show Ioc t (2*t) ⊆ Ioi t from Ioc_subset_Ioi_self).eventuallyLE)
   · refine setIntegral_mono_on hc (hb.mono_set Ioc_subset_Ioi_self) measurableSet_Ioc ?_
     intro x hx
     have hp := ht.trans hx.1
@@ -2144,10 +2149,212 @@ theorem avgK_lower {t : ℝ} (ht : 0 < t) (N : ℕ) (hN : (N:ℝ)^2*t ≤ 1) :
     rw [le_div_iff₀ (by positivity)]
     convert! hk using 1
     field_simp
-  · filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with x hx
-    exact div_nonneg (K_pos (ht.trans hx)) (sq_nonneg _)
 
 #print axioms K_many
 #print axioms avgK_lower
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Set MeasureTheory Filter Finset
+
+def vquot (x : ℝ) := V x / x^2
+def uquot (n : ℕ) (x : ℝ) := U x n / x^2
+def subavg (t : ℝ) (i : ℕ) :=
+  ∫ x in Ioc ((2*(i:ℝ)+1)*t) ((2*(i:ℝ)+2)*t), vquot x
+
+theorem uquot_bound {x : ℝ} (hx : 0 < x) {n : ℕ} (hn : 0 < n) :
+    ‖uquot n x‖ ≤ (1 / (n:ℝ)^2) * x^(-(3:ℝ)) := by
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast hn
+  rw [uquot, U, Real.norm_eq_abs, abs_div, abs_div, abs_of_pos hn', abs_of_pos (sq_pos_of_pos hx)]
+  refine le_trans (div_le_div_of_nonneg_right
+    (div_le_div_of_nonneg_right (V_envelope (mul_pos hn' hx)) hn'.le) (sq_nonneg _)) ?_
+  rw [Real.rpow_neg hx.le, Real.rpow_ofNat]
+  exact le_of_eq (by field_simp)
+
+theorem uquot_int {t : ℝ} (ht : 0 < t) {n : ℕ} (hn : 0 < n) :
+    IntegrableOn (uquot n) (Ioi t) := by
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast hn
+  have hc : ContinuousOn (uquot n) (Ioi t) := by
+    intro x hx
+    have hp := ht.trans hx
+    have hv : ContinuousAt (fun y : ℝ => V (n*y)) x :=
+      (hasDerivAt_V (mul_pos hn' hp)).continuousAt.comp (by fun_prop :
+        ContinuousAt (fun y : ℝ => (n:ℝ)*y) x)
+    exact ((hv.div_const _).div (by fun_prop : ContinuousAt (fun y : ℝ => y^2) x)
+      (pow_ne_zero _ hp.ne')).continuousWithinAt
+  have hg : IntegrableOn (fun x : ℝ => (1/(n:ℝ)^2)*x^(-(3:ℝ))) (Ioi t) :=
+    (integrableOn_Ioi_rpow_of_lt (by norm_num : -(3:ℝ) < -1) ht).const_mul _
+  apply hg.mono' (hc.aestronglyMeasurable measurableSet_Ioi)
+  filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with x hx
+  exact uquot_bound (ht.trans hx) hn
+
+theorem vquot_int {t : ℝ} (ht : 0 < t) : IntegrableOn vquot (Ioi t) := by
+  have e : vquot = uquot 1 := by
+    funext x
+    simp only [vquot, uquot, U, Nat.cast_one, one_mul, div_one]
+  rw [e]
+  exact uquot_int ht (by norm_num)
+
+theorem uquot_integral (t : ℝ) {n : ℕ} (hn : 0 < n) :
+    (∫ x in Ioi t, uquot n x) = ∫ x in Ioi ((n:ℝ)*t), vquot x := by
+  have hp : 0 < (n:ℝ) := by exact_mod_cast hn
+  rw [← integral_comp_mul_left_Ioi' vquot t hp, smul_eq_mul, ← integral_const_mul]
+  refine setIntegral_congr_fun measurableSet_Ioi (fun x _ => ?_)
+  simp only [uquot, vquot, U, mul_pow, div_eq_mul_inv, mul_inv, inv_pow, sq]
+  have he := mul_inv_cancel₀ hp.ne'
+  linear_combination -V ((n:ℝ)*x)*(n:ℝ)⁻¹*(x⁻¹*x⁻¹) * he
+
+theorem avg_gap_eq {t : ℝ} (ht : 0 < t) (i : ℕ) :
+    (∫ x in Ioi t, gap x (2*i+1) / x^2) = subavg t i := by
+  have he : (fun x : ℝ => gap x (2*i+1)/x^2) =
+      (fun x => uquot (2*i+1) x - uquot (2*i+2) x) := by
+    funext x
+    rw [gap, sub_div]; rfl
+  rw [he, integral_sub (uquot_int ht (by omega : 0 < 2*i+1))
+    (uquot_int ht (by omega : 0 < 2*i+2)), uquot_integral t (by omega), uquot_integral t (by omega)]
+  push_cast
+  have hc : (2*(i:ℝ)+1)*t ≤ (2*(i:ℝ)+2)*t :=
+    mul_le_mul_of_nonneg_right (by linarith) ht.le
+  have hh := intervalIntegral.integral_interval_add_Ioi
+    (vquot_int (by positivity : 0 < (2*(i:ℝ)+1)*t))
+    (vquot_int (by positivity : 0 < (2*(i:ℝ)+2)*t))
+  rw [intervalIntegral.integral_of_le hc] at hh
+  unfold subavg
+  exact sub_eq_of_eq_add hh.symm
+
+theorem avgK_series {t : ℝ} (ht : 0 < t) : HasSum (subavg t) (avgK t) := by
+  let f (i : ℕ) (x : ℝ) := gap x (2*i+1) / x^2
+  let g (i : ℕ) (x : ℝ) := (2 * pweight 2 i) * x^(-(3:ℝ))
+  have hi (i : ℕ) : IntegrableOn (f i) (Ioi t) := by
+    have h := (uquot_int ht (by omega : 0 < 2*i+1)).sub (uquot_int ht (by omega : 0 < 2*i+2))
+    exact h.congr_fun (fun x _ => by unfold f gap; rw [sub_div]; rfl) measurableSet_Ioi
+  have hd (i : ℕ) : ∀ᵐ x ∂volume.restrict (Ioi t), ‖f i x‖ ≤ g i x := by
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with x hx
+    have hx' := ht.trans hx
+    have hw (n : ℕ) (hn : i+1 ≤ n) :
+        ‖uquot n x‖ ≤ pweight 2 i * x^(-(3:ℝ)) := by
+      refine (uquot_bound hx' (show 0 < n by omega)).trans ?_
+      apply mul_le_mul_of_nonneg_right _ (Real.rpow_pos_of_pos hx' _).le
+      rw [pweight, Real.rpow_two]
+      have hn' : (i:ℝ)+1 ≤ n := by exact_mod_cast hn
+      exact one_div_le_one_div_of_le (by positivity) (pow_le_pow_left₀ (by positivity) hn' _)
+    have he : f i x = uquot (2*i+1) x - uquot (2*i+2) x := by
+      unfold f gap
+      rw [sub_div]; rfl
+    rw [he]
+    refine (norm_sub_le _ _).trans ?_
+    unfold g
+    linarith [hw (2*i+1) (by omega),hw (2*i+2) (by omega)]
+  have hs : Summable (fun i => 2 * pweight 2 i) := (pweight_sum (by norm_num : (1:ℝ)<2)).mul_left 2
+  have hg : IntegrableOn (fun x => ∑' i, g i x) (Ioi t) := by
+    simp only [g, tsum_mul_right]
+    exact (integrableOn_Ioi_rpow_of_lt (by norm_num : -(3:ℝ) < -1) ht).const_mul _
+  rw [show subavg t = fun i => ∫ x in Ioi t, f i x by funext i; exact (avg_gap_eq ht i).symm]
+  unfold avgK
+  refine hasSum_integral_of_dominated_convergence (F := f) g
+    (fun i => (hi i).aestronglyMeasurable) hd (Eventually.of_forall (fun x => hs.mul_right _))
+    hg ?_
+  filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with x hx
+  exact (gap_sums (ht.trans hx)).1.div_const _
+
+#print axioms avgK_series
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Set MeasureTheory
+
+def ptotal (r : ℝ) := ∑' i, pweight r i
+
+theorem ptotal_nonneg (r : ℝ) : 0 ≤ ptotal r :=
+  tsum_nonneg fun i => by unfold pweight; positivity
+
+theorem scaled_power {r x t : ℝ} (hr : 0 < r) (ht : 0 < t) (i : ℕ)
+    (hx : (2*(i:ℝ)+1)*t < x) :
+    x ^ (-r) ≤ pweight r i * t^(-r) := by
+  have h1 : 0 < ((i:ℝ)+1)*t := by positivity
+  have h2 : ((i:ℝ)+1)*t ≤ x :=
+    (mul_le_mul_of_nonneg_right (by linarith [Nat.cast_nonneg (α := ℝ) i]) ht.le).trans hx.le
+  rw [Real.rpow_neg (h1.trans_le h2).le, Real.rpow_neg ht.le, pweight, one_div, ← mul_inv,
+    ← Real.mul_rpow (by positivity) ht.le]
+  simpa only [one_div] using one_div_le_one_div_of_le (Real.rpow_pos_of_pos h1 _)
+    (Real.rpow_le_rpow h1.le h2 hr.le)
+
+theorem subavg_upper {A B t : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B) (ht : 0 < t)
+    (hu : ∀ x : ℝ, 0 < x → V x ≤ A * x^(1/2:ℝ) + B * x^(3/4:ℝ)) (i : ℕ) :
+    subavg t i ≤ pweight (3/2) i * (A * t^(-(1/2:ℝ))) +
+      pweight (5/4) i * (B * t^(-(1/4:ℝ))) := by
+  let a := (2*(i:ℝ)+1)*t
+  let b := (2*(i:ℝ)+2)*t
+  let C := A*(pweight (3/2) i * t^(-(3/2:ℝ))) + B*(pweight (5/4) i * t^(-(5/4:ℝ)))
+  have ha : 0 < a := by unfold a; positivity
+  have hab : b-a = t := by unfold a b; ring
+  have hc : IntegrableOn (fun _ : ℝ => C) (Ioc a b) :=
+    integrableOn_const (by rw [Real.volume_Ioc]; exact ENNReal.ofReal_ne_top)
+  have hd : ∀ x ∈ Ioc a b, vquot x ≤ C := by
+    intro x hx
+    have hp := ha.trans hx.1
+    refine le_trans (div_le_div_of_nonneg_right (hu x hp) (sq_nonneg x)) ?_
+    rw [add_div, mul_div_assoc, mul_div_assoc, ← Real.rpow_two,
+      ← Real.rpow_sub hp, ← Real.rpow_sub hp, show (1/2:ℝ)-2 = -(3/2) by norm_num,
+      show (3/4:ℝ)-2 = -(5/4) by norm_num]
+    exact add_le_add
+      (mul_le_mul_of_nonneg_left (scaled_power (by norm_num) ht i hx.1) hA)
+      (mul_le_mul_of_nonneg_left (scaled_power (by norm_num) ht i hx.1) hB)
+  refine (setIntegral_mono_on ((vquot_int ha).mono_set Ioc_subset_Ioi_self)
+    hc measurableSet_Ioc hd).trans_eq ?_
+  rw [setIntegral_const, Real.volume_real_Ioc_of_le (by linarith : a ≤ b), smul_eq_mul, hab]
+  have h1 : t^(-(1/2:ℝ)) = t^(-(3/2:ℝ))*t := by
+    rw [← Real.rpow_add_one ht.ne', show -(3/2:ℝ)+1 = -(1/2) by norm_num]
+  have h2 : t^(-(1/4:ℝ)) = t^(-(5/4:ℝ))*t := by
+    rw [← Real.rpow_add_one ht.ne', show -(5/4:ℝ)+1 = -(1/4) by norm_num]
+  rw [h1,h2]
+  unfold C
+  ring
+
+theorem avgK_upper {A B t : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B) (ht : 0 < t)
+    (hu : ∀ x : ℝ, 0 < x → V x ≤ A * x^(1/2:ℝ) + B * x^(3/4:ℝ)) :
+    avgK t ≤ ptotal (3/2) * (A * t^(-(1/2:ℝ))) +
+      ptotal (5/4) * (B * t^(-(1/4:ℝ))) := by
+  have hh := avgK_series ht
+  have hs := ((pweight_sum (by norm_num : (1:ℝ)<3/2)).hasSum.mul_right (A*t^(-(1/2:ℝ)))).add
+    ((pweight_sum (by norm_num : (1:ℝ)<5/4)).hasSum.mul_right (B*t^(-(1/4:ℝ))))
+  unfold ptotal
+  rw [← hh.tsum_eq, ← hs.tsum_eq]
+  exact hh.summable.tsum_le_tsum (subavg_upper hA hB ht hu) hs.summable
+
+theorem negative_F_necessary {A B : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B)
+    (h : ∀ x : ℝ, 0 < x → -F x ≤ A * x ^ (-(1/2:ℝ)) + B) :
+    exp (-4)/2 ≤ ptotal (3/2) * (2*A) := by
+  by_contra! hb
+  have hδ := sub_pos.mpr hb
+  obtain ⟨m,hm⟩ := exists_nat_gt (max 0 (ptotal (5/4)*(B+1) / (exp (-4)/2 - ptotal (3/2)*(2*A))))
+  have hp := (le_max_left _ _).trans_lt hm
+  have hs := mul_lt_mul_of_pos_right ((div_lt_iff₀ hδ).mp ((le_max_right _ _).trans_lt hm)) hp
+  let t := (m:ℝ)^(-(4:ℝ))
+  have ht : 0 < t := Real.rpow_pos_of_pos hp _
+  have hmt : ((m^2:ℕ):ℝ)^2 * t ≤ 1 := by
+    rw [Nat.cast_pow]
+    unfold t
+    rw [Real.rpow_neg hp.le, Real.rpow_ofNat, ← pow_mul, show (2:ℕ)*2=4 by norm_num,
+      mul_inv_cancel₀ (pow_ne_zero _ hp.ne')]
+  have hl := avgK_lower ht (m^2) hmt
+  have hu := avgK_upper (by positivity : 0 ≤ 2*A) (by positivity : 0 ≤ B+1) ht
+    (fun _ hx => V_upper_sqrt hA hB h hx)
+  have he1 : t^(-(1/2:ℝ)) = (m:ℝ)^2 := by
+    unfold t
+    rw [← Real.rpow_mul hp.le, show -(4:ℝ) * -(1/2) = 2 by norm_num, Real.rpow_two]
+  have he2 : t^(-(1/4:ℝ)) = (m:ℝ) := by
+    unfold t
+    rw [← Real.rpow_mul hp.le, show -(4:ℝ) * -(1/4) = 1 by norm_num, Real.rpow_one]
+  rw [Nat.cast_pow] at hl
+  rw [he1,he2] at hu
+  linarith only [hs,hl,hu]
+
+#print axioms avgK_upper
+#print axioms negative_F_necessary
 end RoundTwo
 end
