@@ -64,6 +64,8 @@ import Mathlib.Analysis.MeanInequalities
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import Mathlib.Analysis.Complex.Positivity
 import Mathlib.Analysis.Meromorphic.Order
+import Mathlib.Algebra.BigOperators.Module
+import Mathlib.MeasureTheory.Function.SpecialFunctions.Basic
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -14501,5 +14503,260 @@ end PrimeGate
 #print axioms PrimeGate.bill_of_product
 #print axioms PrimeGate.RH_of_product
 #print axioms PrimeGate.W_of_product
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+open Finset ArithmeticFunction
+open scoped ArithmeticFunction.zeta
+
+theorem multiples {x : ℝ} (hx : 0 ≤ x) {n : ℕ} (hn : 0 < n) (f : ℕ → ℂ) :
+    (∑ m ∈ Icc 1 ⌊x / n⌋₊, f (n*m)) =
+      ∑ k ∈ Icc 1 ⌊x⌋₊, if n ∣ k then f k else 0 := by
+  have hp : (0:ℝ) < n := by exact_mod_cast hn
+  have he : (Icc 1 ⌊x / n⌋₊).image (fun m => n*m) =
+      (Icc 1 ⌊x⌋₊).filter (fun k => n ∣ k) := by
+    ext k
+    rw [mem_image,mem_filter,mem_Icc]
+    constructor
+    · rintro ⟨m,hm,rfl⟩
+      obtain ⟨hm1,hm2⟩ := mem_Icc.mp hm
+      refine ⟨⟨Nat.mul_pos hn hm1,(Nat.le_floor_iff hx).mpr ?_⟩,dvd_mul_right _ _⟩
+      rw [Nat.cast_mul,mul_comm]
+      exact (le_div_iff₀ hp).mp ((Nat.le_floor_iff (by positivity)).mp hm2)
+    · rintro ⟨⟨hk,hkx⟩,m,rfl⟩
+      refine ⟨m,mem_Icc.mpr ⟨?_,(Nat.le_floor_iff (by positivity)).mpr ?_⟩,rfl⟩
+      · by_contra! h
+        rw [show m = 0 by omega,mul_zero] at hk
+        omega
+      · rw [le_div_iff₀ hp,mul_comm,← Nat.cast_mul]
+        exact (Nat.le_floor_iff hx).mp hkx
+  rw [← sum_filter,← he,sum_image]
+  exact fun _ _ _ _ h => Nat.eq_of_mul_eq_mul_left hn h
+
+theorem short_mu {k N : ℕ} (hk : 1 ≤ k) (hN : k ≤ N) :
+    (∑ n ∈ Icc 1 N, if n ∣ k then (μ n : ℂ) else 0) =
+      if k=1 then 1 else 0 := by
+  have he : (Icc 1 N).filter (fun n => n ∣ k) = k.divisors := by
+    ext n
+    rw [mem_filter,mem_Icc,Nat.mem_divisors]
+    refine ⟨fun h => ⟨h.2,by omega⟩,fun h => ⟨⟨?_,(Nat.le_of_dvd hk h.1).trans hN⟩,h.1⟩⟩
+    exact Nat.pos_of_dvd_of_pos h.1 hk
+  have hz : (∑ n ∈ k.divisors, μ n) = if k=1 then 1 else 0 := by
+    rw [← coe_mul_zeta_apply,moebius_mul_coe_zeta,one_apply]
+  rw [← sum_filter,he,← Int.cast_sum,hz]
+  split <;> simp
+
+theorem undo {x : ℝ} {N : ℕ} (hx : 1 ≤ x) (hN : x ≤ N) (f : ℕ → ℂ) :
+    (∑ n ∈ Icc 1 N, (μ n : ℂ) * ∑ m ∈ Icc 1 ⌊x / n⌋₊, f (n*m)) = f 1 := by
+  have hx0 := zero_le_one.trans hx
+  have ht : ⌊x⌋₊ ≤ N := by
+    exact_mod_cast (Nat.floor_le hx0).trans hN
+  calc
+    _ = ∑ n ∈ Icc 1 N, ∑ k ∈ Icc 1 ⌊x⌋₊,
+         (if n ∣ k then (μ n : ℂ) else 0) * f k := by
+      refine sum_congr rfl fun n hn => ?_
+      rw [multiples hx0 (show 0 < n from (mem_Icc.mp hn).1),mul_sum]
+      refine sum_congr rfl fun k _ => ?_
+      split <;> simp
+    _ = ∑ k ∈ Icc 1 ⌊x⌋₊, if k=1 then f k else 0 := by
+      rw [sum_comm]
+      refine sum_congr rfl fun k hk => ?_
+      rw [← sum_mul,short_mu (mem_Icc.mp hk).1 ((mem_Icc.mp hk).2.trans ht)]
+      split <;> simp
+    _ = f 1 := by
+      have h1 : 1 ≤ ⌊x⌋₊ := (Nat.le_floor_iff hx0).mpr (by simpa using hx)
+      simp [h1]
+
+end ShortGate
+
+#print axioms ShortGate.short_mu
+#print axioms ShortGate.undo
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+open Finset
+
+def wave (s : ℂ) (x : ℝ) : ℂ := (x:ℂ)^s + 1/(s-1)
+
+def comb (s : ℂ) (x : ℝ) : ℂ :=
+  ∑ m ∈ Icc 1 ⌊x⌋₊, wave s (x / m)
+
+theorem scale_sum {x : ℝ} {N : ℕ} (hx : 1 ≤ x) (hN : x ≤ N) (s : ℂ) :
+    (∑ n ∈ Icc 1 N, (μ n : ℂ) * comb s (x / n)) = wave s x := by
+  have h := undo hx hN (fun k => wave s (x / k))
+  simp only [Nat.cast_mul,Nat.cast_one,div_one,div_mul_eq_div_div] at h
+  exact h
+
+theorem comb_early {x : ℝ} (hx : x < 1) (s : ℂ) : comb s x = 0 := by
+  have h0 : ⌊x⌋₊ = 0 := Nat.floor_eq_zero.mpr hx
+  simp [comb,h0]
+
+theorem comb_expand {x : ℝ} (hx : 0 ≤ x) (s : ℂ) :
+    comb s x = (x:ℂ)^s*(∑ k ∈ Icc 1 ⌊x⌋₊, (k:ℂ)^(-s)) + (⌊x⌋₊:ℂ)/(s-1) := by
+  rw [comb]
+  simp only [wave,sum_add_distrib,sum_const,Nat.card_Icc,Nat.add_sub_cancel,
+    nsmul_eq_mul,mul_one_div,mul_sum]
+  congr 1
+  refine sum_congr rfl fun k _ => ?_
+  rw [ofReal_div,div_cpow_ofReal_nonneg hx (Nat.cast_nonneg k),ofReal_natCast,cpow_neg,
+    div_eq_mul_inv]
+
+theorem comb_meas (s : ℂ) : Measurable (comb s) := by
+  have hf : Measurable (fun x : ℝ => ⌊x⌋₊) := by fun_prop
+  let F (m : ℕ) (x : ℝ) := ∑ k ∈ Icc 1 m, wave s (x/k)
+  have hg : Measurable (fun y : ℕ × ℝ => F y.1 y.2) := by
+    apply measurable_from_prod_countable_left
+    intro m
+    change Measurable (F m)
+    unfold F wave
+    fun_prop
+  exact hg.comp (hf.prodMk measurable_id)
+
+end ShortGate
+
+#print axioms ShortGate.scale_sum
+#print axioms ShortGate.comb_expand
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+open Set
+
+theorem primitive_bound {s : ℂ} (hs : 1/2 ≤ s.re) {m : ℝ} (hm : 0 < m) :
+    ‖fracTail s m‖ ≤ 2 / m^s.re := by
+  have hr : 0 < s.re := by linarith
+  have hlt : -(s.re+1) < -1 := by linarith
+  refine (norm_integral_le_of_norm_le (integrableOn_Ioi_rpow_of_lt hlt hm) ?_).trans ?_
+  · filter_upwards [ae_restrict_mem (measurableSet_Ioi (a := m))] with x hx
+    have hn := hm.trans (show m < x from hx)
+    rw [norm_mul,norm_cpow_eq_rpow_re_of_pos hn,neg_re,add_re,one_re]
+    exact mul_le_of_le_one_left (by positivity) (fracWeight_le x)
+  · rw [integral_Ioi_rpow_of_lt hlt hm,show -(s.re+1)+1 = -s.re by ring,
+      Real.rpow_neg hm.le,neg_div_neg_eq]
+    have hx : 0 < m^s.re := by positivity
+    field_simp
+    linarith
+
+theorem sample_bound {s : ℂ} (hs : 1/2 ≤ s.re) (hs1 : s ≠ 1)
+    (hz : riemannZeta s = 0) {m : ℕ} (hm : 1 ≤ m) :
+    ‖(m:ℂ)^s*(∑ k ∈ Finset.Icc 1 m, (k:ℂ)^(-s)) + (m:ℂ)/(s-1)‖ ≤ 2*‖s‖ := by
+  have hmp : (0:ℝ) < m := by exact_mod_cast (show 0 < m from hm)
+  have ht := zeta_truncation (by linarith : 0 < s.re) hs1 hm
+  rw [hz,eq_comm,sub_eq_zero] at ht
+  have h0 : (m:ℂ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+  have he : (m:ℂ)^s * (m:ℂ)^(-s) = 1 := by
+    rw [← cpow_add _ _ h0,add_neg_cancel,cpow_zero]
+  have h := congrArg (fun z : ℂ => (m:ℂ)^s*z) ht
+  dsimp only at h
+  rw [mul_add,mul_div_assoc',← mul_assoc,he,one_mul] at h
+  rw [h,norm_mul,norm_mul,norm_natCast_cpow_of_pos (show 0 < m from hm)]
+  refine (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left
+    (primitive_bound hs hmp) (norm_nonneg _)) (by positivity)).trans_eq ?_
+  field_simp
+
+theorem power_step {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re ≤ 1)
+    {x : ℝ} (hx : 1 ≤ x) :
+    ‖(x:ℂ)^s-1‖ ≤ (x-1)*‖s‖ := by
+  have h0 : s ≠ 0 := ne_zero_of_re_pos (by linarith)
+  have hi : ‖∫ y : ℝ in (1:ℝ)..x, (y:ℂ)^(s-1)‖ ≤ 1 * |x-1| := by
+    apply intervalIntegral.norm_integral_le_of_norm_le_const
+    intro y hy
+    rw [uIoc_of_le hx] at hy
+    have h1 : 1 < y := hy.1
+    rw [norm_cpow_eq_rpow_re_of_pos (zero_lt_one.trans h1),sub_re,one_re]
+    exact Real.rpow_le_one_of_one_le_of_nonpos h1.le (by linarith)
+  rw [integral_cpow (Or.inl (by rw [sub_re,one_re];linarith)),sub_add_cancel,
+    ofReal_one,one_cpow,norm_div,one_mul,abs_of_nonneg (sub_nonneg.mpr hx)] at hi
+  exact (div_le_iff₀ (norm_pos_iff.mpr h0)).mp hi
+
+end ShortGate
+
+#print axioms ShortGate.primitive_bound
+#print axioms ShortGate.sample_bound
+#print axioms ShortGate.power_step
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def cap (s : ℂ) := 4*‖s‖+‖s‖/‖s-1‖
+
+theorem cap_pos {s : ℂ} (hs : 1/2 ≤ s.re) : 0 < cap s := by
+  have h : 0 < ‖s‖ := norm_pos_iff.mpr (ne_zero_of_re_pos (by linarith))
+  unfold cap
+  positivity
+
+theorem comb_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    (hz : riemannZeta s = 0) (x : ℝ) : ‖comb s x‖ ≤ cap s := by
+  by_cases hx : x < 1
+  · rw [comb_early hx,norm_zero]
+    exact (cap_pos hs).le
+  have hx1 := le_of_not_gt hx
+  have hx0 := zero_le_one.trans hx1
+  have h1 : s ≠ 1 := by rintro rfl; simp at hu
+  let m := ⌊x⌋₊
+  have hm : 1 ≤ m := (Nat.le_floor_iff hx0).mpr (by simpa using hx1)
+  have hmr : 1 ≤ (m:ℝ) := by exact_mod_cast hm
+  have hp := zero_lt_one.trans_le hmr
+  let q := x / m
+  have hq : 1 ≤ q := (le_div_iff₀ hp).mpr (by simpa [m] using Nat.floor_le hx0)
+  have hq0 := zero_lt_one.trans_le hq
+  have hmq : (q-1)*(m:ℝ) ≤ 1 := by
+    rw [sub_mul,one_mul,show q*(m:ℝ) = x from div_mul_cancel₀ x hp.ne']
+    linarith [show x < (m:ℝ)+1 from Nat.lt_floor_add_one x]
+  have hq2 : q ≤ 2 := by nlinarith
+  have hc : ‖(q:ℂ)^s‖ ≤ 2 := by
+    rw [norm_cpow_eq_rpow_re_of_pos hq0]
+    exact (Real.rpow_le_rpow_of_exponent_le hq hu.le).trans (by simpa using hq2)
+  have hd : ‖((q:ℂ)^s-1)*(m:ℂ)/(s-1)‖ ≤ ‖s‖/‖s-1‖ := by
+    rw [norm_div,norm_mul,norm_natCast]
+    apply div_le_div_of_nonneg_right _ (norm_nonneg _)
+    refine (mul_le_mul_of_nonneg_right (power_step hs hu.le hq) hp.le).trans ?_
+    rw [mul_right_comm]
+    exact mul_le_of_le_one_left (norm_nonneg _) hmq
+  let u := ∑ k ∈ Finset.Icc 1 m, (k:ℂ)^(-s)
+  have he : (q:ℂ)^s * (m:ℂ)^s = (x:ℂ)^s := by
+    have hr : q*(m:ℝ)=x := div_mul_cancel₀ x hp.ne'
+    rw [← ofReal_natCast,← mul_cpow_ofReal_nonneg hq0.le hp.le,← ofReal_mul,hr]
+  have ht : comb s x = (q:ℂ)^s*((m:ℂ)^s*u + (m:ℂ)/(s-1)) -
+      ((q:ℂ)^s-1)*(m:ℂ)/(s-1) := by
+    rw [comb_expand hx0,mul_add,← mul_assoc,he]
+    change (x:ℂ)^s*u + (m:ℂ)/(s-1) = _
+    ring
+  rw [ht]
+  refine (norm_sub_le _ _).trans (add_le_add ?_ hd)
+  rw [norm_mul]
+  exact (mul_le_mul hc (sample_bound hs h1 hz hm) (norm_nonneg _) (by norm_num)).trans_eq
+    (by ring)
+
+end ShortGate
+
+#print axioms ShortGate.cap_pos
+#print axioms ShortGate.comb_le
 end RoundTwo
 end
