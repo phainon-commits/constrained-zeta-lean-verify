@@ -14619,7 +14619,7 @@ theorem comb_meas (s : ℂ) : Measurable (comb s) := by
   have hf : Measurable (fun x : ℝ => ⌊x⌋₊) := by fun_prop
   let F (m : ℕ) (x : ℝ) := ∑ k ∈ Icc 1 m, wave s (x/k)
   have hg : Measurable (fun y : ℕ × ℝ => F y.1 y.2) := by
-    apply measurable_from_prod_countable_left
+    apply measurable_from_prod_countable_right
     intro m
     change Measurable (F m)
     unfold F wave
@@ -14667,7 +14667,6 @@ theorem sample_bound {s : ℂ} (hs : 1/2 ≤ s.re) (hs1 : s ≠ 1)
   have he : (m:ℂ)^s * (m:ℂ)^(-s) = 1 := by
     rw [← cpow_add _ _ h0,add_neg_cancel,cpow_zero]
   have h := congrArg (fun z : ℂ => (m:ℂ)^s*z) ht
-  dsimp only at h
   rw [mul_add,mul_div_assoc',← mul_assoc,he,one_mul] at h
   rw [h,norm_mul,norm_mul,norm_natCast_cpow_of_pos (show 0 < m from hm)]
   refine (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left
@@ -14758,5 +14757,286 @@ end ShortGate
 
 #print axioms ShortGate.cap_pos
 #print axioms ShortGate.comb_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+open Set
+
+def area (s : ℂ) (x : ℝ) := ∫ t in (0:ℝ)..x, comb s t
+
+def mass (s : ℂ) (N n : ℕ) := (n:ℂ)*area s (N / (n:ℝ))
+
+theorem area_small {x : ℝ} (hx : 0 ≤ x) (hu : x ≤ 1) (s : ℂ) :
+    area s x = 0 := by
+  have he : area s x = ∫ _t in (0:ℝ)..x, (0:ℂ) := by
+    apply intervalIntegral.integral_congr_Ioo_of_le hx
+    intro t ht
+    exact comb_early (ht.2.trans_le hu) s
+  simpa using he
+
+theorem mass_end {N : ℕ} (hN : 0 < N) (s : ℂ) : mass s N N = 0 := by
+  have hp : (N:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hN.ne'
+  rw [mass,div_self hp,area_small zero_le_one le_rfl,mul_zero]
+
+variable {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+include hs hu hz
+
+theorem comb_integrable {a b : ℝ} {f : ℝ → ℝ} (hf : Measurable f) :
+    IntervalIntegrable (fun x => comb s (f x)) volume a b := by
+  refine (intervalIntegrable_const (c := cap s)).mono_fun'
+    ((comb_meas s).comp hf).aestronglyMeasurable ?_
+  exact Eventually.of_forall fun x => comb_le hs hu hz (f x)
+
+theorem area_step {x y : ℝ} (hxy : x ≤ y) :
+    ‖area s y-area s x‖ ≤ cap s * (y-x) := by
+  have he : area s x + (∫ t in x..y, comb s t) = area s y :=
+    intervalIntegral.integral_add_adjacent_intervals
+      (comb_integrable hs hu hz measurable_id) (comb_integrable hs hu hz measurable_id)
+  rw [← he,add_sub_cancel_left]
+  exact (intervalIntegral.norm_integral_le_of_norm_le_const
+    (fun t _ => comb_le hs hu hz t)).trans_eq (by rw [abs_of_nonneg (sub_nonneg.mpr hxy)])
+
+theorem area_norm {x : ℝ} (hx : 0 ≤ x) : ‖area s x‖ ≤ cap s * x := by
+  simpa only [area_small le_rfl zero_le_one,sub_zero] using area_step hs hu hz hx
+
+theorem mass_integral (N n : ℕ) (hn : 1 ≤ n) :
+    (∫ x in (1:ℝ)..N, comb s (x / n)) = mass s N n := by
+  have hp : 1 ≤ (n:ℝ) := by exact_mod_cast hn
+  have hp0 := zero_lt_one.trans_le hp
+  have hi (a b : ℝ) : IntervalIntegrable (comb s) volume a b :=
+    comb_integrable hs hu hz measurable_id
+  have he := intervalIntegral.integral_add_adjacent_intervals
+    (hi 0 (1/n)) (hi (1/n) (N/n))
+  rw [show (∫ t in (0:ℝ)..1/n, comb s t) = 0 from
+    area_small (by positivity) ((div_le_iff₀ hp0).mpr (by simpa using hp)) s,
+    zero_add] at he
+  rw [intervalIntegral.integral_comp_div (comb s) hp0.ne',he,real_smul,ofReal_natCast]
+  rfl
+
+end ShortGate
+
+#print axioms ShortGate.mass_end
+#print axioms ShortGate.area_step
+#print axioms ShortGate.mass_integral
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+open Finset
+
+theorem mass_step {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+    (N : ℕ) {n : ℕ} (hn : 1 ≤ n) :
+    ‖mass s N (n+1) - mass s N n‖ ≤ (2*cap s*N)/((n:ℝ)+1) := by
+  have hn0 : 0 < (n:ℝ) := by exact_mod_cast (show 0 < n from hn)
+  let x : ℝ := N / n
+  let y : ℝ := N / ((n:ℝ)+1)
+  have hy : 0 ≤ y := by unfold y; positivity
+  have hxy : y ≤ x :=
+    div_le_div_of_nonneg_left (Nat.cast_nonneg _) hn0 (by linarith)
+  have he : mass s N (n+1) - mass s N n =
+      area s y - n*(area s x-area s y) := by
+    unfold mass x y
+    push_cast
+    ring
+  rw [he]
+  refine (norm_sub_le _ _).trans ?_
+  rw [norm_mul,norm_natCast]
+  refine (add_le_add (area_norm hs hu hz hy)
+    (mul_le_mul_of_nonneg_left (area_step hs hu hz hxy) hn0.le)).trans_eq ?_
+  unfold x y
+  field_simp
+  ring
+
+theorem mass_sum {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+    {N : ℕ} (hN : 1 ≤ N) :
+    (∑ n ∈ Icc 1 N, mass s N n * (μ n : ℂ)) = ∫ x in (1:ℝ)..N, wave s x := by
+  have hn : (1:ℝ) ≤ N := by exact_mod_cast hN
+  have hi : ∀ n ∈ Icc 1 N,
+      IntervalIntegrable (fun x : ℝ => (μ n : ℂ) * comb s (x/n)) volume 1 N :=
+    fun n _ => (comb_integrable hs hu hz (f := fun x : ℝ => x / n)
+      (by fun_prop)).const_mul _
+  calc
+    _ = ∑ n ∈ Icc 1 N, ∫ x in (1:ℝ)..N, (μ n : ℂ) * comb s (x/n) := by
+      refine sum_congr rfl fun n h => ?_
+      rw [intervalIntegral.integral_const_mul,mass_integral hs hu hz N n (mem_Icc.mp h).1,
+        mul_comm]
+    _ = _ := by
+      rw [← intervalIntegral.integral_finsetSum hi]
+      apply intervalIntegral.integral_congr_Ioo_of_le hn
+      intro x hx
+      exact scale_sum hx.1.le hx.2.le s
+
+end ShortGate
+
+#print axioms ShortGate.mass_step
+#print axioms ShortGate.mass_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+open Finset
+
+def mertens (n : ℕ) : ℤ := ∑ j ∈ range (n+1), μ j
+
+def budget (N : ℕ) : ℝ :=
+  ∑ n ∈ Icc 1 (N-1), |(mertens n : ℝ)|/((n:ℝ)+1)
+
+theorem budget_nonneg (N : ℕ) : 0 ≤ budget N := by
+  unfold budget
+  exact sum_nonneg fun i _ => by positivity
+
+theorem mass_parts {N : ℕ} (hN : 1 ≤ N) (s : ℂ) :
+    (∑ n ∈ Icc 1 N, mass s N n * (μ n : ℂ)) =
+    -∑ n ∈ Icc 1 (N-1), (mass s N (n+1)-mass s N n) * (mertens n : ℂ) := by
+  have h := sum_Ioc_by_parts (mass s N) (fun n => (μ n : ℂ)) (show 0 < N from hN)
+  have h0 : (μ 0 : ℂ) = 0 := by simp
+  simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,
+    mass_end hN s,zero_mul,sum_range_one,h0,mul_zero,sub_zero,zero_sub] at h
+  simpa only [mertens,Int.cast_sum] using h
+
+theorem wave_budget {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+    {N : ℕ} (hN : 1 ≤ N) :
+    ‖∫ x in (1:ℝ)..N, wave s x‖ ≤ 2*cap s*N*budget N := by
+  rw [← mass_sum hs hu hz hN,mass_parts hN,norm_neg,budget,mul_sum]
+  refine (norm_sum_le _ _).trans <| sum_le_sum fun n hn => ?_
+  rw [norm_mul,Complex.norm_intCast]
+  exact (mul_le_mul_of_nonneg_right (mass_step hs hu hz N (mem_Icc.mp hn).1)
+    (abs_nonneg _)).trans_eq (by ring)
+
+end ShortGate
+
+#print axioms ShortGate.mass_parts
+#print axioms ShortGate.wave_budget
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+open Set
+
+theorem wave_value {s : ℂ} (hs : 1/2 ≤ s.re) (N : ℕ) :
+    (∫ x in (1:ℝ)..N, wave s x) =
+      ((N:ℂ)^(s+1)-1)/(s+1) + ((N:ℂ)-1)*(1/(s-1)) := by
+  have hl : -1 < s.re := by linarith
+  have hi : IntervalIntegrable (fun x : ℝ => (x:ℂ)^s) volume 1 N :=
+    intervalIntegral.intervalIntegrable_cpow (Or.inl hl)
+  unfold wave
+  rw [intervalIntegral.integral_add hi intervalIntegrable_const,integral_cpow (Or.inl hl),
+    intervalIntegral.integral_const,Complex.real_smul,ofReal_sub,ofReal_natCast,
+    ofReal_one,one_cpow]
+
+theorem power_bound {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+    {N : ℕ} (hN : 1 ≤ N) :
+    (N:ℝ)^s.re ≤ (2*cap s*budget N + 1/‖s-1‖)*‖s+1‖ + 1 := by
+  have hn : 1 ≤ (N:ℝ) := by exact_mod_cast hN
+  have hp := zero_lt_one.trans_le hn
+  have ht : s+1 ≠ 0 := ne_zero_of_re_pos (by rw [add_re,one_re];linarith)
+  let I : ℂ := ∫ x in (1:ℝ)..N, wave s x
+  let z : ℂ := ((N:ℂ)-1)*(1/(s-1))
+  have he : (N:ℂ)^(s+1) = (I-z)*(s+1)+1 := by
+    unfold I z
+    rw [wave_value hs,add_sub_cancel_right,div_mul_cancel₀ _ ht,sub_add_cancel]
+  have hv : ‖z‖ ≤ N*(1/‖s-1‖) := by
+    unfold z
+    rw [norm_mul,norm_div,norm_one,← ofReal_natCast,← ofReal_one,← ofReal_sub,
+      norm_real,Real.norm_eq_abs,abs_of_nonneg (sub_nonneg.mpr hn)]
+    exact mul_le_mul_of_nonneg_right (sub_le_self _ zero_le_one) (by positivity)
+  apply le_of_mul_le_mul_right _ hp
+  calc
+    _ = ‖(N:ℂ)^(s+1)‖ := by
+      rw [norm_natCast_cpow_of_pos (show 0 < N from hN),add_re,one_re,
+        Real.rpow_add hp,Real.rpow_one]
+    _ = ‖(I-z)*(s+1)+1‖ := by rw [he]
+    _ ≤ ‖(I-z)*(s+1)‖ + ‖(1:ℂ)‖ := norm_add_le _ _
+    _ ≤ (2*cap s*N*budget N + N*(1/‖s-1‖))*‖s+1‖ + N := by
+      rw [norm_mul,norm_one]
+      exact add_le_add (mul_le_mul_of_nonneg_right ((norm_sub_le I z).trans
+        (add_le_add (wave_budget hs hu hz hN) hv)) (norm_nonneg _)) hn
+    _ = _ := by ring
+
+end ShortGate
+
+#print axioms ShortGate.wave_value
+#print axioms ShortGate.power_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def SparseBudget : Prop :=
+  ∀ b : ℝ, 1/2 < b → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧ budget N ≤ (N:ℝ)^b
+
+theorem zero_forces {s : ℂ} (hs : 1/2 < s.re) (hz : riemannZeta s = 0)
+    {b : ℝ} (hb : 1/2 < b) (hl : b < s.re) :
+    ∀ᶠ N : ℕ in atTop, (N:ℝ)^b < budget N := by
+  have hu : s.re < 1 := lt_of_not_ge fun h => riemannZeta_ne_zero_of_one_le_re h hz
+  let C := (2*cap s + 1/‖s-1‖)*‖s+1‖ + 1
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hl)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [eventually_ge_atTop 1,ht.eventually (eventually_gt_atTop C)] with N hN h
+  change C < (N:ℝ)^(s.re-b) at h
+  have hNr : 1 ≤ (N:ℝ) := by exact_mod_cast hN
+  have hp := zero_lt_one.trans_le hNr
+  have hq : 1 ≤ (N:ℝ)^b := Real.one_le_rpow hNr (by linarith)
+  by_contra! hn
+  rw [Real.rpow_sub hp,lt_div_iff₀ (by positivity)] at h
+  apply h.not_ge
+  refine (power_bound hs.le hu hz hN).trans ?_
+  calc
+    _ ≤ (2*cap s*(N:ℝ)^b + (1/‖s-1‖)*(N:ℝ)^b)*‖s+1‖ + (N:ℝ)^b := by
+      have hc := cap_pos hs.le
+      exact add_le_add (mul_le_mul_of_nonneg_right (add_le_add
+        (mul_le_mul_of_nonneg_left hn (by positivity))
+        (le_mul_of_one_le_right (by positivity) hq)) (norm_nonneg _)) hq
+    _ = C*(N:ℝ)^b := by unfold C; ring
+
+theorem RH_of_sparseBudget (h : SparseBudget) : RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs hz
+  obtain ⟨b,hb,hl⟩ := exists_between hs
+  obtain ⟨L,hL⟩ := eventually_atTop.1 (zero_forces hs hz hb hl)
+  obtain ⟨N,hN,hw⟩ := h b hb L
+  exact (hL N hN).not_ge hw
+
+theorem W_of_sparseBudget (h : SparseBudget) : W := W_of_RH (RH_of_sparseBudget h)
+
+end ShortGate
+
+#check ShortGate.SparseBudget
+#check ShortGate.power_bound
+#check ShortGate.RH_of_sparseBudget
+#check ShortGate.W_of_sparseBudget
+#print axioms ShortGate.zero_forces
+#print axioms ShortGate.RH_of_sparseBudget
+#print axioms ShortGate.W_of_sparseBudget
 end RoundTwo
 end
