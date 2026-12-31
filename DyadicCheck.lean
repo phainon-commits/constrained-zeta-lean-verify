@@ -37,6 +37,9 @@ import Mathlib.Analysis.Fourier.Inversion
 import Mathlib.NumberTheory.LSeries.SumCoeff
 import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.NumberTheory.LSeries.Dirichlet
+import Mathlib.Analysis.InnerProductSpace.Harmonic.Constructions
+import Mathlib.Analysis.Complex.Harmonic.Analytic
+import Mathlib.Analysis.Complex.BorelCaratheodory
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -3230,7 +3233,6 @@ theorem regularZeta_formula_right {s : ℂ} (hs : 1 < s.re) :
       zero_lt_one, ofReal_one, one_cpow, ← fracMellin_eq, show -s+1 = -(s-1) by ring]
   have hn := sub_ne_zero.mpr h1
   field_simp
-  ring
 
 theorem regularZeta_formula {s : ℂ} (hs : 0 < s.re) :
     regularZeta s = s - s*(s-1)*fracMellin s := by
@@ -3316,5 +3318,132 @@ theorem regularZeta_center {w : ℂ} (hw : w.re = 2) :
 
 #print axioms bounded_dir_series
 #print axioms regularZeta_center
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric Set
+
+theorem disk_inv_bound {R U : ℝ} (hR : 0 < R) (hU : 1 < U)
+    {f : ℂ → ℂ} (hd : DifferentiableOn ℂ f (ball 0 R))
+    (hn : ∀ z ∈ ball (0:ℂ) R, f z ≠ 0)
+    (hb : ∀ z ∈ ball (0:ℂ) R, ‖f z‖ ≤ U)
+    (hc : 1 ≤ U * ‖f 0‖) {z : ℂ} (hz : ‖z‖ < R)
+    (d : ℕ) (hdz : 4 * ‖z‖ ≤ (d:ℝ) * (R - ‖z‖)) :
+    ‖(f z)⁻¹‖ ≤ U^(d+1) := by
+  have hp : 0 < U := zero_lt_one.trans hU
+  have hl := Real.log_pos hU
+  have h0 : (0:ℂ) ∈ ball 0 R := mem_ball_self hR
+  have hz' : z ∈ ball (0:ℂ) R := mem_ball_zero_iff.mpr hz
+  have hnon (w) (hw : w ∈ ball (0:ℂ) R) : 0 < ‖f w‖ := norm_pos_iff.mpr (hn w hw)
+  have hh : InnerProductSpace.HarmonicOnNhd (fun w => Real.log ‖f w‖) (ball (0:ℂ) R) :=
+    fun w hw => (hd.analyticOnNhd isOpen_ball w hw).harmonicAt_log_norm (hn w hw)
+  obtain ⟨F, hF, he⟩ := hh.exists_analyticOnNhd_ball_re_eq
+  have he' (w) (hw : w ∈ ball (0:ℂ) R) : (F w).re = Real.log ‖f w‖ := he hw
+  have hc' := Real.log_nonneg hc
+  rw [Real.log_mul hp.ne' (hnon 0 h0).ne'] at hc'
+  let g (w : ℂ) := F w - F 0
+  have hg : DifferentiableOn ℂ g (ball 0 R) :=
+    hF.differentiableOn.sub (differentiableOn_const _)
+  have hm : MapsTo g (ball (0:ℂ) R) {w : ℂ | w.re ≤ 2 * Real.log U} := by
+    intro w hw
+    change (F w - F 0).re ≤ _
+    rw [sub_re, he' w hw, he' 0 h0]
+    linarith [Real.log_le_log (hnon w hw) (hb w hw)]
+  have hbc := borelCaratheodory_zero (by positivity) hg hm hR hz' (sub_self _)
+  have hbound : ‖g z‖ ≤ (d:ℝ) * Real.log U := by
+    refine hbc.trans ((div_le_iff₀ (sub_pos.mpr hz)).mpr ?_)
+    calc
+      _ = (4 * ‖z‖) * Real.log U := by ring
+      _ ≤ ((d:ℝ) * (R - ‖z‖)) * Real.log U := mul_le_mul_of_nonneg_right hdz hl.le
+      _ = _ := by ring
+  have hr := (abs_le.mp ((abs_re_le_norm (g z)).trans hbound)).1
+  unfold g at hr
+  rw [sub_re, he' z hz', he' 0 h0] at hr
+  rw [norm_inv, ← Real.log_le_log_iff (inv_pos.mpr (hnon z hz')) (by positivity),
+    Real.log_inv, Real.log_pow, Nat.cast_succ]
+  linarith
+
+def stripBase (t : ℝ) := 1 + |t|
+
+theorem stripBase_one (t : ℝ) : 1 ≤ stripBase t :=
+  le_add_of_nonneg_right (abs_nonneg t)
+
+theorem stripBase_pos (t : ℝ) : 0 < stripBase t :=
+  zero_lt_one.trans_le (stripBase_one t)
+
+theorem strip_norm {s : ℂ} (h0 : 0 ≤ s.re) (h2 : s.re ≤ 2) :
+    ‖s‖ ≤ 2 * stripBase s.im := by
+  have h := norm_le_abs_re_add_abs_im s
+  rw [abs_of_nonneg h0] at h
+  unfold stripBase
+  linarith [abs_nonneg s.im]
+
+theorem zeta_disk_upper {w u : ℂ} (hw : w.re = 2) (hu : ‖u‖ < 2)
+    (hwu : 1/2 ≤ (w+u).re) :
+    ‖regularZeta (w+u)‖ ≤ (100 * dirMajor 2) * stripBase w.im ^ 2 := by
+  have hw' := strip_norm (s := w) (by linarith) hw.le
+  have h0 : 1 + ‖w+u‖ ≤ 5 * stripBase w.im := by
+    linarith [stripBase_one w.im, norm_add_le w u]
+  calc
+    _ ≤ 3 * (1 + ‖w+u‖)^2 := regularZeta_bound hwu
+    _ ≤ 3 * (5 * stripBase w.im)^2 := by gcongr
+    _ = 75 * stripBase w.im ^ 2 := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right (by linarith [dirMajor_one 2]) (sq_nonneg _)
+
+theorem regularZeta_inv_strip {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (hl : b < σ) (hu : σ < 2) :
+    ∃ C : ℝ, 0 < C ∧ ∃ k : ℕ, ∀ s : ℂ, σ ≤ s.re → s.re ≤ 2 →
+      ‖(regularZeta s)⁻¹‖ ≤ C * stripBase s.im ^ k := by
+  let R := 2 - (σ+b)/2
+  have hR : 0 < R := by unfold R; linarith
+  have hR' : 2-σ < R := by unfold R; linarith
+  have hR2 : R < 2 := by unfold R; linarith
+  obtain ⟨d, hd⟩ := exists_nat_gt (8 / (R - (2-σ)))
+  have hd' := (div_lt_iff₀ (sub_pos.mpr hR')).mp hd
+  have hp := dirMajor_pos 2
+  refine ⟨(100 * dirMajor 2)^(d+1), by positivity, 2*(d+1), ?_⟩
+  intro s hs hs2
+  let w : ℂ := ⟨2, s.im⟩
+  let z := s-w
+  have hw : w.re = 2 := rfl
+  have hwi : w.im = s.im := rfl
+  have hze : z = ((s.re - 2 : ℝ) : ℂ) := by
+    ext <;> simp [z, w]
+  have hz : ‖z‖ ≤ 2-σ := by
+    rw [hze, norm_real, Real.norm_eq_abs, abs_of_nonpos (by linarith : s.re - 2 ≤ 0)]
+    linarith
+  have hdz : 4 * ‖z‖ ≤ (d:ℝ) * (R - ‖z‖) := by
+    refine le_trans (b := (d:ℝ) * (R - (2-σ))) (by linarith) ?_
+    gcongr
+  let f := fun u : ℂ => regularZeta (w+u)
+  have hlow (u : ℂ) (h : u ∈ ball (0:ℂ) R) : b < (w+u).re := by
+    have hn := mem_ball_zero_iff.mp h
+    unfold R at hn
+    rw [add_re, hw]
+    linarith [(abs_le.mp (abs_re_le_norm u)).1]
+  have hdif : DifferentiableOn ℂ f (ball 0 R) := by
+    intro u h
+    have h0 : 0 < (w+u).re := by linarith [hlow u h]
+    exact ((regularZeta_diff (ne_zero_of_re_pos h0)).comp u
+      (differentiableAt_const w |>.add differentiableAt_id)).differentiableWithinAt
+  let U := (100 * dirMajor 2) * stripBase w.im ^ 2
+  have hU : 100 * dirMajor 2 ≤ U :=
+    le_mul_of_one_le_right (by positivity) (one_le_pow₀ (stripBase_one _))
+  have hU' : 1 < U := by linarith [dirMajor_one 2]
+  have hc : 1 ≤ U * ‖f 0‖ := by
+    unfold f
+    rw [add_zero]
+    exact (regularZeta_center hw).trans (mul_le_mul_of_nonneg_right (by linarith) (norm_nonneg _))
+  have he := disk_inv_bound hR hU' hdif (fun u h => regularZeta_free (by linarith : 0 ≤ b)
+    hr (hlow u h)) (fun u h => zeta_disk_upper hw ((mem_ball_zero_iff.mp h).trans hR2)
+    (hb.trans (hlow u h).le)) hc (hz.trans_lt hR') d hdz
+  unfold f U at he
+  rw [show w+z = s by unfold z; ring, hwi, mul_pow, ← pow_mul] at he
+  exact he
+
+#print axioms disk_inv_bound
+#print axioms regularZeta_inv_strip
 end RoundTwo
 end
