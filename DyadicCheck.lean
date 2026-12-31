@@ -66,6 +66,8 @@ import Mathlib.Analysis.Complex.Positivity
 import Mathlib.Analysis.Meromorphic.Order
 import Mathlib.Algebra.BigOperators.Module
 import Mathlib.MeasureTheory.Function.SpecialFunctions.Basic
+import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Analysis.Complex.RealDeriv
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -15098,8 +15100,7 @@ theorem comb_mix_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
   rw [le_div_iff₀ hp,mul_comm,← norm_natCast_cpow_of_pos h4 s,← norm_mul,comb_band]
   refine (norm_add_le _ _).trans <|
     (add_le_add (norm_sub_le _ _) le_rfl).trans ?_
-  rw [norm_mul,norm_mul]
-  norm_num
+  rw [norm_mul,norm_mul,Complex.norm_ofNat,Complex.norm_ofNat]
   linarith [comb_le hs hu hz (4*K : ℕ),comb_le hs hu hz (2*K : ℕ),
     comb_le hs hu hz K]
 
@@ -15290,5 +15291,536 @@ end ShortGate
 #print axioms ShortGate.bend_charge
 #print axioms ShortGate.mix_prefix
 #print axioms ShortGate.mix_decay
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def pulse (s : ℂ) (v : ℝ) := if v ≤ 1 then (v:ℂ)^(-s)+s*v-1-s else 0
+def pulseD (s : ℂ) (v : ℝ) := if v ≤ 1 then (v:ℂ)^(-s)-v else 0
+def blend (N : ℕ) (f : ℝ → ℂ) (t : ℝ) := mix N (fun m => f (m*t))
+
+theorem pulse_stop (s : ℂ) {v : ℝ} (hv : 1 ≤ v) : pulse s v = 0 := by
+  rcases hv.eq_or_lt with h|h
+  · rw [← h]
+    simp [pulse]
+  · exact if_neg h.not_ge
+
+theorem pulseD_stop (s : ℂ) {v : ℝ} (hv : 1 ≤ v) : pulseD s v = 0 := by
+  rcases hv.eq_or_lt with h|h
+  · rw [← h]
+    simp [pulseD]
+  · exact if_neg h.not_ge
+
+theorem pulse_deriv {s : ℂ} (hs : 1/2 ≤ s.re) {v : ℝ} (hv : 0 < v) :
+    HasDerivAt (pulse s) (-s/(v:ℂ) * pulseD s v) v := by
+  let f := fun x : ℝ => (x:ℂ)^(-s)+s*x-1-s
+  have h0 : s ≠ 0 := ne_zero_of_re_pos (by linarith)
+  have hm : (v:ℂ) ≠ 0 := ofReal_ne_zero.mpr hv.ne'
+  have hd : HasDerivAt f (-s/(v:ℂ) * ((v:ℂ)^(-s)-v)) v := by
+    have hp := hasDerivAt_ofReal_cpow_const hv.ne' (neg_ne_zero.mpr h0)
+    have ht := (hasDerivAt_id' v).ofReal_comp.const_mul s
+    apply (((hp.add ht).sub_const (1:ℂ)).sub_const s).congr_deriv
+    rw [cpow_sub _ _ hm,cpow_one,ofReal_one]
+    field_simp
+    ring
+  rcases lt_trichotomy v 1 with h|h|h
+  · rw [pulseD,if_pos h.le]
+    apply hd.congr_of_eventuallyEq
+    filter_upwards [gt_mem_nhds h] with x hx
+    exact if_pos (le_of_lt hx)
+  · subst v
+    rw [pulseD_stop s le_rfl,mul_zero]
+    have hl : HasDerivWithinAt (pulse s) 0 (Set.Iic 1) 1 := by
+      have ht : HasDerivAt f 0 1 := by simpa using hd
+      exact ht.hasDerivWithinAt.congr (fun y hy => if_pos (show y ≤ 1 from hy)) (if_pos le_rfl)
+    have hr : HasDerivWithinAt (pulse s) 0 (Set.Ici 1) 1 :=
+      (hasDerivAt_const (1:ℝ) (0:ℂ)).hasDerivWithinAt.congr
+        (fun y hy => pulse_stop s hy) (pulse_stop s le_rfl)
+    simpa only [Set.Iic_union_Ici,hasDerivWithinAt_univ] using hl.union hr
+  · rw [pulseD_stop s h.le,mul_zero]
+    apply (hasDerivAt_const v (0:ℂ)).congr_of_eventuallyEq
+    filter_upwards [lt_mem_nhds h] with x hx
+    exact pulse_stop s (le_of_lt hx)
+
+theorem pulse_dilate {s : ℂ} (hs : 1/2 ≤ s.re) {t : ℝ} (ht : 0 < t)
+    {m : ℕ} (hm : 0 < m) :
+    HasDerivAt (fun x : ℝ => pulse s (m*x)) (-s/(t:ℂ)*pulseD s (m*t)) t := by
+  have hm0 : (m:ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hm.ne'
+  have ht0 : (t:ℂ) ≠ 0 := ofReal_ne_zero.mpr ht.ne'
+  have hd := pulse_deriv hs (mul_pos (Nat.cast_pos.mpr hm) ht)
+  have hx := (hasDerivAt_id' t).const_mul (m:ℝ)
+  apply (hd.scomp t hx).congr_deriv
+  rw [real_smul,mul_one,ofReal_natCast,ofReal_mul,ofReal_natCast]
+  field_simp
+
+theorem blend_deriv {s : ℂ} (hs : 1/2 ≤ s.re) (N : ℕ) {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (blend N (pulse s)) (-s/(t:ℂ)*blend N (pulseD s) t) t := by
+  unfold blend mix
+  rw [mul_sum]
+  apply HasDerivAt.fun_sum
+  intro j _
+  have h1 := pulse_dilate hs ht (by omega : 0 < 4*j+1)
+  have h2 := pulse_dilate hs ht (by omega : 0 < 4*j+2)
+  have h3 := pulse_dilate hs ht (by omega : 0 < 4*j+3)
+  apply ((h1.sub (h2.const_mul (2:ℂ))).add h3).congr_deriv
+  unfold bend
+  ring
+
+end ShortGate
+
+#print axioms ShortGate.pulse_deriv
+#print axioms ShortGate.pulse_dilate
+#print axioms ShortGate.blend_deriv
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+theorem full_cell (s : ℂ) {t : ℝ} (ht : 0 < t) {j : ℕ}
+    (hl : (↑(4*j+3 : ℕ) : ℝ)*t ≤ 1) :
+    bend (fun m => pulseD s (m*t)) j = (t:ℂ)^(-s) * bend (profile s) j := by
+  have h1 : (↑(4*j+1 : ℕ) : ℝ)*t ≤ 1 :=
+    le_trans (mul_le_mul_of_nonneg_right (by exact_mod_cast (by omega : 4*j+1 ≤ 4*j+3))
+      ht.le) hl
+  have h2 : (↑(4*j+2 : ℕ) : ℝ)*t ≤ 1 :=
+    le_trans (mul_le_mul_of_nonneg_right (by exact_mod_cast (by omega : 4*j+2 ≤ 4*j+3))
+      ht.le) hl
+  unfold bend pulseD profile
+  rw [if_pos h1,if_pos h2,if_pos hl]
+  simp only [ofReal_mul,mul_cpow_ofReal_nonneg (Nat.cast_nonneg _) ht.le]
+  push_cast
+  ring
+
+theorem full_cells (s : ℂ) {t : ℝ} (ht : 0 < t) {J : ℕ}
+    (hl : (↑(4*J : ℕ) : ℝ)*t ≤ 1) :
+    blend J (pulseD s) t = (t:ℂ)^(-s) * mix J (profile s) := by
+  unfold blend mix
+  rw [mul_sum]
+  refine sum_congr rfl fun j hj => full_cell s ht ?_
+  have hj' := mem_range.mp hj
+  exact le_trans (mul_le_mul_of_nonneg_right (by exact_mod_cast (by omega : 4*j+3 ≤ 4*J))
+    ht.le) hl
+
+theorem full_cells_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    (hz : riemannZeta s = 0) {t : ℝ} (ht : 0 < t) {J : ℕ}
+    (hl : (↑(4*J : ℕ) : ℝ)*t ≤ 1) (hg : 1 ≤ 4 * (head J * t)) :
+    ‖blend J (pulseD s) t‖ ≤ 32 * bendCost s * t := by
+  have hp := head_pos J
+  have hc := bendCost_nonneg s
+  have hw : (t * head J)^(-s.re) ≤ 4 := by
+    have h1 : 1/4 ≤ t * head J := by nlinarith
+    refine (Real.rpow_le_rpow_of_nonpos (by norm_num) h1 (by linarith : -s.re ≤ 0)).trans ?_
+    rw [Real.rpow_neg (by norm_num : (0:ℝ) ≤ 1/4),← Real.inv_rpow (by norm_num : (0:ℝ) ≤ 1/4)]
+    norm_num
+    exact (Real.rpow_le_rpow_of_exponent_le (by norm_num : (1:ℝ) ≤ 4) hu.le).trans_eq
+      (Real.rpow_one _)
+  have hy : 2/head J ≤ 8*t := (div_le_iff₀ hp).mpr (by nlinarith)
+  rw [full_cells s ht hl,norm_mul,norm_cpow_eq_rpow_re_of_pos ht,neg_re]
+  refine (mul_le_mul_of_nonneg_left (mix_decay hs hu hz J) (by positivity)).trans ?_
+  calc
+    _ = bendCost s * (t*head J)^(-s.re) * (2/head J) := by
+      rw [Real.mul_rpow ht.le hp.le]; ring
+    _ ≤ bendCost s * 4 * (8*t) := mul_le_mul
+      (mul_le_mul_of_nonneg_left hw hc) hy (by positivity) (by positivity)
+    _ = _ := by ring
+
+theorem piece_charge {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    {t v : ℝ} (ht : 0 < t) (hv : 1 ≤ 4*v) (he : 1 ≤ v + 3*t) :
+    ‖pulseD s v‖ ≤ 3*t*(4*‖s‖+1) := by
+  by_cases hc : v ≤ 1
+  · have hp : 0 < v := by linarith
+    have hp' : 1 ≤ v⁻¹ := one_le_inv₀ hp |>.mpr hc
+    have h1 : v⁻¹-1 ≤ 4*(3*t) := by
+      rw [sub_le_iff_le_add,inv_le_iff_one_le_mul₀ hp]
+      nlinarith [mul_le_mul_of_nonneg_left hv ht.le]
+    rw [pulseD,if_pos hc,cpow_neg,← inv_cpow_ofReal_nonneg hp.le,← ofReal_inv]
+    refine (norm_sub_le_norm_sub_add_norm_sub _ (1:ℂ) _).trans ?_
+    have h2 := power_step hs hu.le hp'
+    have he' : ‖(1:ℂ)-v‖ = 1-v := by
+      rw [← ofReal_one,← ofReal_sub,norm_real,Real.norm_eq_abs,abs_of_nonneg
+        (sub_nonneg.mpr hc)]
+    rw [he']
+    nlinarith [mul_le_mul_of_nonneg_right h1 (norm_nonneg s)]
+  · rw [pulseD_stop s (lt_of_not_ge hc).le,norm_zero]
+    positivity
+
+end ShortGate
+
+#print axioms ShortGate.full_cell
+#print axioms ShortGate.full_cells_le
+#print axioms ShortGate.piece_charge
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+theorem partial_cell_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    {t : ℝ} (ht : 0 < t) {J : ℕ} (hy : 1 ≤ (↑(4*J+4 : ℕ) : ℝ)*t)
+    (hg : 1 ≤ 4 * (head J * t)) :
+    ‖bend (fun m => pulseD s (m*t)) J‖ ≤ 12*t*(4*‖s‖+1) := by
+  unfold head at hg
+  push_cast at hy hg
+  have h (m : ℕ) (hm : 4*J+1 ≤ m) : ‖pulseD s (m*t)‖ ≤ 3*t*(4*‖s‖+1) := by
+    have hp : 4*(J:ℝ)+1 ≤ (m:ℝ) := by exact_mod_cast hm
+    have ht' := mul_le_mul_of_nonneg_right hp ht.le
+    exact piece_charge hs hu ht (by linarith) (by linarith)
+  unfold bend
+  refine (norm_add_le _ _).trans <| (add_le_add (norm_sub_le _ _) le_rfl).trans ?_
+  rw [norm_mul,show ‖(2:ℂ)‖ = 2 by norm_num]
+  linarith only [h (4*J+1) (by omega),h (4*J+2) (by omega),h (4*J+3) (by omega)]
+
+theorem blend_last (s : ℂ) {N J : ℕ} (hJ : J < N) {t : ℝ} (ht : 0 < t)
+    (hy : 1 ≤ (↑(4*J+4 : ℕ) : ℝ)*t) :
+    blend N (pulseD s) t = blend J (pulseD s) t +
+      bend (fun m => pulseD s (m*t)) J := by
+  have h (m : ℕ) (hm : 4*J+4 ≤ m) : pulseD s (m*t) = 0 :=
+    pulseD_stop s (hy.trans <| mul_le_mul_of_nonneg_right (by exact_mod_cast hm) ht.le)
+  unfold blend mix
+  rw [← sum_range_succ]
+  refine (sum_subset (range_mono (show J+1 ≤ N from hJ)) ?_).symm
+  intro j _ hj
+  rw [mem_range] at hj
+  rw [bend,h _ (by omega),h _ (by omega),h _ (by omega)]
+  ring
+
+def pulseCost (s : ℂ) := 32*bendCost s + 12*(4*‖s‖+1)
+
+theorem pulseCost_pos (s : ℂ) : 0 < pulseCost s := by
+  have hc := bendCost_nonneg s
+  unfold pulseCost
+  positivity
+
+theorem blend_D_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    (hz : riemannZeta s = 0) {N : ℕ} (hN : 0 < N) {t : ℝ} (hl : 1/(N:ℝ) ≤ t) :
+    ‖blend N (pulseD s) t‖ ≤ pulseCost s * t := by
+  have hn : 0 < (N:ℝ) := by positivity
+  have ht : 0 < t := lt_of_lt_of_le (by positivity) hl
+  have hnt := (div_le_iff₀ hn).mp hl
+  let J := ⌊1/(4*t)⌋₊
+  have ha : (J:ℝ) ≤ 1/(4*t) := Nat.floor_le (by positivity)
+  have hb : 1/(4*t) < (J:ℝ)+1 := Nat.lt_floor_add_one _
+  rw [le_div_iff₀ (by positivity)] at ha
+  rw [div_lt_iff₀ (by positivity)] at hb
+  have hJ : J < N := by
+    by_contra! h
+    have hl' := mul_le_mul_of_nonneg_right (Nat.cast_le.mpr h : (N:ℝ) ≤ J) ht.le
+    linarith
+  have hx : (↑(4*J : ℕ) : ℝ)*t ≤ 1 := by push_cast; linarith
+  have hy : 1 ≤ (↑(4*J+4 : ℕ) : ℝ)*t := by push_cast; linarith
+  have hg : 1 ≤ 4 * (head J * t) := by
+    unfold head
+    push_cast
+    nlinarith [mul_nonneg (Nat.cast_nonneg (α := ℝ) J) ht.le]
+  rw [blend_last s hJ ht hy]
+  refine (norm_add_le _ _).trans <|
+    (add_le_add (full_cells_le hs hu hz ht hx hg) (partial_cell_le hs hu ht hy hg)).trans_eq ?_
+  unfold pulseCost
+  ring
+
+end ShortGate
+
+#print axioms ShortGate.partial_cell_le
+#print axioms ShortGate.blend_last
+#print axioms ShortGate.pulseCost_pos
+#print axioms ShortGate.blend_D_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def scan (s : ℂ) (N n : ℕ) := blend N (pulse s) ((n:ℝ)/N)
+
+theorem scan_stop (s : ℂ) {N : ℕ} (hN : 0 < N) : scan s N N = 0 := by
+  have h (m : ℕ) (hm : 1 ≤ m) : pulse s (m:ℝ) = 0 := pulse_stop s (by exact_mod_cast hm)
+  rw [scan,div_self (Nat.cast_ne_zero.mpr hN.ne')]
+  unfold blend mix
+  refine sum_eq_zero (fun j _ => ?_)
+  simp only [bend,mul_one]
+  rw [h _ (by omega),h _ (by omega),h _ (by omega)]
+  ring
+
+theorem scan_step {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+    {N : ℕ} (hN : 0 < N) {n : ℕ} (hn : 1 ≤ n) :
+    ‖scan s N (n+1) - scan s N n‖ ≤ ‖s‖*pulseCost s / N := by
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr hN
+  let S := Set.Ici (1/(N:ℝ))
+  let g := fun t : ℝ => -s/(t:ℂ)*blend N (pulseD s) t
+  have ht : ∀ t ∈ S, 0 < t := fun _ h => lt_of_lt_of_le (by positivity : (0:ℝ) < 1/N) h
+  have hd : ∀ t ∈ S, HasDerivWithinAt (blend N (pulse s)) (g t) S t :=
+    fun t h => (blend_deriv hs N (ht t h)).hasDerivWithinAt
+  have hb : ∀ t ∈ S, ‖g t‖ ≤ ‖s‖*pulseCost s := by
+    intro t h
+    have ht0 := ht t h
+    unfold g
+    rw [norm_mul,norm_div,norm_neg,norm_real,Real.norm_eq_abs,abs_of_pos ht0]
+    refine (mul_le_mul_of_nonneg_left (blend_D_le hs hu hz hN h) (by positivity)).trans_eq ?_
+    field_simp
+  have h1 : (n:ℝ)/N ∈ S :=
+    div_le_div_of_nonneg_right (by exact_mod_cast hn) hp.le
+  have h2 : (↑(n+1 : ℕ) : ℝ)/N ∈ S :=
+    div_le_div_of_nonneg_right (by exact_mod_cast (by omega : 1 ≤ n+1)) hp.le
+  refine ((convex_Ici (1/(N:ℝ))).norm_image_sub_le_of_norm_hasDerivWithin_le
+    hd hb h1 h2).trans_eq ?_
+  rw [Real.norm_eq_abs,Nat.cast_add,Nat.cast_one,← sub_div,add_sub_cancel_left,
+    abs_of_pos (by positivity)]
+  ring
+
+def pile (N : ℕ) : ℝ := ∑ n ∈ Icc 1 (N-1), |(mertens n : ℝ)|
+
+theorem pile_nonneg (N : ℕ) : 0 ≤ pile N := by
+  unfold pile
+  exact sum_nonneg fun i _ => abs_nonneg _
+
+theorem scan_parts {N : ℕ} (hN : 1 ≤ N) (s : ℂ) :
+    (∑ n ∈ Icc 1 N, scan s N n * (μ n : ℂ)) =
+    -∑ n ∈ Icc 1 (N-1), (scan s N (n+1)-scan s N n) * (mertens n : ℂ) := by
+  have h := sum_Ioc_by_parts (scan s N) (fun n => (μ n : ℂ)) (show 0 < N from hN)
+  have h0 : (μ 0 : ℂ) = 0 := by simp
+  simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,
+    scan_stop s hN,zero_mul,sum_range_one,h0,mul_zero,sub_zero,zero_sub] at h
+  simpa only [mertens,Int.cast_sum] using h
+
+theorem scan_pile {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+    {N : ℕ} (hN : 1 ≤ N) :
+    ‖∑ n ∈ Icc 1 N, scan s N n * (μ n : ℂ)‖ ≤ (‖s‖*pulseCost s / N)*pile N := by
+  rw [scan_parts hN,norm_neg,pile,mul_sum]
+  refine (norm_sum_le _ _).trans <| sum_le_sum fun n hn => ?_
+  rw [norm_mul,Complex.norm_intCast]
+  exact mul_le_mul_of_nonneg_right (scan_step hs hu hz hN (mem_Icc.mp hn).1) (abs_nonneg _)
+
+end ShortGate
+
+#print axioms ShortGate.scan_stop
+#print axioms ShortGate.scan_step
+#print axioms ShortGate.scan_parts
+#print axioms ShortGate.scan_pile
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def channel (s : ℂ) (d M N n : ℕ) :=
+  ∑ m ∈ Icc 1 M, pulse s ((↑(d*m : ℕ) : ℝ)*((n:ℝ)/N))
+
+theorem channel_sum (s : ℂ) {d M N : ℕ} (hd : 1 ≤ d) (hN : 1 ≤ N) (hM : N ≤ M) :
+    (∑ n ∈ Icc 1 N, (μ n : ℂ)*channel s d M N n) = pulse s ((d:ℝ)/N) := by
+  have hn : (1:ℝ) ≤ N := by exact_mod_cast hN
+  have hp := zero_lt_one.trans_le hn
+  let f := fun k : ℕ => pulse s (d*(k:ℝ)/N)
+  have h1 := undo (N := N) hn le_rfl f
+  have hx : f 1 = pulse s ((d:ℝ)/N) := by simp [f]
+  rw [← hx,← h1]
+  refine sum_congr rfl fun n h => congrArg (fun z : ℂ => (μ n : ℂ)*z) ?_
+  have hnr : (1:ℝ) ≤ n := by exact_mod_cast (mem_Icc.mp h).1
+  have hnr' := zero_lt_one.trans_le hnr
+  have hm : ⌊(N:ℝ)/n⌋₊ ≤ M := by
+    have hl := (Nat.floor_le (show 0 ≤ (N:ℝ)/n by positivity)).trans
+      (div_le_self hp.le hnr)
+    exact le_trans (by exact_mod_cast hl : ⌊(N:ℝ)/n⌋₊ ≤ N) hM
+  let g := fun m : ℕ => pulse s ((↑(d*m : ℕ) : ℝ)*((n:ℝ)/N))
+  calc
+    _ = ∑ m ∈ Icc 1 ⌊(N:ℝ)/n⌋₊, g m := by
+      refine (sum_subset (Icc_subset_Icc le_rfl hm) ?_).symm
+      intro m hm' ho
+      have hl := (mem_Icc.mp hm').1
+      have hg : (N:ℝ)/n < m := by
+        rw [← Nat.floor_lt (by positivity)]
+        exact lt_of_not_ge fun he => ho (mem_Icc.mpr ⟨hl,he⟩)
+      have ht := (div_lt_iff₀ hnr').mp hg
+      refine pulse_stop s ?_
+      rw [Nat.cast_mul,← mul_div_assoc,le_div_iff₀ hp,one_mul,mul_assoc]
+      exact ht.le.trans (le_mul_of_one_le_left (by positivity) (by exact_mod_cast hd))
+    _ = _ := by
+      refine sum_congr rfl fun m _ => ?_
+      unfold g f
+      congr 1
+      push_cast
+      ring
+
+theorem scan_channels (s : ℂ) (N n : ℕ) : scan s N n =
+    channel s 1 (4*N) N n - 3*channel s 2 (2*N) N n + 2*channel s 4 N N n := by
+  unfold scan blend channel
+  rw [mix_exact]
+  simp only [one_mul]
+
+theorem scan_invert (s : ℂ) {N : ℕ} (hN : 1 ≤ N) :
+    (∑ n ∈ Icc 1 N, scan s N n * (μ n : ℂ)) =
+      pulse s (1/(N:ℝ)) - 3*pulse s (2/(N:ℝ)) + 2*pulse s (4/(N:ℝ)) := by
+  calc
+    _ = (∑ n ∈ Icc 1 N, (μ n : ℂ)*channel s 1 (4*N) N n)
+        - 3*(∑ n ∈ Icc 1 N, (μ n : ℂ)*channel s 2 (2*N) N n)
+        + 2*(∑ n ∈ Icc 1 N, (μ n : ℂ)*channel s 4 N N n) := by
+      rw [mul_sum,mul_sum,← sum_sub_distrib,← sum_add_distrib]
+      refine sum_congr rfl fun n _ => ?_
+      rw [scan_channels]
+      ring
+    _ = _ := by
+      rw [channel_sum s (by decide : 1 ≤ 1) hN (by omega : N ≤ 4*N),
+        channel_sum s (by decide : 1 ≤ 2) hN (by omega : N ≤ 2*N),
+        channel_sum s (by decide : 1 ≤ 4) hN le_rfl]
+      norm_num
+
+end ShortGate
+
+#print axioms ShortGate.channel_sum
+#print axioms ShortGate.scan_channels
+#print axioms ShortGate.scan_invert
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def pulseZ (s : ℂ) := (1-(2:ℂ)^(-s))*(1-2*(2:ℂ)^(-s))
+
+theorem pulseZ_ne {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) : pulseZ s ≠ 0 := by
+  have he : ‖(2:ℂ)^(-s)‖ = (2:ℝ)^(-s.re) := by
+    simpa using norm_natCast_cpow_of_pos (by decide : 0 < 2) (-s)
+  have h1 : ‖(2:ℂ)^(-s)‖ < 1 := by
+    rw [he]
+    exact Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) (by linarith)
+  have h2 : 1 < ‖2*(2:ℂ)^(-s)‖ := by
+    rw [norm_mul,Complex.norm_two,he,show (2:ℝ)*2^(-s.re) = 2^((1:ℝ)+ -s.re) by
+      rw [Real.rpow_add (by norm_num : (0:ℝ) < 2),Real.rpow_one]]
+    exact Real.one_lt_rpow (by norm_num) (by linarith)
+  unfold pulseZ
+  refine mul_ne_zero ?_ ?_
+  · intro h
+    rw [← sub_eq_zero.mp h,norm_one] at h1
+    exact lt_irrefl _ h1
+  · intro h
+    rw [← sub_eq_zero.mp h,norm_one] at h2
+    exact lt_irrefl _ h2
+
+theorem pulse_axis (s : ℂ) {N : ℕ} (hN : 4 ≤ N) :
+    (∑ n ∈ Icc 1 N, scan s N n * (μ n : ℂ)) = pulseZ s * (N:ℂ)^s + 3*s/N := by
+  have hnr : 4 ≤ (N:ℝ) := by exact_mod_cast hN
+  have hp : 0 < (N:ℝ) := by linarith
+  have he (u : ℝ) (hu : 0 ≤ u) (hl : u ≤ 4) :
+      pulse s (u/N) = (u:ℂ)^(-s)*(N:ℂ)^s + s*((u:ℂ)/N)-1-s := by
+    rw [pulse,if_pos (by rw [div_le_iff₀ hp];linarith),ofReal_div,
+      div_cpow_ofReal_nonneg hu hp,ofReal_natCast]
+    rw [show (N:ℂ)^(-s) = ((N:ℂ)^s)⁻¹ from cpow_neg _ _,div_inv_eq_mul]
+  have h4 : (4:ℂ)^(-s) = (2:ℂ)^(-s)*(2:ℂ)^(-s) := by
+    have ht := natCast_mul_natCast_cpow 2 2 (-s)
+    norm_num at ht
+    exact ht
+  rw [scan_invert s (by omega : 1 ≤ N),he 1 (by norm_num) (by norm_num),
+    he 2 (by norm_num) (by norm_num),he 4 (by norm_num) le_rfl]
+  norm_num only [ofReal_one,ofReal_ofNat,one_cpow]
+  rw [h4,pulseZ]
+  ring
+
+theorem pile_bound {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+    {N : ℕ} (hN : 4 ≤ N) :
+    ‖pulseZ s‖ * (N:ℝ)^(s.re+1) ≤ ‖s‖*pulseCost s * pile N + 3*‖s‖ := by
+  have hn : 0 < N := by omega
+  have hp : 0 < (N:ℝ) := Nat.cast_pos.mpr hn
+  have he := scan_pile hs hu hz hn
+  rw [pulse_axis s hN] at he
+  let z := pulseZ s*(N:ℂ)^s
+  let w := (3:ℂ)*s/N
+  have h0 : ‖z‖ ≤ ‖z+w‖ + ‖w‖ := by
+    simpa only [add_sub_cancel_right] using norm_sub_le (z+w) w
+  have hw : ‖w‖ = 3*‖s‖/N := by
+    unfold w
+    rw [norm_div,norm_mul,Complex.norm_ofNat,norm_natCast]
+  have h1 := h0.trans (add_le_add he hw.le)
+  unfold z at h1
+  rw [norm_mul,norm_natCast_cpow_of_pos hn] at h1
+  rw [Real.rpow_add hp,Real.rpow_one,← mul_assoc]
+  exact (mul_le_mul_of_nonneg_right h1 hp.le).trans_eq (by field_simp)
+
+end ShortGate
+
+#print axioms ShortGate.pulseZ_ne
+#print axioms ShortGate.pulse_axis
+#print axioms ShortGate.pile_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def SparsePile : Prop :=
+  ∀ b : ℝ, 1/2 < b → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧ pile N ≤ (N:ℝ)^(b+1)
+
+theorem zero_forces_pile {s : ℂ} (hs : 1/2 < s.re) (hz : riemannZeta s = 0)
+    {b : ℝ} (hb : 1/2 < b) (hl : b < s.re) :
+    ∀ᶠ N : ℕ in atTop, (N:ℝ)^(b+1) < pile N := by
+  have hu : s.re < 1 := lt_of_not_ge fun h => riemannZeta_ne_zero_of_one_le_re h hz
+  have hc := pulseCost_pos s
+  have hz' : 0 < ‖pulseZ s‖ := norm_pos_iff.mpr (pulseZ_ne hs.le hu)
+  let C := (‖s‖*pulseCost s+3*‖s‖)/‖pulseZ s‖
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hl)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [eventually_ge_atTop 4,ht.eventually (eventually_gt_atTop C)] with N hN h
+  change C < (N:ℝ)^(s.re-b) at h
+  have h1 : 1 ≤ (N:ℝ) := by exact_mod_cast (by omega : 1 ≤ N)
+  have hp := zero_lt_one.trans_le h1
+  have hq : 1 ≤ (N:ℝ)^(b+1) := Real.one_le_rpow h1 (by linarith)
+  by_contra! hn
+  unfold C at h
+  rw [show s.re-b=s.re+1-(b+1) by ring,Real.rpow_sub hp,
+    div_lt_div_iff₀ hz' (by positivity)] at h
+  apply h.not_ge
+  rw [mul_comm _ ‖pulseZ s‖,add_mul]
+  exact (pile_bound hs.le hu hz hN).trans <| add_le_add
+    (mul_le_mul_of_nonneg_left hn (by positivity)) (le_mul_of_one_le_right (by positivity) hq)
+
+theorem RH_of_sparsePile (h : SparsePile) : RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs hz
+  obtain ⟨b,hb,hl⟩ := exists_between hs
+  obtain ⟨L,hL⟩ := eventually_atTop.1 (zero_forces_pile hs hz hb hl)
+  obtain ⟨N,hN,hw⟩ := h b hb L
+  exact (hL N hN).not_ge hw
+
+theorem W_of_sparsePile (h : SparsePile) : W := W_of_RH (RH_of_sparsePile h)
+
+#check SparsePile
+#check pile_bound
+#check RH_of_sparsePile
+#check W_of_sparsePile
+
+end ShortGate
+
+#print axioms ShortGate.zero_forces_pile
+#print axioms ShortGate.RH_of_sparsePile
+#print axioms ShortGate.W_of_sparsePile
 end RoundTwo
 end
