@@ -769,6 +769,7 @@ theorem rows_order (a b : ℕ → ℝ) (hab : ∀ i, a i ≤ b i) (h n : ℕ) :
   | zero => exact hab _
   | succ h ih =>
     rw [rows_step, rows_step]
+    unfold inc pref
     exact sum_le_sum fun i _ => ih i
 
 theorem worst_valid (a : ℕ → ℝ) (Y h n : ℕ) (small : ∀ i, a i ≤ 1)
