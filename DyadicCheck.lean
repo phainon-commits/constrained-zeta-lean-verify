@@ -60,6 +60,7 @@ import Mathlib.Data.Fin.Tuple.Basic
 import Mathlib.Algebra.BigOperators.Associated
 import Mathlib.Data.Fintype.Perm
 import Mathlib.NumberTheory.Bertrand
+import Mathlib.Analysis.MeanInequalities
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -10351,7 +10352,10 @@ theorem matches_sum (A : Finset α) (f : α → Vec d) (B : Finset β) (g : β �
   refine sum_congr rfl fun x hx => ?_
   rw [sum_eq_single_of_mem (f x) (hA x hx)]
   · rw [if_pos rfl,one_mul]
-    exact sum_congr rfl fun y _ => by rw [show g y = f x ↔ f x = g y from eq_comm]
+    refine sum_congr rfl fun y _ => ?_
+    by_cases hh : g y = f x
+    · rw [if_pos hh,if_pos hh.symm]
+    · rw [if_neg hh,if_neg (Ne.symm hh)]
   · intro z _ hz
     rw [if_neg (Ne.symm hz),zero_mul]
 
@@ -10875,7 +10879,7 @@ theorem permute_front {x : Fin (d+s) → ℕ} (h : d ≤ (colors p x).card) :
     apply e.injective
     exact Subtype.ext (by rw [← hg i,← hg j,he])
   obtain ⟨π,hπ⟩ := Equiv.Perm.exists_extending_pair (Fin.castAdd s) g
-    (fun i j h => Fin.ext (congrArg Fin.val h)) hi
+    (fun i j h => Fin.ext (congrArg (fun u : Fin (d+s) => u.val) h)) hi
   refine ⟨π,?_⟩
   intro i j he
   simp only [front,hπ,hg] at he
@@ -10999,7 +11003,7 @@ theorem rare_card (P : Finset ℕ) (hp : ∀ a ∈ P, Nat.Prime a)
     exact h1.trans (he y ⟨a,ha⟩ i).symm
   let B := Fintype.piFinset (fun _ : P => labels d t X)
   have ht : B.card = (X^d*d^t)^P.card := by
-    simp [B,labels,card_box,Fintype.card_fun]
+    simp [B,labels,card_box]
   have hle : Fintype.card ↥(rare d t X P) ≤ Fintype.card ↥B :=
     Fintype.card_le_of_injective (fun x => (⟨c x,hc x⟩ : ↥B))
       (fun _ _ h => hi (congrArg Subtype.val h))
@@ -11154,5 +11158,414 @@ end Moment
 #print axioms Moment.prime_ladder
 #print axioms Moment.root_scale
 #print axioms Moment.scale_primes
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d s a u D : ℕ} {X Y H Z p K : ℝ}
+
+theorem prime_loss (hH : 2 ≤ H) (hy : 1 ≤ Y) (hyX : Y^d ≤ X)
+    (hp : 0 ≤ p) (hpY : p ≤ H^(d+1)*Y)
+    (hl : D+1+a ≤ d*(d-u)) :
+    p^(D+1+a) ≤ H^((d+1)*(D+1+a)) * X^(d-u) := by
+  have hY : 0 < Y := by linarith
+  have h0 : 0 < H := by linarith
+  refine (pow_le_pow_left₀ hp hpY _).trans ?_
+  rw [mul_pow,pow_mul H]
+  refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+  refine (pow_le_pow_right₀ hy hl).trans ?_
+  rw [pow_mul]
+  exact pow_le_pow_left₀ (by positivity) hyX _
+
+theorem cluster_scale (hH : 2 ≤ H) (hy : 1 ≤ Y) (hyX : Y^d ≤ X)
+    (hp : 0 ≤ p) (hpY : p ≤ H^(d+1)*Y) (hZ : 0 ≤ Z) (hz : p*Z ≤ 2*X)
+    (hK : 0 ≤ K) (ha : a ≤ 2*s) (hu : u ≤ d) (hl : D+1+a ≤ d*(d-u)) :
+    p^(2*s+1) * (X^d * p^D * (K*Z^(2*s-a))) ≤
+      K * H^((d+1)*(D+1+a)+(2*s-a)) * X^(2*(d+s)-(a+u)) := by
+  have hY : 0 < Y := by linarith
+  have hX : 0 < X := lt_of_lt_of_le (by positivity) hyX
+  have h0 : 0 < H := by linarith
+  have ht : p^(2*s+1) * p^D = p^(D+1+a)*p^(2*s-a) := by
+    rw [← pow_add,← pow_add,show 2*s+1+D=D+1+a+(2*s-a) by omega]
+  have hb := prime_loss hH hy hyX hp hpY hl
+  have he := pow_le_pow_left₀ (mul_nonneg hp hZ)
+    (hz.trans (mul_le_mul_of_nonneg_right hH hX.le)) (2*s-a)
+  calc
+    _ = K*X^d * (p^(2*s+1)*p^D) * Z^(2*s-a) := by ring
+    _ = K*X^d * p^(D+1+a) * (p*Z)^(2*s-a) := by rw [ht,mul_pow];ring
+    _ ≤ K*X^d * (H^((d+1)*(D+1+a))*X^(d-u)) * (H*X)^(2*s-a) := by gcongr
+    _ = _ := by
+      rw [show 2*(d+s)-(a+u) = d+(d-u)+(2*s-a) by omega,pow_add X,pow_add X,
+        pow_add H _ (2*s-a),mul_pow]
+      ring
+
+theorem ceiling_scale (X p : ℕ) (hp : p ≤ X) :
+    (p:ℝ)*((X/p+1:ℕ):ℝ) ≤ 2*(X:ℝ) := by
+  have h : p*(X/p+1) ≤ 2*X := by
+    rw [mul_add,mul_one]
+    have hx := Nat.div_add_mod X p
+    omega
+  exact_mod_cast h
+
+end Moment
+
+#print axioms Moment.prime_loss
+#print axioms Moment.cluster_scale
+#print axioms Moment.ceiling_scale
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+def height (d : ℕ) := 2*(d+4)
+def room (d : ℕ) := 1000000*d^3
+def charge (d : ℕ) := (height d : ℝ)^room d
+def stage (d ℓ : ℕ) := charge d ^ (2*ℓ+1)
+def gain (d : ℕ) := d/100000
+def last (d : ℕ) := 49998*d
+def length (d ℓ : ℕ) := 2*d^2+ℓ*d
+
+variable {d s ℓ : ℕ}
+
+theorem height_two (d : ℕ) : 2 ≤ (height d:ℝ) := by
+  exact_mod_cast (show 2 ≤ height d by unfold height;omega)
+
+theorem charge_one (d : ℕ) : 1 ≤ charge d :=
+  one_le_pow₀ ((by norm_num : (1:ℝ) ≤ 2).trans (height_two d))
+
+theorem stage_one (d ℓ : ℕ) : 1 ≤ stage d ℓ := one_le_pow₀ (charge_one _)
+
+theorem stage_step (d ℓ : ℕ) : stage d (ℓ+1) = charge d * (charge d * stage d ℓ) := by
+  unfold stage
+  rw [show 2*(ℓ+1)+1 = (2*ℓ+1)+1+1 by omega,pow_succ',pow_succ' (charge d) (2*ℓ+1)]
+
+theorem length_step (d ℓ : ℕ) : length d (ℓ+1) = d + length d ℓ := by
+  unfold length
+  ring
+
+theorem length_size (hl : ℓ ≤ last d) :
+    2*d^2 ≤ length d ℓ ∧ length d ℓ ≤ 50000*d^2 := by
+  unfold length
+  unfold last at hl
+  constructor
+  · omega
+  nlinarith only [Nat.mul_le_mul_right d hl]
+
+theorem gain_size (hl : ℓ ≤ last d) : ℓ*gain d ≤ d^2 := by
+  have h1 : ℓ ≤ 100000*d := by unfold last at hl; omega
+  have h2 : 100000 * gain d ≤ d := by unfold gain;omega
+  nlinarith only [Nat.mul_le_mul_right (gain d) h1,Nat.mul_le_mul_left d h2]
+
+theorem gain_room (hd : 200000 ≤ d) (hl : ℓ ≤ last d) :
+    diag d+1+ℓ*gain d ≤ d*(d-gain d) := by
+  have hg : 100000 * gain d ≤ d := by unfold gain;omega
+  have hh : (ℓ+d)*gain d ≤ 49999*d*gain d :=
+    Nat.mul_le_mul_right _ (by unfold last at hl;omega)
+  have he : 2*diag d ≤ d^2+2*d := by
+    have h1 : 2*(d*(d-1)/2) ≤ d*(d-1) := by omega
+    unfold diag
+    nlinarith only [h1,Nat.mul_le_mul_left d (Nat.sub_le d 1)]
+  rw [Nat.mul_sub]
+  have h2 := Nat.mul_le_mul_left d hd
+  have h3 : diag d+1+ℓ*gain d+d*gain d ≤ d*d := by
+    nlinarith only [Nat.mul_le_mul_left d hg,hh,he,h2,hd]
+  omega
+
+theorem last_gain (hd : 10000000000 ≤ d) :
+    49997*d^2 ≤ 100000*(last d*gain d) := by
+  have h : d ≤ 100000*gain d+100000 := by unfold gain; omega
+  unfold last
+  nlinarith only [Nat.mul_le_mul_left d h,Nat.mul_le_mul_left d hd]
+
+end Moment
+
+#print axioms Moment.charge_one
+#print axioms Moment.stage_step
+#print axioms Moment.length_size
+#print axioms Moment.gain_size
+#print axioms Moment.gain_room
+#print axioms Moment.last_gain
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d s a : ℕ}
+
+theorem multiplicity_base (hd : 200000 ≤ d) (hs : s ≤ 50000*d^2) :
+    multiplicity d s ≤ height d ^ (1+3*(d+s)+1) := by
+  let t := d+s
+  have hh : d ≤ height d := by unfold height;omega
+  have h2 : 2 ≤ height d := by omega
+  have ht : t ≤ height d ^ 3 := by
+    have h0 : d ≤ d^2 := by nlinarith
+    have h1 : 50001*d^2 ≤ d*d^2 := Nat.mul_le_mul_right _ (by omega)
+    have h3 : t ≤ d^3 := by unfold t; nlinarith only [h0,h1,hs]
+    exact h3.trans (Nat.pow_le_pow_left hh _)
+  have hf : t.factorial ≤ height d ^ (3*t) := by
+    rw [pow_mul]
+    exact (Nat.factorial_le_pow t).trans (Nat.pow_le_pow_left ht _)
+  have he : d*t.factorial ≤ height d ^ (1+3*t) := by
+    rw [pow_add,pow_one]
+    exact Nat.mul_le_mul hh hf
+  have h0 : 1 ≤ height d ^ (1+3*t) := one_le_pow₀ (by omega)
+  change d*t.factorial+1 ≤ height d ^ (1+3*t+1)
+  rw [pow_succ]
+  exact le_trans (by omega : d*t.factorial+1 ≤ height d^(1+3*t)*2)
+    (Nat.mul_le_mul_left _ h2)
+
+theorem power_charge {n : ℕ} (hn : n ≤ room d) :
+    (height d:ℝ)^n ≤ charge d :=
+  pow_le_pow_right₀ ((by norm_num : (1:ℝ) ≤ 2).trans (height_two d)) hn
+
+theorem multiplicity_charge (hd : 200000 ≤ d) (hs : s ≤ 50000*d^2) :
+    (multiplicity d s:ℝ)^2 ≤ charge d := by
+  have h1 : (multiplicity d s:ℝ) ≤ (height d:ℝ) ^ (1+3*(d+s)+1) := by
+    exact_mod_cast multiplicity_base hd hs
+  refine (pow_le_pow_left₀ (by positivity) h1 2).trans ?_
+  rw [← pow_mul]
+  apply power_charge
+  unfold room
+  have h2 : d ≤ d^2 := by nlinarith
+  have h3 : d^2 ≤ d^3 := pow_le_pow_right₀ (by omega) (by omega)
+  omega
+
+theorem rare_charge (hd : 200000 ≤ d) (hs : s ≤ 50000*d^2) :
+    (((d:ℝ)^(d+s))^d)^2 ≤ charge d := by
+  have ht : (d:ℝ) ≤ (height d:ℝ) := by
+    exact_mod_cast (show d ≤ height d by unfold height; omega)
+  rw [← pow_mul,← pow_mul]
+  refine (pow_le_pow_left₀ (by positivity) ht _).trans (power_charge ?_)
+  unfold room
+  have h2 : d ≤ d^2 := by nlinarith
+  have h3 : d+s ≤ 50001*d^2 := by omega
+  nlinarith only [Nat.mul_le_mul_right d h3,Nat.zero_le (d^3)]
+
+theorem step_charge (hd : 200000 ≤ d) (hs : s ≤ 50000*d^2)
+    (he : diag d+1+a ≤ d*(d-gain d)) :
+    (height d:ℝ)^((d+1)*(diag d+1+a)+(2*s-a)) ≤ charge d := by
+  apply power_charge
+  unfold room
+  have h1 := he.trans (Nat.mul_le_mul_left d (Nat.sub_le d (gain d)))
+  have h2 := Nat.mul_le_mul_left (d+1) h1
+  have h3 : d^2 ≤ d^3 := pow_le_pow_right₀ (by omega) (by omega)
+  nlinarith only [h2,h3,hs,Nat.sub_le (2*s) a,Nat.zero_le (d^3)]
+
+end Moment
+
+#print axioms Moment.multiplicity_charge
+#print axioms Moment.rare_charge
+#print axioms Moment.step_charge
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d s ℓ X : ℕ}
+
+theorem J_trivial (d s X : ℕ) : J d s X ≤ (X:ℝ)^(2*s) := by
+  unfold J
+  refine (energy_bound _ _).trans ?_
+  rw [card_box,card_range,Nat.cast_pow,← pow_mul,Nat.mul_comm s 2]
+
+theorem J_small (ht : X ≤ height d ^ d)
+    (hl : ℓ ≤ last d) (hs : d^2 ≤ s) :
+    J d s X ≤ stage d ℓ * (X:ℝ)^(2*s-ℓ*gain d) := by
+  have h1 := gain_size hl
+  have hx : (X:ℝ) ≤ (height d:ℝ)^d := by exact_mod_cast ht
+  have h2 : (X:ℝ)^(ℓ*gain d) ≤ stage d ℓ := by
+    refine (pow_le_pow_left₀ (by positivity) hx _).trans ?_
+    rw [← pow_mul]
+    have hc : d*(ℓ*gain d) ≤ room d := by
+      unfold room
+      nlinarith only [Nat.mul_le_mul_left d h1, Nat.zero_le (d^3)]
+    exact (power_charge hc).trans (le_self_pow₀ (charge_one _) (by omega))
+  refine (J_trivial d s X).trans ?_
+  apply le_trans _ (mul_le_mul_of_nonneg_right h2 (by positivity :
+    (0:ℝ) ≤ (X:ℝ)^(2*s-ℓ*gain d)))
+  rw [← pow_add,Nat.add_sub_of_le (by omega : ℓ*gain d ≤ 2*s)]
+
+theorem rare_stage {P : Finset ℕ} (hd : 200000 ≤ d)
+    (hX : 1 ≤ X) (hp : ∀ a ∈ P, Nat.Prime a) (hc : P.card = d) (hP : X ≤ ∏ a ∈ P, a)
+    (hs : 2*d^2 ≤ s) (ht : s ≤ 50000*d^2) (hl : ℓ+1 ≤ last d) :
+    energy (rare d (d+s) X P) (many (node d)) ≤
+      charge d * stage d ℓ * (X:ℝ)^(2*(d+s)-(ℓ+1)*gain d) := by
+  have hx : 1 ≤ (X:ℝ) := by exact_mod_cast hX
+  have he : d*d*2 ≤ 2*(d+s)-(ℓ+1)*gain d := by
+    have hh := gain_size hl
+    rw [sq] at hh hs
+    omega
+  have hq := (rare_charge hd ht).trans (le_mul_of_one_le_right
+    (zero_le_one.trans (charge_one _)) (stage_one d ℓ))
+  refine (rare_bound hp hc hP hX).trans ?_
+  rw [mul_pow,mul_pow,← pow_mul (X:ℝ),← pow_mul (X:ℝ),mul_comm]
+  exact mul_le_mul hq (pow_le_pow_right₀ hx he) (by positivity)
+    (mul_nonneg (zero_le_one.trans (charge_one _)) (zero_le_one.trans (stage_one _ _)))
+
+theorem cluster_stage {p Y : ℕ} (hd : 200000 ≤ d)
+    (hl : ℓ+1 ≤ last d) (hy : 1 ≤ Y) (hyX : Y^d ≤ X) (hp : p.Prime)
+    (hdp : d < p) (hXp : X ≤ p^d) (hpy : p ≤ 2^(d+1)*Y) (hpx : p ≤ X)
+    (hs : 2*d^2 ≤ s) (ht : s ≤ 50000*d^2)
+    (hi : J d s (X/p+1) ≤ stage d ℓ * (((X/p+1:ℕ):ℝ)^(2*s-ℓ*gain d)))
+    (π : Equiv.Perm (Fin (d+s))) :
+    energy (permClass d s X p π) (many (node d)) ≤
+      charge d * stage d ℓ * (X:ℝ)^(2*(d+s)-(ℓ+1)*gain d) := by
+  have h0 : ℓ ≤ last d := by omega
+  have ha : ℓ*gain d ≤ 2*s := by have := gain_size h0; omega
+  have hu : gain d ≤ d := Nat.div_le_self _ _
+  have h1 : 1 ≤ (Y:ℝ) := by exact_mod_cast hy
+  have h2 : (Y:ℝ)^d ≤ X := by exact_mod_cast hyX
+  have h3 : (p:ℝ) ≤ (height d:ℝ)^(d+1)*Y := by
+    have ht' : (2:ℕ) ≤ height d := by unfold height; omega
+    exact_mod_cast hpy.trans (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left ht' _))
+  have hK := zero_le_one.trans (stage_one d ℓ)
+  have he := gain_room hd h0
+  have hstep := cluster_scale (height_two d) h1 h2 (Nat.cast_nonneg p) h3
+    (Nat.cast_nonneg (X/p+1)) (ceiling_scale X p hpx) hK ha hu he
+  refine (cluster_bound hp hdp hXp π).trans ?_
+  refine le_trans (mul_le_mul_of_nonneg_left
+    (mul_le_mul_of_nonneg_left hi (by positivity)) (by positivity)) (hstep.trans ?_)
+  rw [Nat.add_mul ℓ 1,one_mul,mul_comm (charge d)]
+  exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+    (step_charge hd ht he) hK) (by positivity)
+
+end Moment
+
+#print axioms Moment.J_trivial
+#print axioms Moment.J_small
+#print axioms Moment.rare_stage
+#print axioms Moment.cluster_stage
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+theorem moment_stages {d : ℕ} (hd : 200000 ≤ d) (ℓ : ℕ) (hl : ℓ ≤ last d) (X : ℕ) :
+    J d (length d ℓ) X ≤ stage d ℓ * (X:ℝ)^(2*length d ℓ-ℓ*gain d) := by
+  induction ℓ generalizing X with
+  | zero =>
+    rw [zero_mul,Nat.sub_zero]
+    exact (J_trivial _ _ _).trans (le_mul_of_one_le_left (by positivity) (stage_one _ _))
+  | succ ℓ ih =>
+    by_cases h : X ≤ height d ^ d
+    · exact J_small h hl (by have := (length_size hl).1; omega)
+    have hX : (2*(d+4))^d ≤ X := (lt_of_not_ge h).le
+    obtain ⟨Y,P,hy,h1,hc,hP,hp⟩ := scale_primes (by omega : 3 ≤ d) hX
+    have hp' : ∀ p ∈ P, Nat.Prime p := fun p hm => (hp p hm).1
+    have hx : 1 ≤ X := (one_le_pow₀ hy).trans h1
+    have h0 : ℓ ≤ last d := by omega
+    obtain ⟨hs,ht⟩ := length_size h0
+    have hu (i : Index d (length d ℓ) P) :
+        energy (cluster d (length d ℓ) X P i) (many (node d)) ≤
+          charge d * stage d ℓ * (X:ℝ)^(2*(d+length d ℓ)-(ℓ+1)*gain d) := by
+      rcases i with _|⟨p,π⟩
+      · exact rare_stage hd hx hp' hc hP hs ht hl
+      · obtain ⟨ha,hb,he,hf,hg⟩ := hp p.val p.property
+        exact cluster_stage hd hl hy h1 ha hb he hf hg hs ht (ih h0 _) π
+    rw [length_step,stage_step]
+    have h2 := zero_le_one.trans (charge_one d)
+    have h3 := zero_le_one.trans (stage_one d ℓ)
+    refine (J_bound hc hu).trans ?_
+    rw [mul_assoc (charge d) (charge d * stage d ℓ)]
+    exact mul_le_mul_of_nonneg_right (multiplicity_charge hd ht) (by positivity)
+
+def order (d : ℕ) := length d (last d)
+def saving (d : ℕ) := last d * gain d
+
+theorem order_value (d : ℕ) : order d = 50000*d^2 := by
+  unfold order length last
+  ring
+
+theorem moment_bound {d : ℕ} (hd : 10000000000 ≤ d) (X : ℕ) :
+    J d (order d) X ≤ stage d (last d) * (X:ℝ)^(2*order d-saving d) ∧
+    49997*d^2 ≤ 100000*saving d :=
+  ⟨moment_stages (by omega : 200000 ≤ d) (last d) le_rfl X,last_gain hd⟩
+
+#check moment_bound
+
+end Moment
+
+#print axioms Moment.moment_stages
+#print axioms Moment.order_value
+#print axioms Moment.moment_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {α β : Type} {d s : ℕ}
+
+theorem sum_power_bound (A : Finset α) (f : α → ℝ) (hf : ∀ i ∈ A, 0 ≤ f i)
+    {n : ℕ} (hn : 1 ≤ n) :
+    (∑ i ∈ A, f i)^n ≤ (A.card:ℝ)^(n-1) * ∑ i ∈ A, (f i)^n := by
+  have h := Real.rpow_sum_le_const_mul_sum_rpow_of_nonneg A f
+    (by exact_mod_cast hn : (1:ℝ) ≤ n) hf
+  rw [show (n:ℝ)-1 = ((n-1:ℕ):ℝ) by rw [Nat.cast_sub hn,Nat.cast_one]] at h
+  simpa only [Real.rpow_natCast] using h
+
+def weigh (w : Param d) (x : Vec d) : Param d := fun i => w i * x i
+
+def tuples (s : ℕ) (A : Finset α) := box s A ×ˢ box s A
+
+def gapVec (f : α → Vec d) (x : (Fin s → α) × (Fin s → α)) : Vec d :=
+  many f x.1 - many f x.2
+
+theorem wave_swap (w : Param d) (x y : Vec d) :
+    wave (weigh w x) y = wave (weigh w y) x := by
+  have h : angle (weigh w x) y = angle (weigh w y) x :=
+    sum_congr rfl fun _ _ => mul_right_comm _ _ _
+  rw [wave,wave,h]
+
+theorem packet_even (A : Finset α) (f : α → Vec d) (w : Param d) (s : ℕ) :
+    ‖packet A f w‖^(2*s) = ∑ x ∈ tuples s A, (wave w (gapVec f x)).re := by
+  rw [Nat.mul_comm 2 s,pow_mul,← norm_pow,← packet_box,packet_norm]
+  simp only [tuples,sum_product,gapVec]
+
+theorem switch_sum (B : Finset β) (g : β → Vec d) (A : Finset α)
+    (f : α → Vec d) (w : Param d) (s : ℕ) :
+    ∑ b ∈ B, ‖packet A f (weigh w (g b))‖^(2*s) ≤
+      ∑ x ∈ tuples s A, ‖packet B g (weigh w (gapVec f x))‖ := by
+  simp only [packet_even]
+  rw [sum_comm]
+  refine sum_le_sum fun x _ => le_trans ?_ (Complex.re_le_norm _)
+  simp only [packet,Complex.re_sum]
+  exact le_of_eq (sum_congr rfl fun i _ => congrArg Complex.re (wave_swap _ _ _))
+
+end Moment
+
+#print axioms Moment.sum_power_bound
+#print axioms Moment.packet_even
+#print axioms Moment.switch_sum
 end RoundTwo
 end
