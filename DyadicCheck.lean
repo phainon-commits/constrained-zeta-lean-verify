@@ -455,4 +455,112 @@ theorem one_half_after (d : ℕ) (z : ℝ) (hz : 0 ≤ z) (hz' : z < 1)
 theorem cost_bound (N : ℕ) (t : ℝ) (ht : 0 ≤ t) (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1) :
     cost t a N ≤ den N t := by
   exact sum_le_sum fun n _ => mul_le_of_le_one_right (pow_nonneg ht n) (small n)
+
+/-- At each scale only the sign conditions at the multiples of q are required.
+    This theorem does not prove that infinite family of arithmetic signs. -/
+theorem sparse_bound (q N k : ℕ) (qscale : q = 2^(k+1)) (cut : N = (8*q)*(3*(k+1)))
+    (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
+    (hL : 1 ≤ 4 * (q:ℝ) * (1-r)) (hU : (q:ℝ) * (1-r) ≤ 1/2)
+    (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1)
+    (signs : ∀ n < N, q ∣ n+1 → rows (k+1) a n ≤ 0) :
+    (∑ n ∈ range N, r^n * a n) ≤ 24 := by
+  have hq : 0 < q := by rw [qscale]; exact Nat.pow_pos (by decide)
+  have hp : (0:ℝ) < q := Nat.cast_pos.mpr hq
+  have qr : (q:ℝ) = (2:ℝ)^(k+1) := by simp [qscale]
+  have inv : (1/2:ℝ)^(k+1) * q = 1 := by
+    rw [qr, ← mul_pow, show (1/2:ℝ) * 2 = 1 by ring, one_pow]
+  have lo : 1/2 ≤ r^q := by
+    have hb : den q r ≤ q := by
+      calc
+        _ ≤ ∑ _j ∈ range q, (1:ℝ) := sum_le_sum fun _ _ => pow_le_one₀ hr hr'.le
+        _ = _ := by simp
+    have ha := mul_le_mul_of_nonneg_left hb (sub_nonneg.mpr hr'.le)
+    rw [geometric] at ha
+    linarith
+  have ne : 1-r^q ≠ 0 := sub_ne_zero.mpr (pow_lt_one₀ hr hr' hq.ne').ne'
+  let t := (1+r)/2
+  let R := r/t
+  have ht : 0 < t := by unfold t; linarith
+  have ht' : t < 1 := by unfold t; linarith
+  have hR : 0 ≤ R := div_nonneg hr ht.le
+  have hprod : r = R*t := (div_mul_cancel₀ r ht.ne').symm
+  have hR' : R < 1 := by
+    apply (div_lt_one ht).mpr
+    unfold t
+    linarith
+  have hgap : 1-r = 2*(1-t) := by unfold t; ring
+  have rle : t-r ≤ 1-R := by
+    have h := mul_nonneg (sub_nonneg.mpr ht'.le) (sub_nonneg.mpr hR'.le)
+    linarith
+  have hm : 1 ≤ ((8*q:ℕ):ℝ) * (1-R) := by
+    have htq := mul_le_mul_of_nonneg_left rle hp.le
+    push_cast
+    linarith
+  have hstep := one_half_after (8*q) R hR hR' hm
+  have hpow : R^N ≤ ((1/2:ℝ)^(k+1))^3 := by
+    rw [cut, Nat.mul_comm 3, pow_mul R, ← pow_mul (1/2:ℝ)]
+    exact pow_le_pow_left₀ (pow_nonneg hR _) hstep _
+  have hA : (1/2:ℝ)^k * den N r ≤ 8 := by
+    have hh := mul_le_mul_of_nonneg_left (geometric_bound N r (4*q) hr hr' hL)
+      (pow_nonneg (show 0 ≤ (1/2:ℝ) by linarith) k)
+    rw [pow_succ] at inv
+    linarith
+  have hB : cost t a N ≤ 8*q := by
+    refine (cost_bound N t ht.le a small).trans (geometric_bound N t (8*q) ht.le ht' ?_)
+    unfold t
+    linarith
+  have hC : 2 * ((2:ℝ)^(k+1)-1) * R^N * cost t a N ≤ 16 := by
+    have h0 := pow_nonneg hR N
+    have h1 : 0 ≤ 2 * ((2:ℝ)^(k+1)-1) := by
+      have : (1:ℝ) ≤ (2:ℝ)^(k+1) := one_le_pow₀ (by linarith)
+      linarith
+    calc
+      _ ≤ 2 * (q:ℝ) * ((1/2:ℝ)^(k+1))^3 * (8*q) :=
+        mul_le_mul (mul_le_mul (by linarith) hpow h0 (by linarith)) hB
+          (cost_nn t ht.le a N) (mul_nonneg (by linarith) (h0.trans hpow))
+      _ = 16 * (1/2:ℝ)^(k+1) * ((1/2:ℝ)^(k+1) * q)^2 := by ring
+      _ ≤ 16 := by
+        rw [inv, one_pow, mul_one]
+        have hfrac : (1/2:ℝ)^(k+1) ≤ 1 := pow_le_one₀ (by linarith) (by linarith)
+        linarith
+  have H := concrete_bound q hq r t R hr hr' lo ne ht.le ht' hR hprod hgap N k a small signs
+  unfold den at hA
+  linarith
+
+#print axioms sparse_bound
+
+theorem extend_cut (q N k : ℕ) (qscale : q = 2^(k+1)) (cut : N = (8*q)*(3*(k+1)))
+    (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
+    (hL : 1 ≤ 4 * (q:ℝ) * (1-r)) (hU : (q:ℝ) * (1-r) ≤ 1/2)
+    (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1)
+    (signs : ∀ n < N, q ∣ n+1 → rows (k+1) a n ≤ 0) (m : ℕ) :
+    (∑ n ∈ range (N+m), r^n * a n) ≤ 28 := by
+  have hs := sparse_bound q N k qscale cut r hr hr' hL hU a small signs
+  have qr : (q:ℝ) = (2:ℝ)^(k+1) := by simp [qscale]
+  have inv : (1/2:ℝ)^(k+1) * q = 1 := by
+    rw [qr, ← mul_pow, show (1/2:ℝ) * 2 = 1 by ring, one_pow]
+  have hstep : r^(8*q) ≤ 1/2 := by
+    apply one_half_after _ _ hr hr'
+    push_cast
+    linarith
+  have hp : r^N ≤ (1/2:ℝ)^(k+1) := by
+    rw [cut, pow_mul]
+    exact (pow_le_pow_of_le_one (pow_nonneg hr _) (pow_le_one₀ hr hr'.le)
+      (show k+1 ≤ 3*(k+1) by omega)).trans
+      (pow_le_pow_left₀ (pow_nonneg hr _) hstep _)
+  have ht : (∑ j ∈ range m, r^(N+j) * a (N+j)) ≤ 4 := by
+    calc
+      _ ≤ r^N * den m r := by
+        unfold den
+        rw [mul_sum]
+        apply sum_le_sum
+        intro j _
+        rw [← pow_add]
+        exact mul_le_of_le_one_right (pow_nonneg hr _) ((le_abs_self _).trans (small _))
+      _ ≤ (1/2:ℝ)^(k+1) * (4*q) := mul_le_mul hp (geometric_bound m r _ hr hr' hL)
+        (sum_nonneg fun j _ => pow_nonneg hr _) ((pow_nonneg hr _).trans hp)
+      _ = 4 := by linarith
+  rw [sum_range_add]
+  linarith
+#print axioms extend_cut
 end DyadicCheck
