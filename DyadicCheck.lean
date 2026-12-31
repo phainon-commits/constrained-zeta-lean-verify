@@ -48,6 +48,7 @@ import Mathlib.Analysis.Complex.CanonicalDecomposition
 import Mathlib.Analysis.Complex.Schwarz
 import Mathlib.Analysis.Complex.RemovableSingularity
 import Mathlib.Analysis.Complex.AbsMax
+import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5253,5 +5254,294 @@ theorem zone_line {c N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
 
 #print axioms zone_ris_bound
 #print axioms zone_line
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex MeasureTheory
+
+def zoneFactor (c : ℝ) := ‖(1 / (2 * Real.pi) : ℝ)‖ * (2*tailMass + 2) * zoneScale c
+
+theorem zoneFactor_pos (c : ℝ) : 0 < zoneFactor c := by
+  have h := tailMass_nonneg
+  have h' := zoneScale_pos c
+  unfold zoneFactor
+  positivity
+
+theorem zone_tail {c N T X : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hN : 1 ≤ N) {d l : ℕ} (hd : 172+l ≤ d) (hT : 2*(172+(l:ℝ)) ≤ T)
+    (hX : (1/2:ℝ)^l * N ≤ X) {s : ℂ} (ht : T ≤ |s.im|)
+    (hs : leftEdge c |s.im| ≤ s.re) (hr : s.re ≤ 1) :
+    ‖risIntegrand d N s‖ ≤ X * zoneScale c * (1+s.im^2)⁻¹ := by
+  have h := zone_ris_bound hc hc' hf hN hd le_rfl hs hr (by norm_num) (Or.inr (hT.trans ht))
+  rw [Real.rpow_one] at h
+  exact h.trans (mul_le_mul_of_nonneg_right
+    (mul_le_mul_of_nonneg_right hX (zoneScale_pos _).le) (by positivity))
+
+theorem zone_sum {c N T X : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hN : 1 ≤ N) {d l : ℕ} (hd : 172+l ≤ d) (hT : 2*(172+(l:ℝ)) ≤ T)
+    (hP : N ^ leftEdge c T ≤ X) (hQ : (1/2:ℝ)^l * N ≤ X) :
+    ‖risSum d N‖ ≤ zoneFactor c * X := by
+  have hT' : 0 ≤ T := by linarith [Nat.cast_nonneg (α := ℝ) l]
+  have hN' := zero_lt_one.trans_le hN
+  have hX : 0 ≤ X := (by positivity : 0 ≤ N ^ leftEdge c T).trans hP
+  have hA := (edge_lt hc hT').le
+  have hC := mul_nonneg hX (zoneScale_pos c).le
+  have hL : 172 ≤ d := by omega
+  have hv (t : ℝ) (ht : |t| ≤ T) :
+      ‖risIntegrand d N (line (leftEdge c T) t)‖ ≤ X * zoneScale c * (1+t^2)⁻¹ := by
+    have he := line_re (leftEdge c T) t
+    have h := zone_ris_bound hc hc' hf hN (l := 0) (d := d) hL
+      (T := T) (s := line (leftEdge c T) t) (by rwa [line_im]) he.ge he.le
+      (by linarith) (.inl rfl)
+    rw [line_im, pow_zero, one_mul] at h
+    exact h.trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_right hP (zoneScale_pos _).le) (by positivity))
+  have hh (z : ℂ) (hl : leftEdge c T ≤ z.re) (hr : z.re ≤ 1) (ht : |z.im| = T) :
+      ‖risIntegrand d N z‖ ≤ X * zoneScale c := by
+    have h := zone_tail hc hc' hf hN hd hT hQ ht.ge (by rwa [ht]) hr
+    exact h.trans (mul_le_of_le_one_right hC
+      (inv_le_one_of_one_le₀ (by linarith [sq_nonneg z.im])))
+  have ht (t : ℝ) (h : T ≤ |t|) :
+      ‖risIntegrand d N (line 1 t)‖ ≤ X * zoneScale c * (1+t^2)⁻¹ := by
+    have he := line_re 1 t
+    simpa only [line_im] using zone_tail hc hc' hf hN hd hT hQ (s := line 1 t)
+      (by rwa [line_im]) ((edge_lt hc (abs_nonneg _)).le.trans he.ge) he.le
+  have hb := rect_bound (by linarith [edge_gt hc hc' hT'] : 0 ≤ leftEdge c T)
+    hA hT' hC (zone_line_int hc hc' hf hN hL)
+    (fun z ha _ hb => zone_ris_diff hc hc' hf hN' _ hb ha) hv hh ht
+  rw [zone_line hc hc' hf hN hL, norm_smul]
+  refine (mul_le_mul_of_nonneg_left hb (norm_nonneg _)).trans_eq ?_
+  unfold zoneFactor
+  ac_rfl
+
+#check zone_sum
+#print axioms zone_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+
+def zoneRate (c x : ℝ) := Real.exp (-(x * Real.log 2 * width c x / 20))
+
+theorem zoneRate_pos (c x : ℝ) : 0 < zoneRate c x := Real.exp_pos _
+
+theorem dyadic_log {h : ℕ} {N : ℝ} (hN : (2:ℝ)^h ≤ N) :
+    (h:ℝ)*Real.log 2 ≤ Real.log N := by
+  simpa only [Real.log_pow] using Real.log_le_log (by positivity) hN
+
+theorem zoneRate_edge {c : ℝ} (hc : 0 < c) {h : ℕ} {N : ℝ} (hN : (2:ℝ)^h ≤ N) :
+    N ^ leftEdge c h ≤ N * zoneRate c h := by
+  have hp : 0 < N := (by positivity : 0 < (2:ℝ)^h).trans_le hN
+  have hq := zoneRate_pos c h
+  have hm := mul_le_mul_of_nonneg_right (dyadic_log hN) (width_pos (Nat.cast_nonneg h) hc).le
+  rw [← Real.log_le_log_iff (by positivity) (mul_pos hp hq), Real.log_rpow hp,
+    Real.log_mul hp.ne' hq.ne', zoneRate, Real.log_exp, leftEdge]
+  linarith
+
+theorem zoneRate_lower {c : ℝ} (hc : 0 < c) (hc' : c < 1/8)
+    {h : ℕ} {N : ℝ} (hN : (2:ℝ)^h ≤ N) :
+    1 ≤ N * zoneRate c h := by
+  have hn := Nat.cast_nonneg (α := ℝ) h
+  have h1 : 1 ≤ N := (one_le_pow₀ (by norm_num : (1:ℝ) ≤ 2)).trans hN
+  exact (Real.one_le_rpow h1 (by linarith [edge_gt hc hc' hn] : 0 ≤ leftEdge c h)).trans
+    (zoneRate_edge hc hN)
+
+theorem zoneRate_tail {c : ℝ} (hc : 0 < c) (hc' : c < 1/8)
+    {h l : ℕ} (hl : h ≤ 20*l) :
+    (1/2:ℝ)^l ≤ zoneRate c h := by
+  have hn := Nat.cast_nonneg (α := ℝ) h
+  have he := (width_le hn hc).trans (by linarith : c ≤ 1)
+  have hh : (h:ℝ) ≤ 20*(l:ℝ) := by exact_mod_cast hl
+  have h' := mul_le_of_le_one_right hn he
+  have hm := mul_le_mul_of_nonneg_right (h'.trans hh) (Real.log_nonneg (by norm_num : (1:ℝ) ≤ 2))
+  rw [← Real.log_le_log_iff (by positivity) (zoneRate_pos _ _), Real.log_pow, one_div,
+    Real.log_inv, zoneRate, Real.log_exp]
+  linarith
+
+theorem zone_ris_dyadic {c : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    {d : ℕ} (hd : 688 ≤ d+1) {N : ℝ} (hN : (2:ℝ)^(d+1) ≤ N) :
+    ‖risSum d N‖ ≤ zoneFactor c * (N * zoneRate c (d+1:ℕ)) := by
+  let l := (d+1)/4
+  have h1 : 1 ≤ N := (one_le_pow₀ (by norm_num : (1:ℝ) ≤ 2)).trans hN
+  have h2 : 2*(172+l) ≤ d+1 := by unfold l; omega
+  have h3 : 2*(172+(l:ℝ)) ≤ ((d+1:ℕ):ℝ) := by exact_mod_cast h2
+  refine zone_sum hc hc' hf h1 (by unfold l; omega) h3 (zoneRate_edge hc hN) ?_
+  rw [mul_comm N]
+  exact mul_le_mul_of_nonneg_right (zoneRate_tail hc hc' (by unfold l; omega)) (by linarith)
+
+#print axioms zoneRate_edge
+#print axioms zone_ris_dyadic
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck
+
+theorem base_factorial_lower (h n : ℕ) :
+    ((n:ℝ)+1)^h ≤ (h.factorial:ℝ) * baseRow h n := by
+  induction h with
+  | zero => simp [baseRow, rows]
+  | succ h ih =>
+    rw [base_factorial_step, pow_succ]
+    have hp := baseRow_pos h n
+    exact mul_le_mul ih (by linarith [Nat.cast_nonneg (α := ℝ) h]) (by positivity) (by positivity)
+
+theorem rising_bound {N : ℝ} (hN : 0 < N) (d : ℕ) (hd : (d:ℝ)^2 ≤ N) :
+    (N+d)^d ≤ Real.exp 1 * N^d := by
+  have he : (N+(d:ℝ)) / N ≤ 1 + (d:ℝ) / N := by
+    rw [add_div, div_self hN.ne']
+  have hl := Real.log_le_sub_one_of_pos (show 0 < (N+(d:ℝ)) / N by positivity)
+  rw [Real.log_div (by positivity) hN.ne'] at hl
+  have hm : (d:ℝ) * ((d:ℝ)/N) ≤ 1 := by
+    rw [← mul_div_assoc, div_le_iff₀ hN, one_mul, ← sq]
+    exact hd
+  rw [← Real.log_le_log_iff (by positivity) (by positivity), Real.log_mul (by positivity)
+    (by positivity), Real.log_exp, Real.log_pow, Real.log_pow]
+  linarith [mul_le_mul_of_nonneg_left (show Real.log (N+d) - Real.log N ≤ (d:ℝ)/N by
+    linarith) (Nat.cast_nonneg (α := ℝ) d)]
+
+theorem row_via_ris {d n : ℕ} (hd : 0 < d) (hD : (d:ℝ)^2 ≤ (n:ℝ)+1)
+    {A R : ℝ} (hA : 0 < A) (hR : 1 ≤ ((n:ℝ)+1)*R)
+    (he : ‖risSum d ((n:ℝ)+1)‖ ≤ A * (((n:ℝ)+1)*R)) :
+    |rows (d+1) liouvilleSeq n| ≤
+      ((Real.exp 1 + A) * ((d:ℝ)+1)^2 * R) * baseRow (d+1) n := by
+  let N := (n:ℝ)+1
+  have hp : 0 < N := by unfold N; positivity
+  have hr : 0 < R := pos_of_mul_pos_right (zero_lt_one.trans_le hR) hp.le
+  have hP : |powerRow d n| ≤ A * (N*R) * N^d := by
+    rw [← Real.norm_eq_abs, ← Complex.norm_real, ← ris_power hd, norm_mul, norm_pow,
+      Complex.norm_real, Real.norm_of_nonneg hp.le]
+    exact mul_le_mul_of_nonneg_right he (by positivity)
+  have hE : |(d.factorial:ℝ) * rows (d+1) liouvilleSeq n| ≤
+      ((Real.exp 1 + A) * ((d:ℝ)+1) * R) * N^(d+1) := by
+    have h1 := (rows_power_error d n).trans
+      (mul_le_mul_of_nonneg_left (rising_bound hp d hD) (Nat.cast_nonneg d))
+    have h2 : (d:ℝ) * (Real.exp 1 * N^d) ≤
+        ((d:ℝ)+1) * (Real.exp 1 * N^d) * (N*R) := by
+      refine le_trans ?_ (le_mul_of_one_le_right (by positivity)
+        (show 1 ≤ N*R from hR))
+      exact mul_le_mul_of_nonneg_right (by linarith) (by positivity)
+    have h3 : A * (N*R) * N^d ≤ A * (N*R) * N^d * ((d:ℝ)+1) :=
+      le_mul_of_one_le_right (by positivity) (by linarith [Nat.cast_nonneg (α := ℝ) d])
+    rw [pow_succ]
+    linarith only [abs_sub_abs_le_abs_sub ((d.factorial:ℝ) * rows (d+1) liouvilleSeq n)
+      (powerRow d n),h1,h2,hP,h3]
+  have hh : N^(d+1) ≤ ((d+1).factorial:ℝ) * baseRow (d+1) n :=
+    base_factorial_lower _ _
+  have hbound := hE.trans (mul_le_mul_of_nonneg_left hh (by positivity))
+  rw [Nat.factorial_succ, Nat.cast_mul, Nat.cast_succ, abs_mul,
+    abs_of_nonneg (Nat.cast_nonneg (α := ℝ) d.factorial)] at hbound
+  apply le_of_mul_le_mul_left _ (Nat.cast_pos.mpr (Nat.factorial_pos d) : 0 < (d.factorial:ℝ))
+  exact hbound.trans_eq (by ring)
+
+def zoneOuter (c : ℝ) := Real.exp 1 + zoneFactor c
+
+theorem zoneOuter_pos (c : ℝ) : 0 < zoneOuter c :=
+  add_pos (Real.exp_pos _) (zoneFactor_pos _)
+
+theorem zone_rows {c : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    {h N : ℕ} (hh : 688 ≤ h) (hN : 2^h ≤ N) :
+    |(D h N : ℝ) / (B h N : ℝ)| ≤ zoneOuter c * (h:ℝ)^2 * zoneRate c h := by
+  have hp : 0 < N := lt_of_lt_of_le (by positivity) hN
+  obtain ⟨d,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (show h ≠ 0 by omega)
+  obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hp.ne'
+  have hN' : (2:ℝ)^(d+1) ≤ (n:ℝ)+1 := by exact_mod_cast hN
+  have hD : (d:ℝ)^2 ≤ (n:ℝ)+1 := by
+    have h1 := square_le_two_pow (d+1) (by omega)
+    exact (pow_le_pow_left₀ (Nat.cast_nonneg d) (Nat.cast_le.mpr (Nat.le_succ d)) 2).trans
+      (h1.trans hN')
+  rw [D_cast, B_cast, abs_div, abs_of_pos (baseRow_pos _ _), div_le_iff₀ (baseRow_pos _ _)]
+  have hb := row_via_ris (d := d) (n := n) (by omega) hD
+    (zoneFactor_pos c) (zoneRate_lower hc hc' hN') (zone_ris_dyadic hc hc' hf hh hN')
+  simpa only [zoneOuter, Nat.cast_succ] using hb
+
+#print axioms row_via_ris
+#print axioms zone_rows
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+def logRateConst (c : ℝ) := c * Real.log 2 / (80 * sizeConst)
+
+theorem logRateConst_pos {c : ℝ} (hc : 0 < c) : 0 < logRateConst c := by
+  have h : 0 < sizeConst := by linarith [sizeConst_ge]
+  exact div_pos (mul_pos hc (Real.log_pos (by norm_num))) (by positivity)
+
+theorem logSize_refine {x : ℝ} (hx : 1 ≤ x) :
+    logSize x ≤ 2 * sizeConst * (1 + Real.log x) := by
+  have hp := zero_lt_one.trans_le hx
+  have h := Real.log_le_log (by positivity) (by linarith : 1+x ≤ 2*x)
+  rw [Real.log_mul (by norm_num) hp.ne'] at h
+  have h' : 1 + Real.log (1+x) ≤ 2*(1+Real.log x) := by
+    linarith [Real.log_nonneg hx, Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 2)]
+  refine (logSize_upper hp.le).trans ?_
+  exact (mul_le_mul_of_nonneg_left h' (by linarith [sizeConst_ge] : 0 ≤ sizeConst)).trans_eq
+    (by ring)
+
+theorem logRate_lower {c x : ℝ} (hc : 0 < c) (hx : 1 ≤ x) :
+    2*(logRateConst c * x / (1+Real.log x)) ≤ x * Real.log 2 * width c x / 20 := by
+  have hp := zero_lt_one.trans_le hx
+  have hs : 0 < sizeConst := by linarith [sizeConst_ge]
+  have hh : 0 < 1+Real.log x := by linarith [Real.log_nonneg hx]
+  have hu := div_le_div_of_nonneg_left hc.le (zero_lt_one.trans_le (logSize_one hp.le))
+    (logSize_refine hx)
+  have hl := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  calc
+    _ = x * Real.log 2 * (c / (2*sizeConst*(1+Real.log x))) / 20 := by
+      unfold logRateConst
+      field_simp
+      <;> ring
+    _ ≤ _ := by unfold width; gcongr
+
+theorem poly_log_absorb {k A : ℝ} (hk : 0 < k) (hA : 0 < A) :
+    ∀ᶠ x : ℝ in atTop, Real.log (A*x^2) ≤ k*x/(1+Real.log x) := by
+  have he := (isLittleO_log_rpow_rpow_atTop 2 (by norm_num : (0:ℝ) < 1)).def
+    (by positivity : 0 < k/6)
+  filter_upwards [he, eventually_ge_atTop A, Real.tendsto_log_atTop.eventually_ge_atTop 1]
+    with x hh hxl hl
+  have hx := hA.trans_le hxl
+  change ‖Real.log x ^ (2:ℝ)‖ ≤ k/6 * ‖x ^ (1:ℝ)‖ at hh
+  rw [Real.rpow_two, Real.rpow_one, Real.norm_of_nonneg (sq_nonneg _),
+    Real.norm_of_nonneg hx.le] at hh
+  have h1 : Real.log (A*x^2) ≤ 3*Real.log x := by
+    rw [Real.log_mul hA.ne' (by positivity), Real.log_pow]
+    norm_num
+    linarith [Real.log_le_log hA hxl]
+  refine h1.trans ?_
+  rw [le_div_iff₀ (by linarith : 0 < 1+Real.log x)]
+  nlinarith [mul_le_mul_of_nonneg_right hl (by linarith : 0 ≤ Real.log x)]
+
+theorem zone_absorb {c : ℝ} (hc : 0 < c) :
+    ∀ᶠ h : ℕ in atTop, zoneOuter c * (h:ℝ)^2 * zoneRate c h ≤
+      Real.exp (-(logRateConst c * h / (1+Real.log h))) := by
+  have ha := zoneOuter_pos c
+  have he := tendsto_natCast_atTop_atTop.eventually (poly_log_absorb (logRateConst_pos hc) ha)
+  filter_upwards [he, eventually_ge_atTop 1] with h hh hl
+  have hp : (1:ℝ) ≤ h := by exact_mod_cast hl
+  have h0 := zero_lt_one.trans_le hp
+  have hr := zoneRate_pos c h
+  rw [← Real.log_le_log_iff (by positivity) (by positivity), Real.log_mul (by positivity) hr.ne',
+    zoneRate, Real.log_exp, Real.log_exp]
+  linarith only [hh,logRate_lower hc hp]
+
+theorem dyadic_log_rate :
+    ∃ k : ℝ, 0 < k ∧ ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, ∀ N : ℕ, 2^h ≤ N →
+      |(D h N : ℝ) / (B h N : ℝ)| ≤ Real.exp (-(k*h/(1+Real.log h))) := by
+  obtain ⟨c,hc,hc',hf⟩ := exists_log_zone
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (zone_absorb hc)
+  refine ⟨logRateConst c,logRateConst_pos hc,max 688 M,by omega,?_⟩
+  intro h hh N hN
+  exact (zone_rows hc hc' hf (by omega : 688 ≤ h) hN).trans (hM h (by omega))
+
+#check dyadic_log_rate
+#print axioms zone_absorb
+#print axioms dyadic_log_rate
 end RoundTwo
 end
