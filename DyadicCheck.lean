@@ -13880,7 +13880,8 @@ theorem mark_mellin (n : ℕ) {s : ℂ} (hs : 1 < s.re) :
   have hc := cut_mellin (d := 1) zero_lt_one (s := s) (by linarith)
   have hm := hasMellin_const_smul ((MellinConvergent.comp_mul_left h).mpr hc.1) (vonMangoldt n : ℂ)
   rw [mellin_comp_mul_left _ _ h,hc.2,ofReal_natCast,cpow_neg] at hm
-  simpa only [mark, smul_eq_mul, LSeries.term_def, if_neg hn, div_eq_mul_inv, mul_assoc] using hm
+  unfold mark
+  simpa only [smul_eq_mul, LSeries.term_def, if_neg hn, div_eq_mul_inv, mul_assoc] using! hm
 
 end PrimeGate
 
@@ -13946,7 +13947,8 @@ theorem gain_mellin {s : ℂ} {b : ℝ} (hs : 0 < s.re) (hb : b < s.re) :
     HasMellin (gain b) s (1/(s-b) - 1/s) := by
   have h₁ := hasMellin_cpow_Ioc (-(b:ℂ)) (s := s) (by rw [neg_re, ofReal_re]; linarith)
   have h₂ := hasMellin_one_Ioc hs
-  simpa only [gain, h₁.2, h₂.2, sub_eq_add_neg] using hasMellin_sub h₁.1 h₂.1
+  unfold gain
+  simpa only [h₁.2, h₂.2, sub_eq_add_neg] using! hasMellin_sub h₁.1 h₂.1
 
 theorem gain_inv (b : ℝ) {x : ℝ} (hx : 0 < x) :
     gain b x⁻¹ = (((max x 1)^b-1:ℝ):ℂ) := by
@@ -14008,7 +14010,7 @@ theorem back_cont (b C : ℝ) : ContinuousOn (back b C) (Ioi 0) := by
         Or.inl (ne_of_gt (lt_of_lt_of_le zero_lt_one (le_max_right x 1)))
     fun_prop
   have hm : ContinuousOn (fun x : ℝ => marks x⁻¹) (Ioi 0) :=
-    marks_cont.comp (continuousOn_id.inv₀ fun _ hx => ne_of_gt hx) (fun _ hx => inv_pos.mpr hx)
+    marks_cont.comp (continuousOn_id.inv₀ fun _ hx => ne_of_gt hx) (fun x hx => show 0 < x⁻¹ from inv_pos.mpr hx)
   refine ((continuous_ofReal.comp_continuousOn h).sub hm).congr ?_
   intro x hx
   simp only [back, deficit, ceiling_inv hx, Function.comp_apply]
@@ -14017,7 +14019,7 @@ theorem back_bound {b C : ℝ} (hb : b ≤ 1) (hC : 0 ≤ C) (hp : Cap b C) {x :
     ‖back b C x‖ ≤ (C+1)*x := by
   have h0 : 0 ≤ back b C x := sub_nonneg.mpr (hp x hx)
   have h1 : back b C x ≤ ceilingTerm b C x⁻¹ := sub_le_self _ (marks_pos _)
-  rw [ceiling_inv (zero_lt_one.trans hx), max_eq_left hx] at h1
+  rw [ceiling_inv (zero_lt_one.trans hx), max_eq_left hx.le] at h1
   have h2 := (Complex.le_def.mp h1).1
   rw [ofReal_re] at h2
   have h3 : ‖back b C x‖ = (back b C x).re :=
@@ -14054,7 +14056,8 @@ theorem deficit_converges {b C : ℝ} (hb : b ≤ 1) (hC : 0 ≤ C) (hp : Cap b 
       (back_growth hb hC hp) (by rw [neg_re]; linarith)
       (zero_start (fun _ hx hx' => back_early hx hx' b C) ((-s).re-1)) (by linarith)
   have h' : MellinConvergent (fun x : ℝ => deficit b C (x^(-1:ℝ))) (-s) := by
-    simpa only [Real.rpow_neg_one, back] using h
+    simp only [Real.rpow_neg_one]
+    exact h
   simpa using (MellinConvergent.comp_rpow (by norm_num : (-1:ℝ) ≠ 0)).mp h'
 
 theorem deficit_mellin {b C : ℝ} (hb : b ≤ 1) (hC : 0 ≤ C) (hp : Cap b C)
@@ -14085,7 +14088,6 @@ theorem mirror_log {s : ℂ} (hs : 1 < s.re) :
   rw [logDeriv_apply, hu.deriv, mirror, neg_neg, regularZeta_eq h0 h1]
   have hne := sub_ne_zero.mpr h1
   field_simp
-  ring
 
 end PrimeGate
 
@@ -14141,5 +14143,133 @@ end PrimeGate
 #print axioms PrimeGate.right_of_cap
 #print axioms PrimeGate.RH_of_cap
 #print axioms PrimeGate.W_of_cap
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric Asymptotics MeasureTheory ArithmeticFunction Finset
+open scoped Topology ComplexOrder
+
+namespace PrimeGate
+
+def bill (N : ℕ) : ℝ := ∑ n ∈ Finset.range N, ((N:ℝ)-n) * vonMangoldt n
+
+def BillBound (b C : ℝ) : Prop :=
+  ∀ N : ℕ, 2 ≤ N → bill N ≤ (N:ℝ)^2/2 + C*N*(N:ℝ)^b
+
+theorem one_mark {x : ℝ} (hx : 0 < x) {N n : ℕ} (hn : n < N) (hl : x ≤ N) :
+    mark n x⁻¹ ≤ ((((N:ℝ)-n)*vonMangoldt n/x:ℝ):ℂ) := by
+  have h : max (1-(n:ℝ)*x⁻¹) 0 ≤ ((N:ℝ)-n)/x := by
+    rw [max_le_iff, ← div_eq_mul_inv]
+    constructor
+    · rw [le_div_iff₀ hx, sub_mul, one_mul, div_mul_cancel₀ _ hx.ne']
+      linarith
+    · exact div_nonneg (sub_nonneg.mpr (by exact_mod_cast hn.le)) hx.le
+  rw [mark, smoothCut, pow_one, ← ofReal_mul]
+  apply real_le_real.mpr
+  refine (mul_le_mul_of_nonneg_left h vonMangoldt_nonneg).trans ?_
+  exact le_of_eq (by ring)
+
+theorem marks_le_bill {x : ℝ} (hx : 0 < x) {N : ℕ} (hl : x ≤ N) :
+    marks x⁻¹ ≤ ((bill N / x : ℝ):ℂ) := by
+  have h : 1 ≤ (N:ℝ)*x⁻¹ := by
+    rw [← div_eq_mul_inv, one_le_div hx]
+    exact hl
+  rw [marks_truncate (inv_pos.mpr hx) h, bill, Finset.sum_div, ofReal_sum]
+  exact Finset.sum_le_sum fun _ hn => one_mark hx (Finset.mem_range.mp hn) hl
+
+theorem marks_small {x : ℝ} (hx : 0 < x) (hx' : x ≤ 2) : marks x⁻¹ = 0 := by
+  have h := marks_le_bill hx (N := 2) (by norm_num; exact hx')
+  exact le_antisymm (by simpa [bill, Finset.sum_range_succ] using h) (marks_pos _)
+
+theorem bill_eq {N : ℕ} (hN : 0 < N) : marks (N:ℝ)⁻¹ = ((bill N / N : ℝ):ℂ) := by
+  have hp : 0 < (N:ℝ) := by exact_mod_cast hN
+  rw [marks_truncate (inv_pos.mpr hp) (N := N) (by rw [mul_inv_cancel₀ hp.ne']),
+    bill, Finset.sum_div, ofReal_sum]
+  refine Finset.sum_congr rfl fun n hn => ?_
+  have he : (n:ℝ)*(N:ℝ)⁻¹ ≤ 1 := by
+    rw [← div_eq_mul_inv, div_le_iff₀ hp, one_mul]
+    exact_mod_cast (Finset.mem_range.mp hn).le
+  rw [mark, smoothCut, pow_one, max_eq_left (sub_nonneg.mpr he), ← ofReal_mul]
+  apply congrArg ((↑) : ℝ → ℂ)
+  field_simp
+  ring
+
+end PrimeGate
+
+#print axioms PrimeGate.marks_le_bill
+#print axioms PrimeGate.bill_eq
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric Asymptotics MeasureTheory ArithmeticFunction Finset
+open scoped Topology ComplexOrder
+
+namespace PrimeGate
+
+theorem rounding_cost {x y b C : ℝ} (hb : 1/2 ≤ b) (hb' : b ≤ 1) (hC : 0 ≤ C)
+    (hx : 2 ≤ x) (hy : x ≤ y) (hy' : y ≤ x+1) :
+    (y^2/2 + C*y*y^b)/x ≤ (8+16*C)*(x^b-1) + 1/2*(x-1) := by
+  have hx' : 0 < x := by linarith
+  have hxy : y ≤ 2*x := by linarith
+  have hy0 : 0 ≤ y := by linarith
+  have hb0 : 0 ≤ b := by linarith
+  have hr : 4/3 ≤ x^b := by
+    refine le_trans ?_ (Real.rpow_le_rpow_of_exponent_le (by linarith : 1 ≤ x) hb)
+    rw [← Real.sqrt_eq_rpow]
+    nlinarith [Real.sq_sqrt hx'.le, Real.sqrt_nonneg x]
+  have ht : y^b ≤ 2*x^b := by
+    refine (Real.rpow_le_rpow hy0 hxy hb0).trans ?_
+    rw [Real.mul_rpow (by norm_num) hx'.le]
+    apply mul_le_mul_of_nonneg_right _ (by positivity)
+    simpa using Real.rpow_le_rpow_of_exponent_le (by norm_num : (1:ℝ) ≤ 2) hb'
+  have he : C*y*y^b ≤ C*(2*x)*(2*x^b) := by gcongr
+  have hu : y^2 ≤ (x+1)^2 := by gcongr
+  rw [div_le_iff₀ hx']
+  have h₁ : 0 ≤ x*(3*x^b-4) := mul_nonneg hx'.le (by linarith)
+  have h₂ : 0 ≤ C*x*(3*x^b-4) := mul_nonneg (by positivity) (by linarith)
+  nlinarith only [h₁,h₂,he,hu,hx]
+
+theorem cap_of_bill {b C : ℝ} (hb : 1/2 ≤ b) (hb' : b ≤ 1) (hC : 0 ≤ C)
+    (hp : BillBound b C) : Cap b (8+16*C) := by
+  intro x hx
+  have hx' := zero_lt_one.trans hx
+  rw [ceiling_inv hx', max_eq_left hx.le]
+  rcases le_or_gt x 2 with h|h
+  · rw [marks_small hx' h]
+    apply zero_le_real.mpr
+    have h₀ : 1 ≤ x^b := Real.one_le_rpow hx.le (by linarith)
+    exact add_nonneg (mul_nonneg (by positivity) (sub_nonneg.mpr h₀))
+      (mul_nonneg (by norm_num) (by linarith))
+  · have hn : 2 ≤ ⌈x⌉₊ := by
+      exact_mod_cast (h.le.trans (Nat.le_ceil x))
+    refine (marks_le_bill hx' (Nat.le_ceil x)).trans (real_le_real.mpr ?_)
+    exact (div_le_div_of_nonneg_right (hp _ hn) hx'.le).trans
+      (rounding_cost hb hb' hC h.le (Nat.le_ceil x) (Nat.ceil_lt_add_one hx'.le).le)
+
+theorem right_of_bill {b C : ℝ} (hb : 1/2 ≤ b) (hb' : b ≤ 1) (hC : 0 ≤ C)
+    (hp : BillBound b C) : RightFree b :=
+  right_of_cap hb hb' (by positivity : 0 ≤ 8+16*C) (cap_of_bill hb hb' hC hp)
+
+theorem RH_of_bill (h : ∀ b : ℝ, 1/2 < b → b < 1 → ∃ C : ℝ, 0 ≤ C ∧ BillBound b C) :
+    RiemannHypothesis := by
+  apply RH_of_cap
+  intro b hb hb'
+  obtain ⟨C,hC,hp⟩ := h b hb hb'
+  exact ⟨8+16*C,by positivity,cap_of_bill hb.le hb'.le hC hp⟩
+
+theorem W_of_bill (h : ∀ b : ℝ, 1/2 < b → b < 1 → ∃ C : ℝ, 0 ≤ C ∧ BillBound b C) :
+    W := W_of_RH (RH_of_bill h)
+
+end PrimeGate
+
+#print axioms PrimeGate.rounding_cost
+#print axioms PrimeGate.cap_of_bill
+#print axioms PrimeGate.right_of_bill
+#print axioms PrimeGate.RH_of_bill
+#print axioms PrimeGate.W_of_bill
 end RoundTwo
 end
