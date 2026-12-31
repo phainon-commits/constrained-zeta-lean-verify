@@ -1663,9 +1663,9 @@ theorem gap_sums {t : ℝ} (ht : 0 < t) :
     HasSum (fun j : ℕ => gap t (2*j+2)) (V t - K t) := by
   have hs := U_sum ht
   have he : Summable (fun j : ℕ => U t (2*j)) :=
-    hs.comp_injective (by intro i j hij; dsimp at hij; omega)
+    hs.comp_injective (by intro i j hij; change 2*i = 2*j at hij; omega)
   have ho : Summable (fun j : ℕ => U t (2*j+1)) :=
-    hs.comp_injective (by intro i j hij; dsimp at hij; omega)
+    hs.comp_injective (by intro i j hij; change 2*i+1 = 2*j+1 at hij; omega)
   have hE : (∑' j : ℕ, U t (2*j)) = Q (2*t)/2 := by
     rw [← U_tsum (show 0 < 2*t by positivity), ← tsum_div_const]
     refine tsum_congr fun j => ?_
@@ -1749,6 +1749,7 @@ theorem major_sum (N : ℕ) :
     nlinarith [Real.sq_sqrt (by norm_num : 0 ≤ (2:ℝ)), Real.sqrt_nonneg 2]
   have h2 : jump 0 ≤ 5/7 := by
     norm_num [jump]
+    rw [← one_div]
     rw [div_le_div_iff₀ (by positivity) (by positivity)]
     nlinarith [Real.sq_sqrt (by norm_num : 0 ≤ (2:ℝ)), Real.sqrt_nonneg 2]
   have hs (i : ℕ) : major ((2*(i+1)+2:ℕ) : ℝ) ≤ jump i - jump (i+1) := by
@@ -1811,9 +1812,108 @@ theorem gap_le {a A R t : ℝ} (ha : a ≤ 1/2) (hA : 0 ≤ A) (hR : 0 ≤ R)
     refine (mul_le_mul_of_nonneg_left hd hn0.le).trans ?_
     exact le_of_eq (by field_simp)
   field_simp
+  rw [mul_comm t ((n:ℝ)+1)]
   linarith
 
 #print axioms major_sum
 #print axioms gap_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset
+
+theorem upper_V {a A R d : ℝ} (ha : 0 < a) (ha' : a ≤ 1/2)
+    (hA : 0 ≤ A) (hR : 1 ≤ R) (hstep : d+(R+A)*(27/28) ≤ R)
+    (hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi 0))
+    (hK : ∀ t : ℝ, 0 < t → |K t| ≤ d*t^a) (t : ℝ) (ht : 0 < t) :
+    V t ≤ R*t^a := by
+  have hR0 : 0 ≤ R := by linarith
+  obtain ⟨k,hk⟩ := pow_unbounded_of_one_lt (1/t) (show (1:ℝ) < 2 by norm_num)
+  rw [div_lt_iff₀ ht] at hk
+  induction k generalizing t with
+  | zero =>
+    rw [pow_zero, one_mul] at hk
+    refine ((le_abs_self _).trans (V_envelope ht)).trans ?_
+    exact ((div_le_one ht).mpr hk.le).trans (one_le_mul_of_one_le_of_one_le hR
+      (Real.one_le_rpow hk.le ha.le))
+  | succ k ih =>
+    have hn (i : ℕ) : gap t (2*i+2) ≤ (R+A)*t^a * major ((2*i+2:ℕ) : ℝ) := by
+      apply gap_le ha' hA hR0 hm ht _ (by omega)
+      have hb : (2:ℝ) ≤ ((2*i+2:ℕ) : ℝ) := by exact_mod_cast (by omega : 2 ≤ 2*i+2)
+      apply ih _ (by positivity)
+      rw [pow_succ, mul_assoc] at hk
+      exact hk.trans_le <| mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_right hb ht.le) (by positivity)
+    have he := major_HasSum (by positivity : 0 ≤ (R+A)*t^a) (gap_sums ht).2 hn
+    have hk' := (abs_le.mp (hK t ht)).2
+    have hr := mul_le_mul_of_nonneg_right hstep (Real.rpow_pos_of_pos ht a).le
+    linarith
+
+theorem lower_V {a A R d : ℝ} (ha' : a ≤ 1/2)
+    (hA : 0 ≤ A) (hR : 0 ≤ R) (hstep : d+(R+A)*(27/28) ≤ R)
+    (hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi 0))
+    (hK : ∀ t : ℝ, 0 < t → |K t| ≤ d*t^a)
+    (hu : ∀ t : ℝ, 0 < t → V t ≤ R*t^a) (t : ℝ) (ht : 0 < t) :
+    -((2*R+A)*t^a) ≤ V t := by
+  have hfirst : gap t 1 ≤ (V t+A*t^a)/2 := by
+    have hh := V_rise (by linarith : a ≤ 1) hA hm (show (0:ℝ)<1 by norm_num) ht
+    norm_num [gap, U] at hh ⊢
+    linarith
+  have hsum : HasSum (fun j : ℕ => gap t (2*(j+1)+1)) (K t-gap t 1) := by
+    simpa only [sum_range_one, mul_zero, zero_add] using
+      (hasSum_nat_add_iff' (f := fun i => gap t (2*i+1)) 1).mpr (gap_sums ht).1
+  have hn (i : ℕ) : gap t (2*(i+1)+1) ≤ (R+A)*t^a * major ((2*i+2:ℕ) : ℝ) := by
+    have hi : 1 ≤ 2*(i+1)+1 := by omega
+    refine (gap_le ha' hA hR hm ht _ hi (hu _ (by positivity))).trans ?_
+    have hn' : ((2*i+2:ℕ):ℝ) ≤ ((2*(i+1)+1:ℕ):ℝ) := by
+      exact_mod_cast (by omega : 2*i+2 ≤ 2*(i+1)+1)
+    exact mul_le_mul_of_nonneg_left (major_mono (by positivity) hn') (by positivity)
+  have he := major_HasSum (by positivity : 0 ≤ (R+A)*t^a) hsum hn
+  have hk' := (abs_le.mp (hK t ht)).1
+  have hr := mul_le_mul_of_nonneg_right hstep (Real.rpow_pos_of_pos ht a).le
+  linarith
+
+theorem V_of_one_sided {a C : ℝ} (ha : 0 < a) (ha' : a < 1/2) (hC : 0 < C)
+    (hu : ∀ x : ℝ, 0 < x → F x ≤ C * x ^ (a-1)) : VEstimate a := by
+  obtain ⟨d,hd,hK⟩ := K_bound ha ha'
+  let A := C/a
+  let R := 1+28*d+27*A
+  have hA : 0 ≤ A := (div_pos hC ha).le
+  have hR : 1 ≤ R := by unfold R; linarith
+  have hR0 : 0 ≤ R := by linarith
+  have hstep : d+(R+A)*(27/28) ≤ R := by unfold R; linarith
+  have hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi 0) := majorant_mono ha hu
+  have h1 := upper_V ha ha'.le hA hR hstep hm hK
+  have h2 := lower_V ha'.le hA hR0 hstep hm hK h1
+  refine ⟨2*R+A,fun t ht => abs_le.mpr ⟨h2 t ht,?_⟩⟩
+  exact (h1 t ht).trans (mul_le_mul_of_nonneg_right (by linarith) (by positivity))
+
+theorem W_fixed_V {m H : ℕ} (hm : 2 ≤ m) (hw : ∀ h ≥ H, WAt m h) :
+    VEstimate (alpha m) := by
+  obtain ⟨C,hC,hb⟩ := W_fixed_F hm hw
+  obtain ⟨ha,ha'⟩ := alpha_range hm
+  apply V_of_one_sided ha ha' hC
+  rw [show alpha m - 1 = -nu m by unfold nu; ring]
+  exact hb
+
+theorem right_of_W_fixed {m H : ℕ} (hm : 2 ≤ m) (hw : ∀ h ≥ H, WAt m h)
+    (s : ℂ) (hs : nu m < s.re) : riemannZeta s ≠ 0 :=
+  right_of_V (alpha_range hm).1 (alpha_range hm).2.le (W_fixed_V hm hw) s hs
+
+theorem RH_of_W (hw : W) : RiemannHypothesis := by
+  apply RH_of_V
+  intro m hm
+  obtain ⟨H,_,hH⟩ := hw m hm
+  exact W_fixed_V hm hH
+
+#check right_of_W_fixed
+#check RH_of_W
+#print axioms upper_V
+#print axioms lower_V
+#print axioms V_of_one_sided
+#print axioms right_of_W_fixed
+#print axioms RH_of_W
 end RoundTwo
 end
