@@ -2129,7 +2129,7 @@ theorem avgK_lower {t : ℝ} (ht : 0 < t) (N : ℕ) (hN : (N:ℝ)^2*t ≤ 1) :
     rw [setIntegral_const, Real.volume_real_Ioc_of_le h1, smul_eq_mul]
     unfold C
     field_simp
-    <;> ring
+    ring
   rw [he]
   unfold avgK
   have hnon : 0 ≤ᵐ[volume.restrict (Ioi t)] (fun x => K x / x^2) := by
@@ -2202,7 +2202,7 @@ theorem uquot_integral (t : ℝ) {n : ℕ} (hn : 0 < n) :
   have hp : 0 < (n:ℝ) := by exact_mod_cast hn
   rw [← integral_comp_mul_left_Ioi' vquot t hp, smul_eq_mul, ← integral_const_mul]
   refine setIntegral_congr_fun measurableSet_Ioi (fun x _ => ?_)
-  simp only [uquot, vquot, U, mul_pow, div_eq_mul_inv, mul_inv, inv_pow, sq]
+  simp only [uquot, vquot, U, div_eq_mul_inv, mul_inv, sq]
   have he := mul_inv_cancel₀ hp.ne'
   linear_combination -V ((n:ℝ)*x)*(n:ℝ)⁻¹*(x⁻¹*x⁻¹) * he
 
@@ -2356,5 +2356,171 @@ theorem negative_F_necessary {A B : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B)
 
 #print axioms avgK_upper
 #print axioms negative_F_necessary
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real DyadicCheck Finset
+
+def negativeSeq (i : ℕ) := -liouvilleSeq i
+
+theorem negative_size (i : ℕ) : |negativeSeq i| ≤ 1 := by
+  rw [negativeSeq, abs_neg]
+  exact liouville_size i
+
+theorem negative_rows (h n : ℕ) : rows h negativeSeq n = -rows h liouvilleSeq n := by
+  induction h generalizing n with
+  | zero => rfl
+  | succ h ih =>
+    rw [rows_step,rows_step]
+    unfold inc pref
+    simp_rw [ih, sum_neg_distrib]
+
+theorem negative_slack {r : ℝ} (hr : 3/4 ≤ r) (hr' : r < 1) :
+    ∃ h : ℕ, (2:ℝ)^h * (1-r) ≤ 1/2 ∧
+      ∀ ε : ℝ, 0 ≤ ε → ε ≤ 1 →
+        (∀ j : ℕ, 1 ≤ j → j ≤ 24*h →
+          rows h negativeSeq (j*2^h-1) ≤ ε * baseRow h (j*2^h-1)) →
+        -G r ≤ 56 + ε * (4 * (2:ℝ)^h) := by
+  obtain ⟨k,hL,hU⟩ := choose_scale r hr hr'
+  refine ⟨k+1,hU,?_⟩
+  intro ε he he' hi
+  let q : ℕ := 2^(k+1)
+  let N := (8*q)*(3*(k+1))
+  have qr : (q:ℝ) = (2:ℝ)^(k+1) := by simp [q]
+  have hg : -G r = ∑' n : ℕ, r^n * negativeSeq n := by
+    simp only [negativeSeq, mul_neg, tsum_neg, G]
+  rw [hg, ← qr]
+  rw [← qr] at hL hU
+  apply slack_transfer q N k rfl rfl r (by linarith) hr' hL hU _ negative_size ε he he'
+  intro n hn hd
+  obtain ⟨j,hj⟩ := hd
+  have hj0 : 1 ≤ j := by
+    by_contra! hj0
+    have heq : j = 0 := by omega
+    rw [heq, mul_zero] at hj
+    omega
+  have hq : 0 < q := Nat.pow_pos (by decide)
+  have hj1 : j ≤ 24*(k+1) := by
+    apply le_of_mul_le_mul_left _ hq
+    rw [← hj]
+    have heq : q * (24*(k+1)) = N := by unfold N; ring
+    omega
+  have hh := hi j hj0 hj1
+  have heq : j * 2^(k+1) - 1 = n := by
+    rw [mul_comm]
+    change q * j - 1 = n
+    omega
+  rw [heq] at hh
+  exact hh
+
+def lowerSamples (c : ℝ) (H : ℕ) : Prop :=
+  ∀ h ≥ H, ∀ j : ℕ, 1 ≤ j → j ≤ 24*h →
+     -(D h (j*2^h) : ℝ) ≤ (c / √((2:ℝ)^h)) * (B h (j*2^h) : ℝ)
+
+theorem negative_scale {c r : ℝ} {H : ℕ} (hc : 0 ≤ c) (hc' : c ≤ 1)
+    (hl : lowerSamples c H) (hr : 3/4 ≤ r) (hr' : r < 1) :
+    ∃ h : ℕ, (2:ℝ)^h * (1-r) ≤ 1/2 ∧
+      -G r ≤ 56 + 4 * (2:ℝ)^H + (4*c) * √((2:ℝ)^h) := by
+  obtain ⟨h,hu,hs⟩ := negative_slack hr hr'
+  refine ⟨h,hu,?_⟩
+  have hq : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
+  have hq' : 0 < (2:ℝ)^h := by positivity
+  by_cases hi : H ≤ h
+  · have hd : 1 ≤ √((2:ℝ)^h) := by
+      simpa using Real.sqrt_le_sqrt hq
+    have he := hs (c / √((2:ℝ)^h)) (by positivity)
+      ((div_le_one (by positivity)).mpr (hc'.trans hd))
+    have hh : -G r ≤ 56 + (c / √((2:ℝ)^h)) * (4 * (2:ℝ)^h) := by
+      apply he
+      intro j hj hj'
+      have hjp : 0 < j := by omega
+      obtain ⟨i,hi'⟩ := Nat.exists_eq_succ_of_ne_zero
+        (by positivity : j*2^h ≠ 0)
+      have hb := hl h hi j hj hj'
+      rw [hi', D_cast, B_cast] at hb
+      rw [hi', Nat.succ_sub_one, negative_rows]
+      exact hb
+    have hmul : (c / √((2:ℝ)^h)) * (4 * (2:ℝ)^h) = 4*c * √((2:ℝ)^h) := by
+      rw [div_mul_eq_mul_div, div_eq_iff (by positivity)]
+      linear_combination -4*c * Real.sq_sqrt hq'.le
+    rw [hmul] at hh
+    linarith [show 0 ≤ (2:ℝ)^H by positivity]
+  · have he := hs 1 zero_le_one le_rfl
+    have hh : -G r ≤ 56 + 1 * (4 * (2:ℝ)^h) := by
+      apply he
+      intro j _ _
+      rw [one_mul]
+      exact rows_order _ (fun _ => 1) (fun i => (le_abs_self _).trans (negative_size i)) h _
+    have hlim := pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (le_of_not_ge hi : h ≤ H)
+    linarith [show 0 ≤ 4*c*√((2:ℝ)^h) by positivity]
+
+theorem lowerSamples_F {c : ℝ} {H : ℕ} (hc : 0 ≤ c) (hc' : c ≤ 1)
+    (hl : lowerSamples c H) (x : ℝ) (hx : 0 < x) :
+    -F x ≤ (4*c) * x^(-(1/2:ℝ)) + (56 + 4 * (2:ℝ)^H) := by
+  by_cases hs : x ≤ 1/4
+  · have hr := Real.exp_pos (-x)
+    have hr' := Real.exp_lt_one_iff.mpr (neg_neg_of_pos hx)
+    have hd : 3/4 ≤ Real.exp (-x) := by linarith [Real.add_one_le_exp (-x)]
+    obtain ⟨k,hu,hg⟩ := negative_scale hc hc' hl hd hr'
+    have hgap : x/2 ≤ 1 - Real.exp (-x) := by
+      have he := mul_le_mul_of_nonneg_left (Real.add_one_le_exp x) hr.le
+      rw [← Real.exp_add, neg_add_cancel, Real.exp_zero] at he
+      nlinarith [mul_le_mul_of_nonneg_right hd hx.le]
+    have hk : (2:ℝ)^k ≤ x⁻¹ := by
+      rw [← one_div, le_div_iff₀ hx]
+      linarith [mul_le_mul_of_nonneg_left hgap (by positivity : 0 ≤ (2:ℝ)^k)]
+    have hp := Real.sqrt_le_sqrt hk
+    rw [Real.sqrt_eq_rpow x⁻¹, ← Real.rpow_neg_eq_inv_rpow] at hp
+    rw [F, ← mul_neg]
+    refine (mul_le_mul_of_nonneg_left hg hr.le).trans ?_
+    refine (mul_le_of_le_one_left (by positivity) hr'.le).trans ?_
+    rw [add_comm (4*c * _)]
+    exact add_le_add le_rfl (mul_le_mul_of_nonneg_left hp (by positivity))
+  · have hl' : 1 / x ≤ 4 := by rw [div_le_iff₀ hx]; linarith
+    have hh := (neg_le_abs (F x)).trans ((F_envelope hx).trans hl')
+    linarith [show 0 ≤ 4*c*x^(-(1/2:ℝ)) by positivity,
+      show 0 ≤ (2:ℝ)^H by positivity]
+
+def sampleConstant := exp (-4) / (32 * (ptotal (3/2)+1))
+
+theorem negative_samples_explicit :
+    0 < sampleConstant ∧ ∀ H : ℕ, ∃ h ≥ H, ∃ j : ℕ, 1 ≤ j ∧ j ≤ 24*h ∧
+      (D h (j*2^h) : ℝ) < -(sampleConstant / √((2:ℝ)^h)) * (B h (j*2^h) : ℝ) := by
+  let P := ptotal (3/2)
+  have hp : 0 ≤ P := ptotal_nonneg _
+  let c := exp (-4) / (32 * (P+1))
+  have hc : 0 < c := by unfold c; positivity
+  have hc' : c ≤ 1 := by
+    unfold c
+    rw [div_le_one (by positivity)]
+    linarith [Real.exp_le_one_iff.mpr (by norm_num : (-4:ℝ) ≤ 0)]
+  change 0 < c ∧ ∀ H : ℕ, ∃ h ≥ H, ∃ j : ℕ, 1 ≤ j ∧ j ≤ 24*h ∧
+    (D h (j*2^h) : ℝ) < -(c / √((2:ℝ)^h)) * (B h (j*2^h) : ℝ)
+  refine ⟨hc,?_⟩
+  intro H
+  by_contra! hb
+  have hl : lowerSamples c H := by
+    intro h hh j hj hj'
+    have hf := hb h hh j hj hj'
+    linarith
+  have hn := negative_F_necessary (by positivity : 0 ≤ 4*c)
+    (by positivity : 0 ≤ 56 + 4*(2:ℝ)^H) (lowerSamples_F hc.le hc' hl)
+  have he : c * (32 * (P+1)) = exp (-4) := div_mul_cancel₀ _ (by positivity)
+  change exp (-4)/2 ≤ P * (2*(4*c)) at hn
+  nlinarith [Real.exp_pos (-4)]
+
+theorem negative_samples :
+    ∃ c : ℝ, 0 < c ∧ ∀ H : ℕ, ∃ h ≥ H, ∃ j : ℕ, 1 ≤ j ∧ j ≤ 24*h ∧
+      (D h (j*2^h) : ℝ) < -(c / √((2:ℝ)^h)) * (B h (j*2^h) : ℝ) :=
+  ⟨sampleConstant,negative_samples_explicit⟩
+
+#check negative_samples_explicit
+#check negative_samples
+#print axioms negative_slack
+#print axioms lowerSamples_F
+#print axioms negative_samples_explicit
+#print axioms negative_samples
 end RoundTwo
 end
