@@ -2773,7 +2773,7 @@ theorem partialL_D (n : ℕ) : partialL n = (D 1 n : ℝ) := by
     have he : D 1 (n+1) = D 1 n + D 0 (n+1) := Finset.sum_range_succ _ _
     rw [he, Int.cast_add]
     congr 1
-    exact D_cast 0 n
+    exact (D_cast 0 n).symm
 
 theorem partialL_diff {n m : ℕ} (h : n ≤ m) :
     |partialL m - partialL n| ≤ (m:ℝ) - (n:ℝ) := by
@@ -2862,7 +2862,7 @@ theorem damping_int {a : ℝ} (ha : 0 < a) : Integrable (damping a) := by
     · exact indicator_of_mem hx _
     · rw [indicator_of_notMem hx,damping,profile_zero (lt_of_not_ge hx),mul_zero]
   rw [← he]
-  exact (integrable_indicator_iff measurableSet_Ici).mpr (integrableOn_Ici_iff_integrableOn_Ioi.mpr hi')
+  exact (integrable_indicator_iff measurableSet_Ici).mpr (Iff.mpr integrableOn_Ici_iff_integrableOn_Ioi hi')
 
 #print axioms partialL_D
 #print axioms profile_diff
@@ -2906,9 +2906,11 @@ theorem boundary_cont : Continuous (Function.uncurry boundaryValue) := by
     linarith [h1 p]
   have hr : Continuous (fun p => regularZeta (z p)) :=
     continuous_iff_continuousAt.mpr fun p => (regularZeta_diff (h2 p)).continuousAt.comp hz.continuousAt
-  have hζ : Continuous (fun p => riemannZeta (2*z p)) :=
+  let g := fun p => 2*z p
+  have hg : Continuous g := hz.const_mul 2
+  have hζ : Continuous (riemannZeta ∘ g) :=
     continuous_iff_continuousAt.mpr fun p =>
-      (differentiableAt_riemannZeta (h3 p)).continuousAt.comp (hz.const_mul 2).continuousAt
+      (differentiableAt_riemannZeta (show g p ≠ 1 from h3 p)).continuousAt.comp hg.continuousAt
   exact (hζ.mul (hz.sub continuous_const)).div (hr.mul hz)
     (fun p => mul_ne_zero (regularZeta_ne_line (h1 p)) (h2 p))
 
@@ -2931,7 +2933,6 @@ theorem Lsum_integral {s : ℂ} (hs : 1 < s.re) :
     unfold Lsum LSeries
     refine tsum_congr fun i => ?_
     rw [LSeries.term_def₀ hc0, Complex.cpow_neg, one_div, mul_comm]
-    rfl
   rw [he, LSeries_eq_mul_integral' c zero_le_one hs ho]
   congr 1
   refine setIntegral_congr_fun measurableSet_Ioi fun y _ => ?_
@@ -2992,5 +2993,126 @@ theorem profile_decay : Tendsto profile atTop (𝓝 0) :=
 #print axioms Lsum_fourier
 #print axioms profile_boundary
 #print axioms profile_decay
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Filter DyadicCheck Finset
+open scoped Topology
+
+theorem liouville_mean_zero :
+    Tendsto (fun n : ℕ => (D 1 n : ℝ) / (n:ℝ)) atTop (𝓝 0) := by
+  have ht := (profile_decay.comp (Real.tendsto_log_atTop.comp
+    (tendsto_natCast_atTop_atTop (R := ℝ)))).norm
+  rw [norm_zero] at ht
+  rw [← tendsto_norm_nhds_zero_iff]
+  refine ht.congr' ?_
+  filter_upwards [eventually_gt_atTop (0:ℕ)] with n hn
+  have hp : 0 < (n:ℝ) := by exact_mod_cast hn
+  simp only [Function.comp_apply, profile, Complex.norm_real, profileR, Real.exp_neg,
+    Real.exp_log hp, Nat.floor_natCast, partialL_D, div_eq_inv_mul]
+
+theorem D_first_bound {ε : ℝ} (hε : 0 < ε) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ n : ℕ, |(D 1 n : ℝ)| ≤ ε * n + C := by
+  obtain ⟨M,hM⟩ := eventually_atTop.1 ((Metric.tendsto_nhds.mp liouville_mean_zero) ε hε)
+  refine ⟨M, Nat.cast_nonneg _, ?_⟩
+  intro n
+  rcases le_total n M with h|h
+  · have hn := partialL_bound n
+    rw [partialL_D] at hn
+    exact (hn.trans (Nat.cast_le.mpr h)).trans (le_add_of_nonneg_left (by positivity))
+  · rcases eq_or_ne n 0 with rfl|hn
+    · simp [D]
+    have hp : 0 < (n:ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
+    have he := hM n h
+    rw [dist_zero_right, Real.norm_eq_abs, abs_div, abs_of_pos hp, div_lt_iff₀ hp] at he
+    exact he.le.trans (le_add_of_nonneg_right (Nat.cast_nonneg _))
+
+theorem baseRow_step (h i : ℕ) :
+    baseRow (h+1) i = ∑ k ∈ range (i+1), baseRow h k := by
+  rw [baseRow, rows_step]
+  rfl
+
+theorem D_lift_linear {ε C : ℝ}
+    (hf : ∀ n : ℕ, |(D 1 n : ℝ)| ≤ ε * n + C) (h i : ℕ) :
+    |rows (h+1) liouvilleSeq i| ≤ ε * baseRow (h+1) i + C * baseRow h i := by
+  induction h generalizing i with
+  | zero =>
+    rw [← D_cast, base_choose, Nat.choose_one_right, show baseRow 0 i = 1 from rfl, mul_one]
+    exact hf (i+1)
+  | succ h ih =>
+    rw [rows_step, baseRow_step (h+1), baseRow_step h i]
+    unfold inc pref
+    rw [mul_sum, mul_sum, ← sum_add_distrib]
+    exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun k _ => ih k)
+
+theorem square_le_two_pow (h : ℕ) (hh : 4 ≤ h) : (h:ℝ)^2 ≤ (2:ℝ)^h := by
+  induction h, hh using Nat.le_induction with
+  | base => norm_num
+  | succ n hn ih =>
+    have h4 : (4:ℝ) ≤ n := by exact_mod_cast hn
+    rw [Nat.cast_succ,pow_succ]
+    nlinarith
+
+theorem baseRow_pos (h i : ℕ) : 0 < baseRow h i := by
+  rw [base_choose]
+  exact Nat.cast_pos.mpr (Nat.choose_pos (by omega))
+
+theorem base_ratio_small {C ε : ℝ} (hε : 0 < ε) (h i : ℕ)
+    (hh : 4 ≤ h+1) (hc : C/ε ≤ ((h+1:ℕ):ℝ)) (hi : 2^(h+1) ≤ i+1) :
+    C * baseRow h i ≤ ε * baseRow (h+1) i := by
+  have he : C * ((h:ℝ)+1) ≤ ε * ((i:ℝ)+h+1) := by
+    have h1 := (div_le_iff₀ hε).mp hc
+    have h2 := square_le_two_pow (h+1) hh
+    have h3 : (2:ℝ)^(h+1) ≤ (i:ℝ)+1 := by exact_mod_cast hi
+    rw [Nat.cast_succ] at h1 h2
+    have hm := mul_le_mul_of_nonneg_right h1 (show 0 ≤ (h:ℝ)+1 by positivity)
+    have hz : ((h:ℝ)+1)^2 ≤ (i:ℝ)+h+1 := by linarith [Nat.cast_nonneg (α := ℝ) h]
+    linarith [mul_le_mul_of_nonneg_left hz hε.le]
+  apply le_of_mul_le_mul_right _ (show 0 < (i:ℝ)+h+1 by positivity)
+  have hm := mul_le_mul_of_nonneg_right he (baseRow_pos (h+1) i).le
+  have hr := congrArg (fun x : ℝ => C*x) (baseRatio h i)
+  dsimp only at hr
+  linarith only [hm,hr]
+
+theorem dyadic_decay :
+    ∀ ε : ℝ, 0 < ε → ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, ∀ N : ℕ, 2^h ≤ N →
+      |(D h N : ℝ)| ≤ ε * (B h N : ℝ) := by
+  intro ε hε
+  obtain ⟨C,_,hf⟩ := D_first_bound (half_pos hε)
+  obtain ⟨M,hM⟩ := exists_nat_gt (C/(ε/2))
+  refine ⟨max 4 M, by omega, ?_⟩
+  intro h hh N hN
+  have hp : 0 < N := (show 0 < 2^h by positivity).trans_le hN
+  obtain ⟨k,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (show h ≠ 0 by omega)
+  obtain ⟨i,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hp.ne'
+  have hc : C/(ε/2) ≤ ((k+1:ℕ):ℝ) := hM.le.trans (Nat.cast_le.mpr (by omega))
+  have hl := base_ratio_small (half_pos hε) k i (by omega) hc hN
+  rw [D_cast,B_cast]
+  exact (D_lift_linear hf k i).trans (by linarith)
+
+theorem dyadic_decay_ratio :
+    ∀ ε : ℝ, 0 < ε → ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, ∀ N : ℕ, 2^h ≤ N →
+      |(D h N : ℝ) / (B h N : ℝ)| ≤ ε := by
+  intro ε hε
+  obtain ⟨H,hH,hh⟩ := dyadic_decay ε hε
+  refine ⟨H,hH,?_⟩
+  intro h hi N hN
+  have hp : 0 < N := (show 0 < 2^h by positivity).trans_le hN
+  have hb : 0 < (B h N : ℝ) := by
+    obtain ⟨i,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hp.ne'
+    rw [B_cast]
+    exact baseRow_pos _ _
+  rw [abs_div, abs_of_pos hb, div_le_iff₀ hb]
+  exact hh h hi N hN
+
+#check liouville_mean_zero
+#check dyadic_decay
+#check dyadic_decay_ratio
+#print axioms liouville_mean_zero
+#print axioms D_lift_linear
+#print axioms dyadic_decay
+#print axioms dyadic_decay_ratio
 end RoundTwo
 end
