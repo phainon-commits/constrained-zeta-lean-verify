@@ -26,6 +26,10 @@ import Mathlib.NumberTheory.LSeries.MellinEqDirichlet
 import Mathlib.Analysis.MellinTransform
 import Mathlib.Analysis.PSeriesComplex
 import Mathlib.Analysis.PSeries
+import Mathlib.Analysis.Normed.Group.FunctionSeries
+import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
+import Mathlib.MeasureTheory.Integral.DominatedConvergence
+import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -1915,5 +1919,235 @@ theorem RH_of_W (hw : W) : RiemannHypothesis := by
 #print axioms V_of_one_sided
 #print axioms right_of_W_fixed
 #print axioms RH_of_W
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Filter Finset Set
+
+def pweight (r : ℝ) (i : ℕ) := 1 / ((i:ℝ)+1)^r
+
+theorem pweight_sum {r : ℝ} (hr : 1 < r) : Summable (pweight r) := by
+  have h := (summable_nat_add_iff 1).mpr (Real.summable_one_div_nat_rpow.mpr hr)
+  simpa only [pweight, Nat.cast_add, Nat.cast_one] using h
+
+def sqWeight (i : ℕ) := 1 / (i:ℝ)^(2:ℝ)
+
+theorem sqWeight_sum : Summable sqWeight :=
+  Real.summable_one_div_nat_rpow.mpr (by norm_num)
+
+theorem qterm_bound {t : ℝ} (ht : 0 < t) (i : ℕ) : ‖qterm t i‖ ≤ sqWeight i := by
+  rw [Real.norm_eq_abs, abs_of_nonneg (show 0 ≤ qterm t i by unfold qterm heat; positivity)]
+  rw [qterm, sqWeight, Real.rpow_two, sq]
+  exact div_le_div_of_nonneg_right
+    (Real.exp_le_one_iff.mpr (mul_nonpos_of_nonpos_of_nonneg
+      (neg_nonpos.mpr (Nat.cast_nonneg _)) ht.le)) (by positivity)
+
+theorem Q_bound {t : ℝ} (ht : 0 < t) : Q t ≤ ∑' i, sqWeight i := by
+  apply (qterm_sum ht).tsum_le_tsum _ sqWeight_sum
+  intro i
+  exact (le_abs_self _).trans (by simpa only [Real.norm_eq_abs] using qterm_bound ht i)
+
+theorem Q_cont : ContinuousOn Q (Ioi 0) := by
+  refine continuousOn_tsum (f := fun i t => qterm t i) ?_ sqWeight_sum
+    (fun i _ ht => qterm_bound ht i)
+  intro i
+  unfold qterm heat
+  fun_prop
+
+theorem U_tail_step {t : ℝ} (ht : 0 < t) (n : ℕ) (hn : 0 < n) :
+    1 / (((n:ℝ)+1)*t) - 1 / ((n:ℝ)*t) ≤ U t (n+1) := by
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast hn
+  have hp : 0 < ((n:ℝ)+1)*t := by positivity
+  rw [U, Nat.cast_add, Nat.cast_one]
+  refine le_trans ?_ (div_le_div_of_nonneg_right (abs_le.mp (V_envelope hp)).1 (by positivity))
+  field_simp
+  nlinarith
+
+theorem U_truncate {t : ℝ} (ht : 0 < t) (N : ℕ) (hN : 0 < N) :
+    (∑ i ∈ range N, U t (i+1)) - 1 / ((N:ℝ)*t) ≤ Q t := by
+  have hsum : HasSum (fun i : ℕ => U t (i+1)) (Q t) := by
+    have hh := (hasSum_nat_add_iff' (f := U t) 1).mpr ((U_sum ht).hasSum_iff.mpr (U_tsum ht))
+    simpa only [sum_range_one, U, Nat.cast_zero, div_zero, sub_zero] using hh
+  have h : ∀ n : ℕ, N ≤ n →
+      (∑ i ∈ range N, U t (i+1)) - 1 / ((N:ℝ)*t) ≤
+      (∑ i ∈ range n, U t (i+1)) - 1 / ((n:ℝ)*t) := by
+    intro n hn
+    induction n, hn using Nat.le_induction with
+    | base => exact le_rfl
+    | succ n hn ih =>
+      rw [sum_range_succ, Nat.cast_succ]
+      linarith [U_tail_step ht n (hN.trans_le hn)]
+  apply ge_of_tendsto hsum.tendsto_sum_nat
+  filter_upwards [eventually_ge_atTop N] with n hn
+  exact (h n hn).trans (sub_le_self _ (by positivity))
+
+theorem V_dip {x δ : ℝ} (hx : 0 < x) (hδ : 0 < δ) :
+    ∃ t : ℝ, 0 < t ∧ t ≤ x ∧ V t < δ := by
+  by_contra! hf
+  obtain ⟨N,hN,hbig⟩ := ((eventually_gt_atTop (0:ℕ)).and
+    (Real.tendsto_sum_range_one_div_nat_succ_atTop.eventually
+      (eventually_gt_atTop (((∑' i, sqWeight i) + 1 / x) / δ)))).exists
+  have hNr : 0 < (N:ℝ) := by exact_mod_cast hN
+  let t := x / (N:ℝ)
+  have ht : 0 < t := by unfold t; positivity
+  have he : (N:ℝ)*t = x := by unfold t; field_simp
+  have hl : δ * (∑ i ∈ range N, 1 / ((i:ℝ)+1)) ≤ ∑ i ∈ range N, U t (i+1) := by
+    rw [mul_sum]
+    apply sum_le_sum
+    intro i hi
+    have hi' : (i:ℝ)+1 ≤ N := by exact_mod_cast (show i+1 ≤ N from mem_range.mp hi)
+    have hh := hf (((i:ℝ)+1)*t) (by positivity)
+      ((mul_le_mul_of_nonneg_right hi' ht.le).trans he.le)
+    rw [U, Nat.cast_add, Nat.cast_one, ← mul_div_assoc, mul_one]
+    exact div_le_div_of_nonneg_right hh (by positivity)
+  have h := (U_truncate ht N hN).trans (Q_bound ht)
+  rw [he] at h
+  have hb := (div_lt_iff₀ hδ).mp hbig
+  linarith
+
+theorem V_upper_of_rise {f : ℝ → ℝ} (hf : ∀ x : ℝ, 0 < x → 0 ≤ f x)
+    (hm : MonotoneOn (fun x => f x - V x) (Ioi 0)) {t : ℝ} (ht : 0 < t) :
+    V t ≤ f t := by
+  by_contra! h
+  obtain ⟨x,hx,hxt,hs⟩ := V_dip ht (sub_pos.mpr h)
+  have hh := hm hx ht hxt
+  linarith [hf x hx]
+
+theorem V_upper_sqrt {A B : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B)
+    (h : ∀ x : ℝ, 0 < x → -F x ≤ A * x ^ (-(1/2:ℝ)) + B)
+    {t : ℝ} (ht : 0 < t) :
+    V t ≤ (2*A) * t ^ (1/2:ℝ) + (B+1)*t ^ (3/4:ℝ) := by
+  let f (x : ℝ) := (2*A)*x^(1/2:ℝ) + B*x
+  have hf (x : ℝ) (hx : 0 < x) : 0 ≤ f x := by unfold f; positivity
+  have hd (x : ℝ) (hx : 0 < x) :
+      HasDerivAt (fun u => f u - V u) (A*x^(-(1/2:ℝ)) + B - (-F x)) x := by
+    have hh := ((((Real.hasDerivAt_rpow_const (p := (1/2:ℝ)) (Or.inl hx.ne')).const_mul
+      (2*A)).add ((hasDerivAt_id' x).const_mul B)).sub (hasDerivAt_V hx))
+    rw [← mul_assoc, show 2*A*(1/2)=A by ring, show (1/2:ℝ)-1 = -(1/2) by norm_num, mul_one] at hh
+    exact hh
+  have hm : MonotoneOn (fun x => f x - V x) (Ioi 0) := by
+    refine monotoneOn_of_hasDerivWithinAt_nonneg
+      (f' := fun x => A*x^(-(1/2:ℝ)) + B - (-F x)) (convex_Ioi _)
+      (fun x hx => (hd x hx).continuousAt.continuousWithinAt)
+      (fun x hx => (hd x (interior_subset hx)).hasDerivWithinAt) ?_
+    intro x hx
+    exact sub_nonneg.mpr (h x (interior_subset hx))
+  rcases le_total t 1 with h1|h1
+  · refine (V_upper_of_rise hf hm ht).trans (add_le_add le_rfl ?_)
+    have hp := Real.rpow_le_rpow_of_exponent_ge ht h1 (show (3/4:ℝ) ≤ 1 by norm_num)
+    rw [Real.rpow_one] at hp
+    exact mul_le_mul (by linarith) hp ht.le (by linarith)
+  · have hb := (le_abs_self _).trans (V_envelope ht)
+    have hh := (div_le_one ht).mpr h1
+    have hp := Real.one_le_rpow h1 (by norm_num : 0 ≤ (3/4:ℝ))
+    exact (hb.trans hh).trans ((one_le_mul_of_one_le_of_one_le (by linarith : 1 ≤ B+1)
+      hp).trans (le_add_of_nonneg_left (by positivity)))
+
+#print axioms V_dip
+#print axioms V_upper_sqrt
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Set MeasureTheory Filter Finset
+
+def avgK (t : ℝ) := ∫ x in Ioi t, K x / x^2
+
+theorem qterm_diff (t : ℝ) (k : ℕ) :
+    qterm t k - qterm (2*t) k =
+      exp (-2*((k:ℝ)*k*t)) * (exp ((k:ℝ)*k*t)-1) / ((k:ℝ)*k) := by
+  rw [qterm, qterm, heat, heat, Nat.cast_mul, ← sub_div, mul_sub, mul_one, ← Real.exp_add]
+  ring_nf
+
+theorem qterm_pos {t : ℝ} (ht : 0 < t) (k : ℕ) : 0 ≤ qterm t k - qterm (2*t) k := by
+  rw [qterm_diff]
+  exact div_nonneg (mul_nonneg (Real.exp_pos _).le (sub_nonneg.mpr
+    (Real.one_le_exp_iff.mpr (by positivity)))) (by positivity)
+
+theorem K_series {t : ℝ} (ht : 0 < t) :
+    HasSum (fun k => qterm t k - qterm (2*t) k) (K t) :=
+  (qterm_sum ht).hasSum.sub (qterm_sum (by positivity : 0 < 2*t)).hasSum
+
+theorem K_pos {t : ℝ} (ht : 0 < t) : 0 ≤ K t := by
+  rw [← (K_series ht).tsum_eq]
+  exact tsum_nonneg (qterm_pos ht)
+
+theorem K_many {x : ℝ} (hx : 0 < x) (N : ℕ) (hN : (N:ℝ)^2*x ≤ 2) :
+    (N:ℝ) * (exp (-4) * x) ≤ K x := by
+  have h : ∀ i ∈ range N, exp (-4) * x ≤ qterm x (i+1) - qterm (2*x) (i+1) := by
+    intro i hi
+    have hiN : ((i+1:ℕ):ℝ) ≤ N := by exact_mod_cast (show i+1 ≤ N from mem_range.mp hi)
+    have hp : 0 < ((i+1:ℕ):ℝ) := by positivity
+    have hnx : ((i+1:ℕ):ℝ) * ((i+1:ℕ):ℝ) * x ≤ 2 := by
+      rw [sq] at hN
+      exact (mul_le_mul_of_nonneg_right (mul_self_le_mul_self hp.le hiN) hx.le).trans hN
+    rw [qterm_diff, le_div_iff₀ (by positivity), mul_assoc, mul_comm x]
+    exact mul_le_mul (Real.exp_le_exp.mpr (by linarith))
+      (by linarith [Real.add_one_le_exp (((i+1:ℕ):ℝ)*((i+1:ℕ):ℝ)*x)])
+      (by positivity) (Real.exp_pos _).le
+  have h' := sum_le_sum h
+  rw [sum_const, card_range, nsmul_eq_mul] at h'
+  have hs := (K_series hx)
+  have hh := (hasSum_nat_add_iff' (f := fun k => qterm x k - qterm (2*x) k) 1).mpr hs
+  have hh' : HasSum (fun i : ℕ => qterm x (i+1) - qterm (2*x) (i+1)) (K x) := by
+    simpa only [sum_range_one, qterm, Nat.cast_zero, zero_mul, div_zero, sub_zero] using hh
+  refine h'.trans ?_
+  rw [← hh'.tsum_eq]
+  exact hh'.summable.sum_le_tsum _ (fun _ _ => qterm_pos hx _)
+
+theorem K_integrable {t : ℝ} (ht : 0 < t) :
+    IntegrableOn (fun x => K x / x^2) (Ioi t) := by
+  let S := ∑' i, sqWeight i
+  have hc : ContinuousOn (fun x : ℝ => K x / x^2) (Ioi t) := by
+    have h1 := Q_cont.mono (Ioi_subset_Ioi ht.le)
+    have h2 : ContinuousOn (fun x => Q (2*x)) (Ioi t) :=
+      Q_cont.comp (by fun_prop : ContinuousOn (fun x : ℝ => 2*x) (Ioi t))
+        (fun _ hx => mul_pos (by norm_num) (ht.trans hx))
+    exact (h1.sub h2).div (by fun_prop) (fun _ hx => pow_ne_zero _ (ht.trans hx).ne')
+  have hg : IntegrableOn (fun x : ℝ => S*x^(-(2:ℝ))) (Ioi t) :=
+    (integrableOn_Ioi_rpow_of_lt (by norm_num : -(2:ℝ) < -1) ht).const_mul _
+  apply hg.mono' (hc.aestronglyMeasurable measurableSet_Ioi)
+  filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with x hx
+  have hx' : 0 < x := ht.trans hx
+  have hq : 0 ≤ Q (2*x) := by unfold Q; exact tsum_nonneg (fun i => by unfold qterm heat; positivity)
+  rw [Real.norm_eq_abs, abs_of_nonneg (div_nonneg (K_pos hx') (sq_nonneg _)),
+    Real.rpow_neg hx'.le, Real.rpow_two, ← div_eq_mul_inv]
+  exact div_le_div_of_nonneg_right ((sub_le_self _ hq).trans (Q_bound hx')) (sq_nonneg _)
+
+theorem avgK_lower {t : ℝ} (ht : 0 < t) (N : ℕ) (hN : (N:ℝ)^2*t ≤ 1) :
+    (N:ℝ) * (exp (-4)/2) ≤ avgK t := by
+  have h1 : t ≤ 2*t := by linarith
+  have hb := K_integrable ht
+  let C := (N:ℝ) * (exp (-4) / (2*t))
+  have hc : IntegrableOn (fun _ : ℝ => C) (Ioc t (2*t)) :=
+    integrableOn_const (by finiteness)
+  have he : (N:ℝ) * (exp (-4)/2) = ∫ _x in Ioc t (2*t), C := by
+    rw [setIntegral_const, Real.volume_real_Ioc_of_le h1, smul_eq_mul]
+    unfold C
+    field_simp
+    <;> ring
+  rw [he]
+  unfold avgK
+  refine le_trans ?_ (setIntegral_mono_set hb ?_ Ioc_subset_Ioi_self.eventuallyLE)
+  · refine setIntegral_mono_on hc (hb.mono_set Ioc_subset_Ioi_self) measurableSet_Ioc ?_
+    intro x hx
+    have hp := ht.trans hx.1
+    have hk := K_many hp N ((mul_le_mul_of_nonneg_left hx.2 (sq_nonneg _)).trans
+      (by linarith : (N:ℝ)^2 * (2*t) ≤ 2))
+    have hh : C ≤ (N:ℝ) * (exp (-4) / x) :=
+      mul_le_mul_of_nonneg_left (div_le_div_of_nonneg_left (Real.exp_pos _).le hp hx.2)
+        (Nat.cast_nonneg N)
+    refine hh.trans ?_
+    rw [le_div_iff₀ (by positivity)]
+    convert! hk using 1
+    field_simp
+  · filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with x hx
+    exact div_nonneg (K_pos (ht.trans hx)) (sq_nonneg _)
+
+#print axioms K_many
+#print axioms avgK_lower
 end RoundTwo
 end
