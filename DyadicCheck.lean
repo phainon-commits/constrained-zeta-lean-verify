@@ -14013,7 +14013,7 @@ theorem back_cont (b C : ℝ) : ContinuousOn (back b C) (Ioi 0) := by
     marks_cont.comp (continuousOn_id.inv₀ fun _ hx => ne_of_gt hx) (fun x hx => show 0 < x⁻¹ from inv_pos.mpr hx)
   refine ((continuous_ofReal.comp_continuousOn h).sub hm).congr ?_
   intro x hx
-  rw [back, deficit, ceiling_inv hx]
+  simp only [Pi.sub_apply, Function.comp_apply, back, deficit, ceiling_inv hx]
 
 theorem back_bound {b C : ℝ} (hb : b ≤ 1) (hC : 0 ≤ C) (hp : Cap b C) {x : ℝ} (hx : 1 < x) :
     ‖back b C x‖ ≤ (C+1)*x := by
@@ -14329,6 +14329,7 @@ theorem side_log (i N : ℕ) :
   · refine sum_congr rfl fun k hk => ?_
     rw [Nat.cast_pow, Real.log_pow, Nat.cast_mul, Nat.cast_sub (mem_range.mp hk)]
     push_cast
+    rfl
   · intro n _
     positivity
 
@@ -14351,7 +14352,7 @@ theorem log_step {x : ℝ} (hx : 0 < x) :
   rw [← Real.log_div (by positivity) hx.ne']
   refine le_trans (mul_le_mul_of_nonneg_left (Real.log_le_sub_one_of_pos
     (show 0 < (x+1) / x by positivity)) hx.le) ?_
-  exact le_of_eq (by field_simp <;> ring)
+  exact le_of_eq (by field_simp; ring)
 
 theorem triangle (N : ℕ) :
     (∑ k ∈ range N, ((N:ℝ)-(k+1))) = N*((N:ℝ)-1)/2 := by
