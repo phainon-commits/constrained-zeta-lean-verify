@@ -3006,7 +3006,7 @@ theorem liouville_mean_zero :
   have ht := (profile_decay.comp (Real.tendsto_log_atTop.comp
     (tendsto_natCast_atTop_atTop (R := ℝ)))).norm
   rw [norm_zero] at ht
-  rw [← tendsto_norm_nhds_zero_iff]
+  rw [tendsto_zero_iff_norm_tendsto_zero]
   refine ht.congr' ?_
   filter_upwards [eventually_gt_atTop (0:ℕ)] with n hn
   have hp : 0 < (n:ℝ) := by exact_mod_cast hn
@@ -3052,8 +3052,8 @@ theorem square_le_two_pow (h : ℕ) (hh : 4 ≤ h) : (h:ℝ)^2 ≤ (2:ℝ)^h := 
   | base => norm_num
   | succ n hn ih =>
     have h4 : (4:ℝ) ≤ n := by exact_mod_cast hn
-    rw [Nat.cast_succ,pow_succ]
-    nlinarith
+    rw [Nat.cast_succ,pow_succ (2:ℝ) n]
+    nlinarith [sq_nonneg ((n:ℝ)-4)]
 
 theorem baseRow_pos (h i : ℕ) : 0 < baseRow h i := by
   rw [base_choose]
@@ -3073,7 +3073,6 @@ theorem base_ratio_small {C ε : ℝ} (hε : 0 < ε) (h i : ℕ)
   apply le_of_mul_le_mul_right _ (show 0 < (i:ℝ)+h+1 by positivity)
   have hm := mul_le_mul_of_nonneg_right he (baseRow_pos (h+1) i).le
   have hr := congrArg (fun x : ℝ => C*x) (baseRatio h i)
-  dsimp only at hr
   linarith only [hm,hr]
 
 theorem dyadic_decay :
