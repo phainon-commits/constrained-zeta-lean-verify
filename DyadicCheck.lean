@@ -50,6 +50,7 @@ import Mathlib.Analysis.Complex.RemovableSingularity
 import Mathlib.Analysis.Complex.AbsMax
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Data.Nat.Sqrt
+import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5985,7 +5986,7 @@ theorem block_upper {a A R d c : ℝ} (hc : 0 < c) (ha : 0 < a) (ha' : a ≤ 1/2
     have hn (i : ℕ) : gap t (2*i+2) ≤ (R+A)*t^a * major ((2*i+2:ℕ) : ℝ) := by
       apply block_gap ha' hA hR0 hm ht htc _ (by omega)
       have hb : (2:ℝ) ≤ ((2*i+2:ℕ) : ℝ) := by exact_mod_cast (by omega : 2 ≤ 2*i+2)
-      apply ih _ (htc.trans_le (le_mul_of_one_le_left ht.le (by linarith)))
+      apply ih _ (htc.trans_le (le_mul_of_one_le_left ht.le (by linarith))) (by positivity)
       rw [pow_succ, mul_assoc] at hk
       exact hk.trans_le <| mul_le_mul_of_nonneg_left
         (mul_le_mul_of_nonneg_right hb ht.le) (by positivity)
@@ -6102,12 +6103,215 @@ theorem V_quarter :
   rw [Real.mul_rpow hn0.le ht.le] at hh
   have hp := mul_le_of_le_one_left (by positivity : 0 ≤ exp (-((n:ℝ)*t)) *
     ((n:ℝ)^(1/4:ℝ) * t^(1/4:ℝ))) (liouville_abs n)
+  dsimp only [f]
   rw [vterm, heat, neg_mul, Real.norm_eq_abs, abs_mul, abs_div, abs_of_pos hn0,
-    abs_of_pos (Real.exp_pos _), f, Real.rpow_add_one hn0.ne', le_div_iff₀ (by positivity)]
+    abs_of_pos (Real.exp_pos _), Real.rpow_add_one hn0.ne', le_div_iff₀ (by positivity)]
   field_simp
   exact (le_of_eq (by ring)).trans (hp.trans hh)
 
 #print axioms block_V
 #print axioms V_quarter
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set MeasureTheory Filter Asymptotics
+open scoped Topology
+
+def cutV (N : ℕ) := (Ioi (cutoff N)).indicator (fun t : ℝ => (V t : ℂ))
+def cutJ (N : ℕ) (z : ℂ) := mellin (cutV N) (z-1)
+def vIntegrand (z : ℂ) (t : ℝ) := (t:ℂ)^(z-1-1) * (V t : ℂ)
+
+theorem cutJ_diff (N : ℕ) {z : ℂ} (hz : z.re < 2) :
+    DifferentiableAt ℂ (cutJ N) z := by
+  have hfc : LocallyIntegrableOn (fun t : ℝ => (V t : ℂ)) (Ioi 0) := by
+    refine ContinuousOn.locallyIntegrableOn ?_ measurableSet_Ioi
+    intro x hx
+    exact (Complex.continuous_ofReal.continuousAt.comp
+      (hasDerivAt_V hx).continuousAt).continuousWithinAt
+  have hf : LocallyIntegrableOn (cutV N) (Ioi 0) := by
+    intro x hx
+    obtain ⟨S,hS,h⟩ := hfc x hx
+    exact ⟨S,hS,h.indicator measurableSet_Ioi⟩
+  have hd : DifferentiableAt ℂ (mellin (cutV N)) (z-1) := by
+    refine mellin_differentiableAt_of_isBigO_rpow (a := 1) (b := (z-1).re-1) hf ?_ ?_ ?_ ?_
+    · refine IsBigO.of_bound 1 ?_
+      filter_upwards [eventually_gt_atTop (cutoff N)] with t ht
+      have ht' := (cutoff_pos N).trans ht
+      rw [cutV, indicator_of_mem (show t ∈ Ioi (cutoff N) from ht), norm_real,
+        Real.norm_eq_abs, Real.norm_eq_abs, Real.rpow_neg_one, abs_of_pos (inv_pos.mpr ht'),
+        one_mul]
+      simpa only [one_div] using V_envelope ht'
+    · rw [sub_re, one_re]; linarith
+    · refine IsBigO.of_bound 1 ?_
+      filter_upwards [mem_nhdsWithin_of_mem_nhds (gt_mem_nhds (cutoff_pos N))] with t ht
+      have hn : t ∉ Ioi (cutoff N) := not_lt.mpr (le_of_lt ht)
+      simp [cutV,indicator_of_notMem hn]
+    · linarith
+  exact hd.comp z (differentiableAt_id.sub_const 1)
+
+theorem cutJ_eq (N : ℕ) (z : ℂ) :
+    cutJ N z = ∫ t in Ioi (cutoff N), vIntegrand z t := by
+  unfold cutJ mellin
+  have he : (fun t : ℝ => (t:ℂ)^(z-1-1) • cutV N t) =
+      (Ioi (cutoff N)).indicator (vIntegrand z) := by
+    funext t
+    by_cases ht : t ∈ Ioi (cutoff N)
+    · simp only [cutV,indicator_of_mem ht,smul_eq_mul,vIntegrand]
+    · simp only [cutV,indicator_of_notMem ht,smul_zero]
+  rw [he,setIntegral_indicator measurableSet_Ioi,
+    inter_eq_self_of_subset_right (Ioi_subset_Ioi (cutoff_pos N).le)]
+
+theorem vIntegrand_norm (z : ℂ) {t : ℝ} (ht : 0 < t) :
+    ‖vIntegrand z t‖ = t^(z.re-2) * |V t| := by
+  rw [vIntegrand,norm_mul,norm_cpow_eq_rpow_re_of_pos ht,norm_real,Real.norm_eq_abs,
+    sub_re,sub_re,one_re,sub_sub,show (1:ℝ)+1 = 2 by norm_num]
+
+theorem vIntegrand_cont (z : ℂ) : ContinuousOn (vIntegrand z) (Ioi 0) := by
+  intro t ht
+  have ht' : 0 < t := ht
+  have hp : (t:ℂ) ∈ slitPlane := by
+    rw [mem_slitPlane_iff]
+    exact Or.inl ht'
+  exact ((continuous_ofReal.continuousAt.cpow continuousAt_const hp).mul
+    (continuous_ofReal.continuousAt.comp (hasDerivAt_V ht').continuousAt)).continuousWithinAt
+
+def blockMass (a : ℝ) : ℝ :=
+  (∫ t in Ioc (0:ℝ) 1, t^a) + ∫ t in Ioi (1:ℝ), t^(-(3/2:ℝ))
+
+theorem block_pair_bound {f : ℝ → ℂ} {a C : ℝ} (ha : -1 < a)
+    (hf : AEStronglyMeasurable f (volume.restrict (Ioi 0)))
+    (h0 : ∀ t : ℝ, 0 < t → t ≤ 1 → ‖f t‖ ≤ C*t^a)
+    (h1 : ∀ t : ℝ, 1 < t → ‖f t‖ ≤ C*t^(-(3/2:ℝ))) :
+    IntegrableOn f (Ioi 0) ∧ ‖∫ t in Ioi 0, f t‖ ≤ C*blockMass a := by
+  have hi : IntegrableOn (fun t : ℝ => t^a) (Ioc 0 1) :=
+    (intervalIntegral.intervalIntegrable_rpow' (a := 0) (b := 1) ha).1
+  have hk := integrableOn_Ioi_rpow_of_lt (show -(3/2:ℝ) < -1 by norm_num) zero_lt_one
+  have hs : Ioc (0:ℝ) 1 ⊆ Ioi 0 := fun _ h => h.1
+  have ht : Ioi (1:ℝ) ⊆ Ioi 0 := Ioi_subset_Ioi zero_le_one
+  have hfi : IntegrableOn f (Ioc 0 1) := by
+    refine (hi.const_mul C).mono' (hf.mono_set hs) ?_
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioc] with t ht'
+    exact h0 t ht'.1 ht'.2
+  have hfk : IntegrableOn f (Ioi 1) := by
+    refine (hk.const_mul C).mono' (hf.mono_set ht) ?_
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with t ht'
+    exact h1 t ht'
+  have hu := hfi.union hfk
+  rw [Ioc_union_Ioi_eq_Ioi zero_le_one] at hu
+  refine ⟨hu,?_⟩
+  refine (norm_integral_le_integral_norm _).trans ?_
+  have hdis : Disjoint (Ioc (0:ℝ) 1) (Ioi 1) :=
+    Set.disjoint_left.mpr fun _ h h' => not_lt.mpr h.2 h'
+  rw [← Ioc_union_Ioi_eq_Ioi zero_le_one,
+    setIntegral_union hdis measurableSet_Ioi hfi.norm hfk.norm,blockMass,mul_add,
+    ← integral_const_mul,← integral_const_mul]
+  refine add_le_add (integral_mono_ae hfi.norm (hi.const_mul C) ?_)
+    (integral_mono_ae hfk.norm (hk.const_mul C) ?_)
+  · filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioc] with t ht'
+    exact h0 t ht'.1 ht'.2
+  · filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with t ht'
+    exact h1 t ht'
+
+#print axioms cutJ_diff
+#print axioms block_pair_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set MeasureTheory Filter
+
+theorem vIntegrand_tail {z : ℂ} (hz : z.re ≤ 3/2) {t : ℝ} (ht : 1 < t) :
+    ‖vIntegrand z t‖ ≤ t^(-(3/2:ℝ)) := by
+  have hp := zero_lt_one.trans ht
+  rw [vIntegrand_norm z hp]
+  refine (mul_le_mul_of_nonneg_left (V_envelope hp) (by positivity :
+    0 ≤ t^(z.re-2))).trans ?_
+  rw [one_div,← Real.rpow_neg_one t,← Real.rpow_add hp]
+  exact Real.rpow_le_rpow_of_exponent_le ht.le (by linarith)
+
+theorem cutJ_bound {m : ℕ} (hm : 2 ≤ m) {b : ℝ} (hb : nu m < b) :
+    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BlockAt m H N →
+      ∀ z : ℂ, b ≤ z.re → z.re ≤ 3/2 → ‖cutJ N z‖ ≤ C * 2^H := by
+  obtain ⟨C,hC,hV⟩ := block_V hm
+  let a := b-2+alpha m
+  have ha : -1 < a := by unfold a; unfold nu at hb; linarith
+  refine ⟨(C+1)*(|blockMass a|+1),by positivity,?_⟩
+  intro H N hw z hz hz'
+  let f := (Ioi (cutoff N)).indicator (vIntegrand z)
+  have hf : AEStronglyMeasurable f (volume.restrict (Ioi 0)) :=
+    ((vIntegrand_cont z).aestronglyMeasurable measurableSet_Ioi).indicator measurableSet_Ioi
+  have he : cutJ N z = ∫ t in Ioi 0, f t := by
+    unfold f
+    rw [cutJ_eq,setIntegral_indicator measurableSet_Ioi,
+      inter_eq_self_of_subset_right (Ioi_subset_Ioi (cutoff_pos N).le)]
+  have h1 : (1:ℝ) ≤ 2^H := one_le_pow₀ (by norm_num)
+  have h2 : (1:ℝ) ≤ (C+1)*2^H :=
+    one_le_mul_of_one_le_of_one_le (by linarith) h1
+  rw [he]
+  have hsmall : ∀ t : ℝ, 0 < t → t ≤ 1 → ‖f t‖ ≤ (C+1)*2^H*t^a := by
+    intro t ht ht'
+    by_cases h : t ∈ Ioi (cutoff N)
+    · rw [show f t = vIntegrand z t from indicator_of_mem h _,vIntegrand_norm z ht]
+      refine (mul_le_mul (Real.rpow_le_rpow_of_exponent_ge ht ht'
+        (show b-2 ≤ z.re-2 by linarith)) (hV H N hw t h) (abs_nonneg _) (by positivity)).trans ?_
+      rw [show a = b-2+alpha m from rfl,Real.rpow_add ht]
+      have hu := mul_le_mul_of_nonneg_right (show C*2^H ≤ (C+1)*2^H by
+        exact mul_le_mul_of_nonneg_right (by linarith) (by positivity))
+        (show 0 ≤ t^(b-2)*t^alpha m by positivity)
+      exact (le_of_eq (by ring)).trans hu
+    · rw [show f t = 0 from indicator_of_notMem h _,norm_zero]
+      positivity
+  have hbig : ∀ t : ℝ, 1 < t → ‖f t‖ ≤ (C+1)*2^H*t^(-(3/2:ℝ)) := by
+    intro t ht
+    have h : t ∈ Ioi (cutoff N) := (cutoff_le_one N).trans_lt ht
+    rw [show f t = vIntegrand z t from indicator_of_mem h _]
+    exact (vIntegrand_tail hz' ht).trans (le_mul_of_one_le_left (by positivity) h2)
+  refine le_trans (block_pair_bound ha hf hsmall hbig).2 ?_
+  rw [mul_right_comm]
+  exact mul_le_mul_of_nonneg_right (by linarith [le_abs_self (blockMass a)]) (by positivity)
+
+theorem vIntegrand_quarter {z : ℂ} (hz : z.re = 3/2)
+    {A : ℝ} (hA : ∀ t : ℝ, 0 < t → |V t| ≤ A*t^(-(1/4:ℝ))) {t : ℝ} (ht : 0 < t) :
+    ‖vIntegrand z t‖ ≤ A*t^(-(3/4:ℝ)) := by
+  rw [vIntegrand_norm z ht,hz]
+  refine (mul_le_mul_of_nonneg_left (hA t ht) (by positivity :
+    0 ≤ t^((3:ℝ)/2-2))).trans ?_
+  rw [mul_left_comm, ← Real.rpow_add ht, show (3:ℝ)/2-2+-(1/4) = -(3/4) by norm_num]
+
+theorem cutJ_error :
+    ∃ C : ℝ, 0 < C ∧ ∀ N : ℕ, ∀ z : ℂ, z.re = 3/2 →
+      ‖J z-cutJ N z‖ ≤ C * (cutoff N)^(1/4:ℝ) := by
+  obtain ⟨A,hA,ha⟩ := V_quarter
+  refine ⟨(A+1)*4,by positivity,?_⟩
+  intro N z hz
+  have hg := vIntegrand_quarter hz (A := A+1) (fun t ht =>
+    (ha t ht).trans (mul_le_mul_of_nonneg_right (by linarith) (by positivity)))
+  have hi : IntegrableOn (vIntegrand z) (Ioi 0) :=
+    (block_pair_bound (C := A+1) (a := -(3/4:ℝ)) (by norm_num)
+      ((vIntegrand_cont z).aestronglyMeasurable measurableSet_Ioi)
+      (fun _ h _ => hg h) (fun _ h => (vIntegrand_tail hz.le h).trans
+        (le_mul_of_one_le_left (by positivity) (by linarith)))).1
+  have he : J z = ∫ t in Ioi 0, vIntegrand z t := by
+    simp only [J,mellin,vIntegrand,smul_eq_mul]
+  have hp := cutoff_pos N
+  rw [he,cutJ_eq, ← setIntegral_sdiff measurableSet_Ioi hi (Ioi_subset_Ioi hp.le),
+    Ioi_sdiff_Ioi]
+  have hr : IntegrableOn (fun t : ℝ => t^(-(3/4:ℝ))) (Ioc 0 (cutoff N)) :=
+    (intervalIntegral.intervalIntegrable_rpow' (a := 0) (b := cutoff N) (by norm_num)).1
+  have hbound : ∀ᵐ t ∂volume.restrict (Ioc 0 (cutoff N)),
+      ‖vIntegrand z t‖ ≤ (A+1)*t^(-(3/4:ℝ)) := by
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioc] with t ht
+    exact hg ht.1
+  refine (norm_integral_le_of_norm_le (hr.const_mul (A+1)) hbound).trans ?_
+  rw [integral_const_mul, ← intervalIntegral.integral_of_le hp.le,
+      integral_rpow (Or.inl (by norm_num)),show -(3/4:ℝ)+1 = 1/4 by norm_num,
+      Real.zero_rpow (by norm_num : (1/4:ℝ) ≠ 0)]
+  exact le_of_eq (by ring)
+
+#print axioms cutJ_bound
+#print axioms cutJ_error
 end RoundTwo
 end
