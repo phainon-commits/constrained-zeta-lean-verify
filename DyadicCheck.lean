@@ -9544,7 +9544,7 @@ noncomputable section
 namespace RoundTwo
 open Filter Topology
 
-theorem phase_wide {c₀ : ℝ} (hc₀ : 0 < c₀) (hf : InZone c₀)
+theorem phase_wide {c₀ : ℝ} (hf : InZone c₀)
     {K : ℕ} (hk : 1 ≤ K)
     (h1 : phaseWidth/freqScale K < 1/8)
     (h2 : phaseWidth/freqScale K < c₀/(4*sizeConst))
@@ -9601,7 +9601,7 @@ theorem phase_bands :
     h0.eventually (gt_mem_nhds (by positivity : 0 < c/(4*sizeConst))),
     h0.eventually (gt_mem_nhds (by positivity : 0 < (gapMargin/2)/priceConst))]
     with K hk h1 h2 h3
-  exact ⟨hk,⟨_,(Real.exp_pos _).le,fun T => phase_wide hc hf hk h1 h2 h3⟩,rfl⟩
+  exact ⟨hk,⟨_,(Real.exp_pos _).le,fun T => phase_wide hf hk h1 h2 h3⟩,rfl⟩
 
 #print axioms phase_wide
 #print axioms phase_bands
@@ -9805,5 +9805,85 @@ theorem dyadic_loglog_rate :
 #check dyadic_loglog_rate
 
 #print axioms dyadic_loglog_rate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem integer_order_lower {h r : ℕ} (hl : 1 ≤ Real.log h) (hh : 1 ≤ Real.log (Real.log h))
+    (hr : 1 ≤ r) (hu : h ≤ r^r) :
+    1 + Real.log h ≤ 2*r*Real.log (Real.log h) := by
+  have hr' : 1 ≤ (r:ℝ) := by exact_mod_cast hr
+  have hp : 0 < (h:ℝ) := by
+    by_contra! hn
+    rw [show (h:ℝ)=0 by linarith [Nat.cast_nonneg (α := ℝ) h],Real.log_zero] at hl
+    linarith
+  have he : Real.log (h:ℝ) ≤ r*Real.log r := by
+    have hm := Real.log_le_log hp (show (h:ℝ) ≤ (r:ℝ)^r by exact_mod_cast hu)
+    rwa [Real.log_pow] at hm
+  rcases le_total (r:ℝ) (Real.log h) with ht|ht
+  · linarith [mul_le_mul_of_nonneg_left (Real.log_le_log (zero_lt_one.trans_le hr') ht)
+      (Nat.cast_nonneg r)]
+  · linarith [mul_le_mul_of_nonneg_left hh (Nat.cast_nonneg r)]
+
+theorem integer_exponent {k : ℝ} (hk : 0 < k) {C h r : ℕ} (hC : 2*Real.log 2 ≤ k*C)
+    (hl : 1 ≤ Real.log h) (hh : 1 ≤ Real.log (Real.log h))
+    (hr : 1 ≤ r) (hu : h ≤ r^r) :
+    (2:ℝ)^h * Real.exp (-(k*Real.log (Real.log h)*h/(1+Real.log h)))^(C*r) ≤ 1 := by
+  have he := integer_order_lower hl hh hr hu
+  have hp := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  have h1 := mul_le_mul_of_nonneg_left he hp.le
+  have h2 := mul_le_mul_of_nonneg_right hC (show 0 ≤ (r:ℝ)*Real.log (Real.log h)
+    from mul_nonneg (Nat.cast_nonneg _) (by linarith))
+  have h3 : (1 + Real.log h) * Real.log 2 ≤ k*C*r*Real.log (Real.log h) := by
+    linarith only [h1,h2]
+  rw [← Real.log_le_log_iff (by positivity) (by norm_num), Real.log_mul (by positivity)
+    (by positivity),Real.log_pow,Real.log_pow,Real.log_exp,Real.log_one,Nat.cast_mul]
+  have h0 : 0 < 1 + Real.log h := by linarith
+  field_simp
+  linarith only [mul_le_mul_of_nonneg_right h3 (Nat.cast_nonneg (α := ℝ) h),h3]
+
+#print axioms integer_order_lower
+#print axioms integer_exponent
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem dyadic_integer_rate :
+    ∃ C H : ℕ, 1 ≤ C ∧ 1 ≤ H ∧ ∀ h ≥ H, ∀ r : ℕ, 1 ≤ r → h ≤ r^r →
+      ∀ N : ℕ, 2^h ≤ N →
+        (2:ℤ)^h * |D h N|^(C*r) ≤ (B h N)^(C*r) := by
+  obtain ⟨k,hk,H,hH,hb⟩ := dyadic_loglog_rate
+  obtain ⟨C,hC⟩ := exists_nat_gt (2*Real.log 2 / k)
+  have h2 := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  have hc : 0 < C := Nat.cast_pos (α := ℝ) |>.mp (lt_trans (by positivity) hC)
+  have hr : Tendsto (fun h : ℕ => Real.log (h:ℝ)) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  obtain ⟨M,hM⟩ := eventually_atTop.1 ((hr.eventually_ge_atTop 1).and
+    ((Real.tendsto_log_atTop.comp hr).eventually_ge_atTop 1))
+  refine ⟨C,max H M,hc,by omega,?_⟩
+  intro h hh r hr' hu N hN
+  have h' := hb h (by omega) N hN
+  have h0 : 0 < N := (by positivity : 0 < 2^h).trans_le hN
+  have hp : 0 < (B h N:ℝ) := by
+    obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero h0.ne'
+    rw [B_cast]
+    exact baseRow_pos _ _
+  obtain ⟨hl,hll⟩ := hM h (by omega)
+  have he := integer_exponent hk ((div_lt_iff₀ hk).mp hC |>.le.trans_eq (mul_comm _ _))
+    hl hll hr' hu
+  have hd := (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (abs_nonneg _) h' (C*r))
+    (by positivity : (0:ℝ) ≤ 2^h)).trans he
+  rw [abs_div,abs_of_pos hp,div_pow,← mul_div_assoc,div_le_one (by positivity)] at hd
+  exact_mod_cast hd
+
+#check dyadic_integer_rate
+
+#print axioms dyadic_integer_rate
 end RoundTwo
 end
