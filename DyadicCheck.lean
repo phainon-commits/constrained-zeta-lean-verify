@@ -51,6 +51,7 @@ import Mathlib.Analysis.Complex.AbsMax
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Data.Nat.Sqrt
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
+import Mathlib.Analysis.Complex.ReImTopology
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -6271,7 +6272,8 @@ theorem cutJ_bound {m : ℕ} (hm : 2 ≤ m) {b : ℝ} (hb : nu m < b) :
     exact (vIntegrand_tail hz' ht).trans (le_mul_of_one_le_left (by positivity) h2)
   refine le_trans (block_pair_bound ha hf hsmall hbig).2 ?_
   rw [mul_right_comm]
-  exact mul_le_mul_of_nonneg_right (by linarith [le_abs_self (blockMass a)]) (by positivity)
+  exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+    (by linarith [le_abs_self (blockMass a)]) (by positivity)) (by positivity)
 
 theorem vIntegrand_quarter {z : ℂ} (hz : z.re = 3/2)
     {A : ℝ} (hA : ∀ t : ℝ, 0 < t → |V t| ≤ A*t^(-(1/4:ℝ))) {t : ℝ} (ht : 0 < t) :
@@ -6287,8 +6289,8 @@ theorem cutJ_error :
   obtain ⟨A,hA,ha⟩ := V_quarter
   refine ⟨(A+1)*4,by positivity,?_⟩
   intro N z hz
-  have hg := vIntegrand_quarter hz (A := A+1) (fun t ht =>
-    (ha t ht).trans (mul_le_mul_of_nonneg_right (by linarith) (by positivity)))
+  have hg {x : ℝ} (hx : 0 < x) := vIntegrand_quarter hz (A := A+1) (fun t ht =>
+    (ha t ht).trans (mul_le_mul_of_nonneg_right (by linarith) (by positivity))) hx
   have hi : IntegrableOn (vIntegrand z) (Ioi 0) :=
     (block_pair_bound (C := A+1) (a := -(3/4:ℝ)) (by norm_num)
       ((vIntegrand_cont z).aestronglyMeasurable measurableSet_Ioi)
@@ -6313,5 +6315,269 @@ theorem cutJ_error :
 
 #print axioms cutJ_bound
 #print axioms cutJ_error
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set
+
+def blockBox (s : ℂ) (b : ℝ) :=
+  Icc b (3/2:ℝ) ×ℂ Icc (s.im-4) (s.im+4)
+
+theorem compact_blockBox (s : ℂ) (b : ℝ) : IsCompact (blockBox s b) :=
+  isCompact_Icc.reProdIm isCompact_Icc
+
+def tilt (s : ℂ) (u : ℝ) (z : ℂ) :=
+  Complex.exp ((u:ℂ)*((z-s)^2+4*(z-s))/32)
+
+theorem tilt_norm (s : ℂ) (u : ℝ) (z : ℂ) :
+    ‖tilt s u z‖ = Real.exp (u*((z.re-s.re)^2-(z.im-s.im)^2+4*(z.re-s.re))/32) := by
+  rw [tilt, Complex.norm_exp]
+  congr 1
+  rw [div_ofNat_re, mul_re, ofReal_re, ofReal_im, zero_mul, sub_zero, add_re,
+    sq, mul_re, mul_re, sub_re, sub_im, re_ofNat, im_ofNat]
+  ring
+
+theorem block_edge {s z : ℂ} {b : ℝ} (hb : 1/2 < b) (hs : b < s.re)
+    (hs' : s.re < 1) (hz : z ∈ frontier (blockBox s b)) (hne : z.re ≠ 3/2) :
+    (z.re-s.re)^2-(z.im-s.im)^2+4*(z.re-s.re) ≤ -2*(s.re-b) := by
+  have hz' := (compact_blockBox s b).isClosed.frontier_subset hz
+  have h1 : b ≤ z.re := hz'.1.1
+  have h2 : z.re ≤ 3/2 := hz'.1.2
+  have h3 : -1 ≤ z.re-s.re := by linarith
+  have h4 : z.re-s.re ≤ 1 := by linarith
+  rw [blockBox,frontier_reProdIm,closure_Icc,closure_Icc,frontier_Icc (by linarith : b ≤ 3/2),
+    frontier_Icc (by linarith : s.im-4 ≤ s.im+4)] at hz
+  rcases hz with h|h
+  · have hi : z.im = s.im-4 ∨ z.im = s.im+4 := h.2
+    have hx := mul_nonneg (by linarith : 0 ≤ 1+(z.re-s.re)) (by linarith : 0 ≤ 1-(z.re-s.re))
+    rcases hi with hi|hi <;> rw [hi] <;> nlinarith
+  · have hr : z.re = b ∨ z.re = 3/2 := h.1
+    have hzb := hr.resolve_right hne
+    have hx := mul_nonpos_of_nonpos_of_nonneg (by linarith : z.re-s.re ≤ 0)
+      (by linarith : 0 ≤ 1+(z.re-s.re))
+    nlinarith [sq_nonneg (z.im-s.im)]
+
+theorem block_maximum {f : ℂ → ℂ} {s : ℂ} {b u A : ℝ} (hb : 1/2 < b) (hs : b < s.re)
+    (hs' : s.re < 1) (hu : 0 ≤ u) (hA : 0 ≤ A)
+    (hd : ∀ z ∈ blockBox s b, DifferentiableAt ℂ f z)
+    (hglobal : ∀ z ∈ blockBox s b, ‖f z‖ ≤ A)
+    (hright : ∀ z ∈ blockBox s b, z.re = 3/2 → ‖f z‖ ≤ A * Real.exp (-u/4)) :
+    ‖f s‖ ≤ A * Real.exp (-(u*(s.re-b)/16)) := by
+  let g (z : ℂ) := f z * tilt s u z
+  have hbox := compact_blockBox s b
+  have hc : DiffContOnCl ℂ g (blockBox s b) := by
+    apply DifferentiableOn.diffContOnCl
+    rw [hbox.isClosed.closure_eq]
+    intro z hz
+    exact ((hd z hz).mul (show DifferentiableAt ℂ (tilt s u) z by
+      unfold tilt; fun_prop)).differentiableWithinAt
+  have hm : s ∈ closure (blockBox s b) :=
+    subset_closure (show s ∈ blockBox s b from ⟨⟨hs.le,by linarith⟩,⟨by linarith,by linarith⟩⟩)
+  have he : g s = f s := by simp [g,tilt]
+  rw [← he]
+  refine Complex.norm_le_of_forall_mem_frontier_norm_le hbox.isBounded hc ?_ hm
+  intro z hz
+  have hi := hbox.isClosed.frontier_subset hz
+  rw [show g z = f z * tilt s u z from rfl,norm_mul,tilt_norm]
+  by_cases hr : z.re = 3/2
+  · refine (mul_le_mul_of_nonneg_right (hright z hi hr) (Real.exp_pos _).le).trans ?_
+    rw [mul_assoc, ← Real.exp_add]
+    apply mul_le_mul_of_nonneg_left _ hA
+    apply Real.exp_le_exp.mpr
+    have h1 : -1 ≤ z.re-s.re := by linarith
+    have h2 : z.re-s.re ≤ 1 := by linarith
+    have hx := mul_nonneg (by linarith : 0 ≤ 1+(z.re-s.re)) (by linarith : 0 ≤ 1-(z.re-s.re))
+    have h3 : (z.re-s.re)^2-(z.im-s.im)^2+4*(z.re-s.re)-8 ≤ -2*(s.re-b) := by
+      nlinarith [sq_nonneg (z.im-s.im)]
+    linarith [mul_le_mul_of_nonneg_left h3 hu]
+  · refine (mul_le_mul_of_nonneg_right (hglobal z hi) (Real.exp_pos _).le).trans ?_
+    apply mul_le_mul_of_nonneg_left _ hA
+    apply Real.exp_le_exp.mpr
+    linarith [mul_le_mul_of_nonneg_left (block_edge hb hs hs' hz hr) hu]
+
+#print axioms block_maximum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set
+
+def blockSignal (z : ℂ) := Gamma z * riemannZeta (2*z)
+def blockError (N : ℕ) (z : ℂ) := blockSignal z - regularZeta z * cutJ N z
+def blockTime (N : ℕ) : ℝ := N * Real.log 2
+
+theorem blockTime_nonneg (N : ℕ) : 0 ≤ blockTime N :=
+  mul_nonneg (Nat.cast_nonneg _) (Real.log_pos (by norm_num)).le
+
+theorem cutoff_eq_exp (N : ℕ) : (cutoff N)^(1/4:ℝ) = Real.exp (-blockTime N / 4) := by
+  rw [Real.rpow_def_of_pos (cutoff_pos N),cutoff,Real.log_inv,Real.log_pow,blockTime]
+  congr 1
+  ring
+
+theorem blockSignal_diff {z : ℂ} (hz : 1/2 < z.re) :
+    DifferentiableAt ℂ blockSignal z := by
+  have hΓ : ∀ n : ℕ, z ≠ -n := by
+    intro n heq
+    rw [heq, neg_re, natCast_re] at hz
+    linarith [Nat.cast_nonneg (α := ℝ) n]
+  have h1 : 2*z ≠ 1 := by
+    intro eq
+    have h := congrArg Complex.re eq
+    rw [two_mul, add_re, one_re] at h
+    linarith
+  exact (differentiableAt_Gamma z hΓ).mul ((differentiableAt_riemannZeta h1).comp z
+    (differentiableAt_id.const_mul 2))
+
+theorem blockError_diff (N : ℕ) {z : ℂ} (hz : 1/2 < z.re) (hz' : z.re ≤ 3/2) :
+    DifferentiableAt ℂ (blockError N) z :=
+  (blockSignal_diff hz).sub ((regularZeta_diff (ne_zero_of_re_pos (by linarith))).mul
+    (cutJ_diff N (by linarith)))
+
+theorem blockError_right (N : ℕ) {z : ℂ} (hz : z.re = 3/2) :
+    blockError N z = regularZeta z * (J z - cutJ N z) := by
+  have h1 : 1 < z.re := by linarith
+  have hn : z ≠ 1 := by rintro rfl; norm_num at hz
+  rw [blockError,blockSignal, ← J_product z h1, regularZeta_eq
+    (ne_zero_of_re_pos (by linarith)) hn, mul_sub]
+
+theorem block_detector {m : ℕ} (hm : 2 ≤ m) {s : ℂ} {b : ℝ}
+    (hb : nu m < b) (hs : b < s.re) (hs' : s.re < 1) :
+    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BlockAt m H N →
+      ‖blockError N s‖ ≤ C*2^H*Real.exp (-(blockTime N*(s.re-b)/16)) := by
+  obtain ⟨D,hD,hcut⟩ := cutJ_bound hm hb
+  obtain ⟨E,hE,herr⟩ := cutJ_error
+  have hb' : 1/2 < b := (nu_range hm).1.trans hb
+  have hr : ContinuousOn regularZeta (blockBox s b) := fun z hz =>
+    (regularZeta_diff (ne_zero_of_re_pos (by
+      have h : b ≤ z.re := hz.1.1
+      linarith))).continuousAt.continuousWithinAt
+  have hg : ContinuousOn blockSignal (blockBox s b) := fun z hz =>
+    (blockSignal_diff (hb'.trans_le hz.1.1)).continuousAt.continuousWithinAt
+  obtain ⟨A,hA⟩ := (compact_blockBox s b).exists_bound_of_continuousOn hr
+  obtain ⟨B,hB⟩ := (compact_blockBox s b).exists_bound_of_continuousOn hg
+  let C := |B|+|A|*D+|A|*E+1
+  have hC : 0 < C := by unfold C; positivity
+  refine ⟨C,hC,?_⟩
+  intro H N hw
+  have hH : (1:ℝ) ≤ 2^H := one_le_pow₀ (by norm_num)
+  have hd : ∀ z ∈ blockBox s b, DifferentiableAt ℂ (blockError N) z :=
+    fun z hz => blockError_diff N (hb'.trans_le hz.1.1) hz.1.2
+  refine block_maximum hb' hs hs' (blockTime_nonneg N) (by positivity) hd ?_ ?_
+  · intro z hz
+    have ha := (hA z hz).trans (le_abs_self A)
+    have hg' := (hB z hz).trans (le_abs_self B)
+    have hj := hcut H N hw z hz.1.1 hz.1.2
+    rw [blockError]
+    refine (norm_sub_le _ _).trans ?_
+    rw [norm_mul]
+    refine (add_le_add (hg'.trans (le_mul_of_one_le_right (abs_nonneg B) hH))
+      (mul_le_mul ha hj (norm_nonneg _) (abs_nonneg A))).trans ?_
+    rw [← mul_assoc, ← add_mul]
+    apply mul_le_mul_of_nonneg_right _ (by positivity)
+    unfold C
+    linarith [mul_nonneg (abs_nonneg A) hE.le]
+  · intro z hz hr'
+    rw [blockError_right N hr', norm_mul, ← cutoff_eq_exp]
+    have ha := (hA z hz).trans (le_abs_self A)
+    refine (mul_le_mul ha (herr N z hr') (norm_nonneg _) (abs_nonneg A)).trans ?_
+    rw [← mul_assoc]
+    refine mul_le_mul_of_nonneg_right (le_trans ?_ (le_mul_of_one_le_right hC.le hH))
+      (by positivity)
+    unfold C
+    linarith [abs_nonneg B, mul_nonneg (abs_nonneg A) hD.le]
+
+#print axioms block_detector
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter
+
+def GoodBlocks : Prop :=
+  ∀ m : ℕ, 2 ≤ m → ∀ M : ℕ, ∃ H : ℕ, M ≤ H ∧ BlockAt m H (128*m*H)
+
+theorem block_gain {m H : ℕ} {s b : ℝ} (hg : 1 ≤ 4*(m:ℝ)*(s-b)) :
+    (2:ℝ)^H * Real.exp (-(blockTime (128*m*H)*(s-b)/16)) ≤ ((2:ℝ)^H)⁻¹ := by
+  have hp : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  have hu := mul_le_mul_of_nonneg_right hg (by positivity : 0 ≤ 2*(H:ℝ)*Real.log 2)
+  rw [show (2:ℝ)^H = Real.exp ((H:ℝ)*Real.log 2) by
+        rw [Real.exp_nat_mul,Real.exp_log (by norm_num)],← Real.exp_add, ← Real.exp_neg]
+  apply Real.exp_le_exp.mpr
+  unfold blockTime
+  push_cast
+  linarith
+
+theorem block_failure {m : ℕ} (hm : 2 ≤ m) {s : ℂ}
+    (hz : riemannZeta s = 0) (hs : nu m + 1/(2*(m:ℝ)) ≤ s.re) :
+    ∃ M : ℕ, ∀ H ≥ M, ∃ h : ℕ, H ≤ h ∧ h ≤ 128*m*H ∧ ¬WAt m h := by
+  let b := (nu m+s.re)/2
+  have hm' : 0 < (m:ℝ) := by exact_mod_cast (by omega : 0 < m)
+  have hgap : nu m < s.re := by linarith [show 0 < 1/(2*(m:ℝ)) by positivity]
+  have hb : nu m < b := by unfold b; linarith
+  have hb' : b < s.re := by unfold b; linarith
+  have hhalf := (nu_range hm).1.trans hgap
+  have hpos : 0 < s.re := by linarith
+  have hs' : s.re < 1 := lt_of_not_ge fun h => riemannZeta_ne_zero_of_one_le_re h hz
+  obtain ⟨C,hC,hbound⟩ := block_detector hm hb hb' hs'
+  have hsig : 0 < ‖blockSignal s‖ := norm_pos_iff.mpr
+    (mul_ne_zero (Gamma_ne_zero_of_re_pos hpos)
+      (riemannZeta_ne_zero_of_one_le_re (by rw [two_mul,add_re]; linarith)))
+  obtain ⟨M,hM⟩ := pow_unbounded_of_one_lt (C/‖blockSignal s‖) (show (1:ℝ) < 2 by norm_num)
+  refine ⟨M,?_⟩
+  intro H hH
+  by_contra! h
+  have hw : BlockAt m H (128*m*H) := fun k hk hl => h k hk hl
+  have h1 := hbound H _ hw
+  have hn : s ≠ 1 := by rintro rfl; norm_num at hs'
+  rw [blockError,regularZeta_eq (ne_zero_of_re_pos hpos) hn,hz,mul_zero,zero_mul,sub_zero,
+      mul_assoc] at h1
+  have hg : 1 ≤ 4*(m:ℝ)*(s.re-b) := by
+    have h2 := (div_le_iff₀ (by positivity : 0 < 2*(m:ℝ))).mp (le_sub_iff_add_le'.mpr hs)
+    unfold b
+    linarith
+  have h2 := h1.trans (mul_le_mul_of_nonneg_left (block_gain hg) hC.le)
+  rw [← div_eq_mul_inv,le_div_iff₀ (by positivity)] at h2
+  have h3 := (div_lt_iff₀ hsig).mp (hM.trans_le
+    (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) hH))
+  linarith
+
+theorem RH_of_blocks (hw : GoodBlocks) : RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs hz
+  have hp : 0 < s.re-1/2 := sub_pos.mpr hs
+  obtain ⟨m,hm⟩ := exists_nat_gt (max 1 (1/(s.re-1/2)))
+  have hm1 : (1:ℝ) < m := (le_max_left _ _).trans_lt hm
+  have hm2 : 2 ≤ m := by
+    have : 1 < m := by exact_mod_cast hm1
+    omega
+  have he := (div_lt_iff₀ hp).mp ((le_max_right _ _).trans_lt hm)
+  have hs' : nu m + 1/(2*(m:ℝ)) ≤ s.re := by
+    have hmp : 0 < (m:ℝ) := by linarith
+    have hv : nu m + 1/(2*(m:ℝ)) = 1/2 + 1/m := by
+      unfold nu alpha
+      field_simp
+      ring
+    rw [hv]
+    exact le_sub_iff_add_le'.mp ((div_le_iff₀ hmp).mpr (by linarith))
+  obtain ⟨M,hM⟩ := block_failure hm2 hz hs'
+  obtain ⟨H,hH,he'⟩ := hw m hm2 M
+  obtain ⟨k,hk,hk',hbad⟩ := hM H hH
+  exact hbad (he' k hk hk')
+
+theorem blocks_iff_RH : GoodBlocks ↔ RiemannHypothesis := by
+  refine ⟨RH_of_blocks,?_⟩
+  intro hr m hm M
+  obtain ⟨H,_,hH⟩ := W_of_RH hr m hm
+  exact ⟨max M H,le_max_left _ _,fun k hk _ => hH k ((le_max_right _ _).trans hk)⟩
+
+#check block_failure
+#check blocks_iff_RH
+#print axioms block_failure
+#print axioms RH_of_blocks
+#print axioms blocks_iff_RH
 end RoundTwo
 end
