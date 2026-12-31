@@ -8428,7 +8428,7 @@ theorem log_profile_step (T : ℝ) (j : ℕ) (x : ℝ) (hx : 0 < x) :
       (0*x^(j+1) - (T*(Nat.factorial j:ℝ))*(((j+1:ℕ):ℝ)*x^(j+1-1)))/(x^(j+1))^2 := by
     simp only [logProfile,Nat.factorial_succ,Nat.cast_mul,Nat.cast_succ,Nat.add_sub_cancel,pow_succ]
     field_simp
-    <;> ring
+    ring
   rw [he]
   exact (hasDerivAt_const x (T*(Nat.factorial j:ℝ))).fun_div
     (hasDerivAt_pow (j+1) x) (pow_ne_zero _ hx.ne')
@@ -8670,7 +8670,7 @@ theorem abel_prefix {s : ℂ} (hs : 0 < s.re) (m : ℕ) :
     ∑ n ∈ Finset.Icc 1 m, (n:ℂ)^(-s) =
       (m:ℂ)^(-s)*m - ∫ x in Ioc (1:ℝ) m, deriv (fun y : ℝ => (y:ℂ)^(-s)) x * (⌊x⌋₊:ℂ) := by
   have hh : (-s).re < 0 := by rw [neg_re];linarith
-  have hi := integrableOn_Ici_iff_integrableOn_Ioi.mpr
+  have hi := Iff.mpr integrableOn_Ici_iff_integrableOn_Ioi
     (integrableOn_Ioi_deriv_ofReal_cpow zero_lt_one hh)
   have hd (t : ℝ) (ht : t ∈ Icc (1:ℝ) (m:ℝ)) :
       DifferentiableAt ℝ (fun y : ℝ => (y:ℂ)^(-s)) t :=
@@ -8726,7 +8726,7 @@ theorem cut_integral {s : ℂ} (hs : 0 < s.re) (hs1 : s ≠ 1) {m : ℝ} (hm : 1
     (intervalIntegrable_iff_integrableOn_Ioc_of_le hm).mp
       (intervalIntegral.intervalIntegrable_cpow (Or.inr hc))
   have hj := (frac_integrable hs).mono_set (show Ioc 1 m ⊆ Ioi 1 from Ioc_subset_Ioi_self)
-  have h1 : -s ≠ -1 := neg_ne_neg.mpr hs1
+  have h1 : -s ≠ -1 := fun h => hs1 (neg_injective h)
   have hm0 : (m:ℂ) ≠ 0 := ofReal_ne_zero.mpr (zero_lt_one.trans_le hm).ne'
   rw [setIntegral_congr_fun measurableSet_Ioc
     (fun x hx => cut_derivative hs (show 1 < x from hx.1)),integral_const_mul,
@@ -8746,7 +8746,7 @@ theorem zeta_truncation {s : ℂ} (hs : 0 < s.re) (hs1 : s ≠ 1)
   rw [hz,abel_prefix hs m,cut_integral hs hs1 (by exact_mod_cast hm : 1 ≤ (m:ℝ)),
     ofReal_natCast,show 1-s = -(s-1) by ring]
   field_simp
-  <;> ring
+  ring
 
 #print axioms cut_integral
 #print axioms zeta_truncation
@@ -8764,6 +8764,7 @@ theorem frac_tail_bound {s : ℂ} (hs : 1/2 ≤ s.re) {m : ℝ} (hm : 1 ≤ m) :
   refine (norm_integral_le_of_norm_le (integrableOn_Ioi_rpow_of_lt hlt hp) ?_).trans ?_
   · filter_upwards [ae_restrict_mem (measurableSet_Ioi (a := m))] with x hx
     have hx1 : m < x := hx
+    have hx0 := hp.trans hx1
     rw [norm_mul, norm_cpow_eq_rpow_re_of_pos (hp.trans hx1), neg_re, add_re, one_re]
     refine (mul_le_of_le_one_left (by positivity) (fracWeight_le x)).trans ?_
     exact Real.rpow_le_rpow_of_exponent_le (hm.trans hx1.le) (by linarith)
@@ -8804,7 +8805,7 @@ theorem cut_tail_bound {s : ℂ} {m : ℕ} (hs : 1/2 ≤ s.re) (hs' : s.re ≤ 2
     linarith
   rw [norm_mul]
   exact (mul_le_mul hn (frac_tail_bound hs h1) (norm_nonneg _) (by positivity)).trans_eq
-    (by field_simp <;> ring)
+    (by field_simp;ring)
 
 #print axioms frac_tail_bound
 #print axioms cut_pole_bound
@@ -8817,12 +8818,12 @@ namespace RoundTwo
 open Finset Complex
 
 theorem dyadic_partial (s : ℂ) (J : ℕ) :
-    (∑ n ∈ Ico 1 (2^J), (n:ℂ)^(-s)) = ∑ j ∈ range J, zetaBlock s (2^j) := by
+    (∑ n ∈ Ico (1:ℕ) (2^J), (n:ℂ)^(-s)) = ∑ j ∈ range J, zetaBlock s (2^j) := by
   induction J with
   | zero => simp
   | succ J ih =>
-    rw [sum_range_succ,← ih,zetaBlock,pow_succ',sum_Ico_consecutive _
-      (show 1 ≤ (2:ℕ)^J from one_le_pow₀ (by decide)) (by omega)]
+    rw [sum_range_succ,← ih,zetaBlock,pow_succ',sum_Ico_consecutive (fun n : ℕ => (n:ℂ)^(-s))
+      (show 1 ≤ (2:ℕ)^J from one_le_pow₀ (by decide)) (show (2:ℕ)^J ≤ 2*2^J by omega)]
 
 theorem dyadic_truncation {s : ℂ} (hs : 1/2 ≤ s.re) (hs' : s.re ≤ 2)
     (ht : 1 ≤ |s.im|) {J : ℕ} (hl : |s.im|^2 ≤ (2:ℝ)^J)
@@ -8864,7 +8865,7 @@ theorem shift_cost {K : ℕ} (hk : 1 ≤ K) {N : ℕ} (hn : 1 ≤ N)
     rw [← Real.rpow_natCast_mul hp.le,← Real.rpow_add hp]
     congr 1
     field_simp
-    <;> ring
+    ring
   exact he.ge.trans (mul_le_mul_of_nonneg_right
     (Real.rpow_le_rpow (by positivity) ht (by positivity)) (by positivity))
 
@@ -8884,5 +8885,323 @@ theorem unified_envelope {K N₀ : ℕ} {δ : ℝ}
     (le_mul_of_one_le_left (by positivity) (Real.one_le_rpow ht (by positivity)))
 
 #print axioms unified_envelope
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+
+structure ThinStrip (K : ℕ) where
+  r : ℝ
+  A : ℝ
+  B : ℝ
+  hk : 1 ≤ K
+  hr : 0 < r
+  hr' : r < 1/16
+  hA : 1 ≤ A
+  hB : 1 ≤ B
+  bound : ∀ s : ℂ, 1-r ≤ s.re → s.re ≤ 2 → B ≤ |s.im| →
+    ‖riemannZeta s‖ ≤ A*|s.im|^(2*r/K)
+
+theorem block_collect {s : ℂ} {J : ℕ} {v U : ℝ} (hv : 0 < v) (hv' : v < 1)
+    (hu : 0 ≤ U) (h : ∀ j ∈ range J, ‖zetaBlock s (2^j)‖ ≤ U*v^j) :
+    ‖∑ j ∈ range J, zetaBlock s (2^j)‖ ≤ U*(1-v)⁻¹ := by
+  refine (norm_sum_le _ _).trans ((sum_le_sum h).trans ?_)
+  rw [← mul_sum, ← tsum_geometric_of_lt_one hv.le hv']
+  exact mul_le_mul_of_nonneg_left
+    ((summable_geometric_of_lt_one hv.le hv').sum_le_tsum _ (fun _ _ => by positivity)) hu
+
+theorem thin_strip {K : ℕ} (hk : 1 ≤ K) : Nonempty (ThinStrip K) := by
+  obtain ⟨δ,hδ,hd,h⟩ := osc_power K
+  obtain ⟨N₀,hN₀⟩ := eventually_atTop.1 h
+  let v := (2:ℝ)^(-δ)
+  have hv : 0 < v := by unfold v;positivity
+  have hv' : v < 1 := Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) (by linarith)
+  refine ⟨⟨δ,(1-v)⁻¹+9,max 1 ((N₀:ℝ)^K),hk,hδ,hd,?_,le_max_left _ _,?_⟩⟩
+  · linarith [inv_pos.mpr (sub_pos.mpr hv')]
+  intro s hs hs' ht
+  obtain ⟨ht1,ht'⟩ := max_le_iff.mp ht
+  obtain ⟨J,hJ,hJ'⟩ := exists_nat_pow_near (show 1 ≤ |s.im|^2 from one_le_pow₀ ht1) (by norm_num : (1:ℝ) < 2)
+  have hu : (2:ℝ)^(J+1) ≤ 2*|s.im|^2 := by rw [pow_succ'];gcongr
+  refine (dyadic_truncation (by linarith : 1/2 ≤ s.re) hs' ht1 hJ'.le hu).trans ?_
+  let U := |s.im|^(2*δ/K)
+  have hu1 : 1 ≤ U := Real.one_le_rpow ht1 (by positivity)
+  have hg (j : ℕ) (hj : j ∈ range (J+1)) :
+      ‖zetaBlock s (2^j)‖ ≤ U*v^j := by
+    have h2 : (((2:ℕ)^j):ℝ) ≤ |s.im|^4 := by
+      push_cast
+      exact (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (Nat.le_of_lt_succ
+        (mem_range.mp hj))).trans (hJ.trans (pow_le_pow_right₀ ht1 (by decide)))
+    have he := unified_envelope hk hδ hd hN₀ hs ht1 ht'
+      (show 1 ≤ (2:ℕ)^j from one_le_pow₀ (by decide)) h2
+    push_cast at he
+    unfold v U
+    rw [← Real.rpow_mul_natCast (by norm_num : (0:ℝ) ≤ 2),mul_comm (-δ),
+      Real.rpow_natCast_mul (by norm_num : (0:ℝ) ≤ 2)]
+    exact he
+  refine (add_le_add (block_collect hv hv' (by linarith : 0 ≤ U) hg) le_rfl).trans ?_
+  change U * (1-v)⁻¹ + 9 ≤ ((1-v)⁻¹ + 9)*U
+  linarith
+
+#print axioms block_collect
+#print axioms thin_strip
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex ArithmeticFunction Metric
+open scoped LSeries.notation ArithmeticFunction.Moebius
+
+theorem zeta_center_lower {w : ℂ} {a : ℝ} (ha : 0 < a) (hw : w.re = 1+a) :
+    1 ≤ dirMajor (1+a) * ‖riemannZeta w‖ := by
+  have hs : 1 < w.re := by linarith
+  have he := LSeries_one_mul_Lseries_moebius hs
+  rw [LSeries_one_eq_riemannZeta hs] at he
+  have hm : ‖LSeries ↗μ w‖ ≤ dirMajor (1+a) := by
+    apply bounded_dir_series (by linarith) hw.ge
+    intro n
+    norm_cast
+    exact abs_moebius_le_one
+  calc
+    1 = ‖LSeries ↗μ w‖ * ‖riemannZeta w‖ := by rw [mul_comm, ← norm_mul, he, norm_one]
+    _ ≤ _ := mul_le_mul_of_nonneg_right hm (norm_nonneg _)
+
+theorem logSize_lower {T : ℝ} (hT : 0 ≤ T) :
+    2*Real.log (1+2*(T+1)) ≤ logSize T := by
+  have h1 : 1 ≤ 100*dirMajor 2 := by linarith [dirMajor_one 2]
+  unfold logSize logMax diskMax
+  rw [Real.log_mul (by linarith) (by positivity),Real.log_pow]
+  norm_num
+  linarith [Real.log_nonneg h1,Real.log_nonneg (dirMajor_one 2)]
+
+variable {K : ℕ} (G : ThinStrip K)
+
+def ThinStrip.point (t : ℝ) (z : ℂ) := line (1+G.r) t + G.r*z
+def ThinStrip.fn (t : ℝ) (z : ℂ) := riemannZeta (G.point t z)
+def ThinStrip.major (T : ℝ) := G.A*(1+2*(T+1))^(2*G.r/K)
+def ThinStrip.cost := Real.log G.A + Real.log (dirMajor (1+G.r)) + 1
+
+theorem ThinStrip.coords (t : ℝ) (z : ℂ) :
+    (G.point t z).re = 1+G.r+G.r*z.re ∧ (G.point t z).im = t+G.r*z.im := by
+  simp [ThinStrip.point,add_re,add_im,line_re,line_im,mul_re,mul_im]
+
+theorem ThinStrip.bounds {t T : ℝ} (ht : G.B+1 ≤ |t|) (hT : |t| ≤ 2*(T+1))
+    {z : ℂ} (hz : ‖z‖ ≤ 3/2) :
+    1-G.r ≤ (G.point t z).re ∧ (G.point t z).re ≤ 2 ∧
+    G.B ≤ |(G.point t z).im| ∧ |(G.point t z).im| ≤ 1+2*(T+1) := by
+  have hp := G.hr
+  have hu := G.hr'
+  rw [(G.coords t z).1,(G.coords t z).2]
+  have h1 := abs_le.mp ((abs_re_le_norm z).trans hz)
+  have h2 : |G.r*z.im| ≤ 1 := by
+    rw [abs_mul,abs_of_pos hp]
+    nlinarith [(abs_im_le_norm z).trans hz]
+  have h3 := abs_add_le t (G.r*z.im)
+  have h4 := abs_sub_abs_le_abs_sub t (t+G.r*z.im)
+  rw [show t-(t+G.r*z.im) = -(G.r*z.im) by ring,abs_neg] at h4
+  refine ⟨by nlinarith [h1.1],by nlinarith [h1.2],?_,by linarith⟩
+  linarith
+
+theorem ThinStrip.good {t T : ℝ} (ht : G.B+1 ≤ |t|) (hT : |t| ≤ 2*(T+1)) :
+    DiskGood (G.fn t) (G.major T) := by
+  have hp := G.hr
+  have hB := G.hB
+  constructor
+  · intro z hz
+    have h := (G.bounds ht hT (mem_closedBall_zero_iff.mp hz)).2.2.1
+    have h1 : G.point t z ≠ 1 := by intro he;rw [he,one_im,abs_zero] at h;linarith
+    have he : DifferentiableAt ℂ (G.point t) z := by unfold ThinStrip.point;fun_prop
+    exact ((differentiableAt_riemannZeta h1).comp z he).differentiableWithinAt
+  · intro z hz
+    obtain ⟨h,h',hl,hu⟩ := G.bounds ht hT hz
+    exact (G.bound _ h h' hl).trans (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow (abs_nonneg _) hu (by positivity)) (zero_le_one.trans G.hA))
+  · intro z _ hz
+    apply riemannZeta_ne_zero_of_one_le_re
+    rw [(G.coords t z).1]
+    nlinarith
+
+#print axioms zeta_center_lower
+#print axioms logSize_lower
+#print axioms ThinStrip.good
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex
+
+variable {K : ℕ} (G : ThinStrip K)
+
+theorem ThinStrip.cost_bound {t T : ℝ} (ht : G.B+1 ≤ |t|) (hT : |t| ≤ 2*(T+1))
+    (hT' : 0 ≤ T) :
+    diskCost (G.fn t) (G.major T) + 1 ≤ G.cost + G.r/K*logSize T := by
+  have he : 1 ≤ dirMajor (1+G.r)*‖G.fn t 0‖ := by
+    unfold ThinStrip.fn ThinStrip.point
+    rw [mul_zero,add_zero]
+    exact zeta_center_lower G.hr (line_re _ _)
+  have hl := Real.log_nonneg he
+  rw [Real.log_mul (dirMajor_pos _).ne' (norm_ne_zero_iff.mpr (G.good ht hT).center)] at hl
+  have ha := zero_lt_one.trans_le G.hA
+  have hr := G.hr
+  have hm := mul_le_mul_of_nonneg_left (logSize_lower hT') (show 0 ≤ G.r/K by positivity)
+  unfold diskCost ThinStrip.major ThinStrip.cost
+  rw [Real.log_mul ha.ne' (by positivity),Real.log_rpow (by positivity),
+    show 2*G.r/K = 2*(G.r/K) by ring]
+  linarith only [hm,hl]
+
+theorem ThinStrip.slide_at (t a : ℝ) :
+    G.point t (slide a) = line (1+G.r*a) t := by
+  unfold ThinStrip.point slide line
+  push_cast
+  ring
+
+theorem ThinStrip.gap_eq {a : ℝ} (t : ℝ) :
+    logGap (G.fn t) (slide (a/G.r)) (slide (2*(a/G.r))) =
+      zlog (1+a) t - zlog (1+2*a) t := by
+  have hr := G.hr
+  unfold logGap ThinStrip.fn
+  rw [G.slide_at,G.slide_at,mul_div_cancel₀ _ hr.ne',
+    show G.r*(2*(a/G.r)) = 2*a by field_simp]
+  rfl
+
+theorem ThinStrip.gap {t T a : ℝ} (ht : G.B+1 ≤ |t|) (hT : |t| ≤ 2*(T+1))
+    (hT' : 0 ≤ T) (ha : 0 < a) (ha' : a/G.r < 1/8) :
+    zlog (1+a) t - zlog (1+2*a) t ≤ 300*(a/G.r)*(G.cost+G.r/K*logSize T) := by
+  have hq := div_pos ha G.hr
+  have hg := (G.good ht hT).gap (slide_pair hq ha')
+  rw [G.gap_eq, slide_sub, show 2*(a/G.r)-a/G.r = a/G.r by ring, abs_of_pos hq] at hg
+  exact hg.trans (mul_le_mul_of_nonneg_left (G.cost_bound ht hT hT') (by positivity))
+
+theorem ThinStrip.root {t T a β : ℝ} (ht : G.B+1 ≤ |t|) (hT : |t| ≤ 2*(T+1))
+    (hT' : 0 ≤ T) (ha : 0 < a) (ha' : a/G.r < 1/8)
+    (hb : 1-a/8 ≤ β) (hb' : β ≤ 1) (hz : riemannZeta (line β t) = 0) :
+    zlog (1+a) t - zlog (1+2*a) t + Real.log (9/5) ≤
+      300*(a/G.r)*(G.cost+G.r/K*logSize T) := by
+  have hp := G.hr
+  have hq := div_pos ha hp
+  let y := 1+(β-1)/G.r
+  have hy : 1-a/G.r/8 ≤ y := by
+    unfold y
+    field_simp
+    linarith
+  have hy' : y ≤ 1 := by
+    unfold y
+    linarith [div_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr hb') hp.le]
+  have hw : G.fn t (slide (y-1)) = 0 := by
+    rw [ThinStrip.fn,G.slide_at,show 1+G.r*(y-1) = β by unfold y;field_simp;ring]
+    exact hz
+  have hr : ‖slide (y-1)‖ < 5/4 := by
+    rw [slide, norm_real, Real.norm_eq_abs, abs_lt]
+    constructor <;> linarith
+  have hg := (G.good ht hT).gap_root (slide_pair hq ha') hw hr
+  rw [G.gap_eq,slide_sub (2*(a/G.r)) (a/G.r),show 2*(a/G.r)-a/G.r = a/G.r by ring,
+    abs_of_pos hq] at hg
+  exact (add_le_add le_rfl (slide_root_gain hq hy hy')).trans
+    (hg.trans (mul_le_mul_of_nonneg_left (G.cost_bound ht hT hT') (by positivity)))
+
+#print axioms ThinStrip.cost_bound
+#print axioms ThinStrip.gap
+#print axioms ThinStrip.root
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Topology
+
+variable {K : ℕ} (G : ThinStrip K)
+
+def ThinStrip.fixedCost := 900*logMax 0 + 1500*G.cost/G.r
+
+theorem ThinStrip.margin {t T a β : ℝ} (ht : G.B+1 ≤ |t|) (hT : |t| ≤ T+1)
+    (hT' : 0 ≤ T) (ha : 0 < a) (ha0 : a < 1/8) (ha' : a/G.r < 1/8)
+    (hb : 1-a/8 ≤ β) (hb' : β ≤ 1) (hz : riemannZeta (line β t) = 0) :
+    gapMargin ≤ a*G.fixedCost + 1500*(a*logSize T)/K := by
+  have hp := G.hr
+  have hh : |2*t| = 2*|t| := by rw [abs_mul,abs_of_pos (by norm_num : (0:ℝ) < 2)]
+  have hg := G.root ht (by linarith : |t| ≤ 2*(T+1)) hT' ha ha' hb hb' hz
+  have hx := G.gap (by linarith [abs_nonneg t] : G.B+1 ≤ |2*t|) (by linarith : |2*t| ≤ 2*(T+1)) hT' ha ha'
+  have h0 := shiftGap_le ha ha0 (show |(0:ℝ)| ≤ 0 by simp)
+  rw [shiftGap_eq ha 0,poleGap_zero ha] at h0
+  have he := triad_antitone (by linarith : 1 < 1+a) (by linarith : 1+a ≤ 1+2*a) t
+  unfold triad at he
+  have hi : gapMargin ≤ 900*a*logMax 0 + 1500*(a/G.r)*(G.cost+G.r/K*logSize T) := by
+    unfold gapMargin
+    linarith only [hg,hx,h0,he]
+  refine hi.trans_eq ?_
+  have hk : 0 < (K:ℝ) := by exact_mod_cast (show 0 < K from G.hk)
+  unfold ThinStrip.fixedCost
+  field_simp
+  <;> ring
+
+theorem width_vanish (c : ℝ) : Tendsto (width c) atTop (𝓝 0) := by
+  have hg : Tendsto logSize atTop atTop := by
+    refine tendsto_atTop.2 fun x => ?_
+    filter_upwards [eventually_ge_atTop 1,Real.tendsto_log_atTop.eventually_ge_atTop x]
+      with T ht hx
+    have hp := zero_lt_one.trans_le ht
+    have he := Real.log_le_log hp (by linarith : T ≤ 1+2*(T+1))
+    linarith [logSize_lower hp.le,Real.log_nonneg ht]
+  exact tendsto_const_nhds.div_atTop hg
+
+#print axioms ThinStrip.margin
+#print axioms width_vanish
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Topology
+
+structure WideAt (c T : ℝ) : Prop where
+  small : width c T < 1/8
+  free : ∀ s : ℂ, |s.im| ≤ T+1 → 1-width c T/8 ≤ s.re → regularZeta s ≠ 0
+
+theorem wide_log_zone {c : ℝ} (hc : 0 < c) : ∀ᶠ T : ℝ in atTop, WideAt c T := by
+  obtain ⟨K,hK⟩ := exists_nat_gt (1500*c/gapMargin)
+  have hm := gapMargin_pos
+  have hk0 : 0 < (K:ℝ) := lt_trans (by positivity) hK
+  have hk : 0 < K := by exact_mod_cast hk0
+  obtain ⟨G⟩ := thin_strip hk
+  have hG := G.hr
+  obtain ⟨c₀,hc₀,_,hf⟩ := exists_log_zone
+  have hB : 0 ≤ G.B := zero_le_one.trans G.hB
+  have h1 : 1500*c/K < gapMargin := by
+    rw [div_lt_iff₀ hk0]
+    rw [div_lt_iff₀ hm] at hK
+    linarith
+  have hg : Tendsto (fun T => width c T * G.fixedCost + 1500*c/K) atTop
+      (𝓝 (1500*c/K)) := by
+    simpa only [zero_mul,zero_add] using ((width_vanish c).mul_const G.fixedCost).add_const
+      (1500*c/K)
+  filter_upwards [eventually_ge_atTop 0,
+    (width_vanish c).eventually (gt_mem_nhds (by norm_num : (0:ℝ)<1/8)),
+    (width_vanish c).eventually (gt_mem_nhds (show 0 < G.r/8 by positivity)),
+    (width_vanish c).eventually (gt_mem_nhds (width_pos hB hc₀)),
+    hg.eventually (gt_mem_nhds h1)] with T hT ha0 hr hl hu
+  have ha := width_pos hT hc
+  refine ⟨ha0,fun s hs hb => ?_⟩
+  by_cases hh : |s.im| ≤ G.B+1
+  · exact hf G.B hB s hh (by linarith)
+  by_cases hs1 : 1 ≤ s.re
+  · exact regularZeta_ne_line hs1
+  intro hz
+  have he : line s.re s.im = s := Complex.ext (line_re _ _) (line_im _ _)
+  have h0 : 0 < s.re := by linarith
+  have hne : s ≠ 1 := by intro e;rw [e,one_re] at hs1;exact hs1 le_rfl
+  rw [regularZeta_eq (ne_zero_of_re_pos h0) hne] at hz
+  have hz' : riemannZeta (line s.re s.im) = 0 := by
+    rw [he]
+    exact (mul_eq_zero.mp hz).resolve_left (sub_ne_zero.mpr hne)
+  have hma := G.margin (lt_of_not_ge hh).le hs hT ha ha0
+    ((div_lt_iff₀ hG).mpr (by linarith)) hb (le_of_not_ge hs1) hz'
+  rw [show width c T * logSize T = c from
+    div_mul_cancel₀ _ (zero_lt_one.trans_le (logSize_one hT)).ne'] at hma
+  exact (not_lt.mpr hma) hu
+
+#print axioms wide_log_zone
 end RoundTwo
 end
