@@ -11529,7 +11529,7 @@ variable {α β : Type} {d s : ℕ}
 theorem sum_power_bound (A : Finset α) (f : α → ℝ) (hf : ∀ i ∈ A, 0 ≤ f i)
     {n : ℕ} (hn : 1 ≤ n) :
     (∑ i ∈ A, f i)^n ≤ (A.card:ℝ)^(n-1) * ∑ i ∈ A, (f i)^n := by
-  have h := Real.rpow_sum_le_const_mul_sum_rpow_of_nonneg A f
+  have h := Real.rpow_sum_le_const_mul_sum_rpow_of_nonneg A (f:=f)
     (by exact_mod_cast hn : (1:ℝ) ≤ n) hf
   rw [show (n:ℝ)-1 = ((n-1:ℕ):ℝ) by rw [Nat.cast_sub hn,Nat.cast_one]] at h
   simpa only [Real.rpow_natCast] using h
@@ -11567,5 +11567,201 @@ end Moment
 #print axioms Moment.sum_power_bound
 #print axioms Moment.packet_even
 #print axioms Moment.switch_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {α : Type} {d s : ℕ}
+
+theorem gap_hits (A : Finset α) (f : α → Vec d) (s : ℕ) (z : Vec d) :
+    hits (tuples s A) (gapVec f) z ≤ energy (box s A) (many f) := by
+  have h := matches_le (box s A) (many f) (box s A) (fun y => z + many f y)
+  rw [energy_translate,add_self_div_two] at h
+  simpa only [hits,tuples,sum_product,gapVec,pairCount,sub_eq_iff_eq_add] using h
+
+theorem gap_collect (A : Finset α) (f : α → Vec d) {B : Finset (Vec d)}
+    (hb : ∀ x ∈ tuples s A, gapVec f x ∈ B)
+    (g : Vec d → ℝ) (hg : ∀ z, 0 ≤ g z) :
+    ∑ x ∈ tuples s A, g (gapVec f x) ≤ energy (box s A) (many f) * ∑ z ∈ B, g z := by
+  have he : (∑ x ∈ tuples s A, g (gapVec f x)) =
+      ∑ z ∈ B, hits (tuples s A) (gapVec f) z * g z := by
+    simp only [hits,sum_mul]
+    conv_rhs => rw [sum_comm]
+    refine sum_congr rfl fun x hx => ?_
+    rw [sum_eq_single_of_mem (gapVec f x) (hb x hx)]
+    · rw [if_pos rfl,one_mul]
+    · intro y _ hy
+      rw [if_neg (Ne.symm hy),zero_mul]
+  rw [he,mul_sum]
+  exact sum_le_sum fun z _ => mul_le_mul_of_nonneg_right (gap_hits A f s z) (hg z)
+
+theorem box_total (A : Finset α) (f : α → Vec d) {B : Finset (Vec d)}
+    (hb : ∀ x ∈ tuples s A, gapVec f x ∈ B) (w : Param d) :
+    ∑ z ∈ B, ‖packet A f (weigh w z)‖^(2*s) ≤
+      energy (box s A) (many f) * ∑ z ∈ B, ‖packet B id (weigh w z)‖ := by
+  exact (switch_sum B id A f w s).trans
+    (gap_collect A f hb (fun z => ‖packet B id (weigh w z)‖) (fun _ => norm_nonneg _))
+
+theorem gap_moment (A : Finset α) (f : α → Vec d) {B : Finset (Vec d)}
+    (hb : ∀ x ∈ tuples s A, gapVec f x ∈ B) (w : Param d) :
+    ∑ x ∈ tuples s A, ‖packet A f (weigh w (gapVec f x))‖^(2*s) ≤
+       energy (box s A) (many f)^2 * ∑ z ∈ B, ‖packet B id (weigh w z)‖ := by
+  have ht := gap_collect A f hb (fun z => ‖packet A f (weigh w z)‖^(2*s)) (by
+    intro z
+    exact pow_nonneg (norm_nonneg _) _)
+  rw [sq,mul_assoc]
+  exact ht.trans (mul_le_mul_of_nonneg_left (box_total A f hb w) (energy_nonneg _ _))
+
+end Moment
+
+#print axioms Moment.gap_hits
+#print axioms Moment.gap_collect
+#print axioms Moment.box_total
+#print axioms Moment.gap_moment
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {α : Type} {d s : ℕ}
+
+def bilinear (A : Finset α) (f : α → Vec d) (w : Param d) : ℂ :=
+  ∑ x ∈ A, packet A f (weigh w (f x))
+
+theorem bilinear_first (A : Finset α) (f : α → Vec d) (w : Param d) (hs : 1 ≤ s) :
+    ‖bilinear A f w‖^(2*s) ≤ (A.card:ℝ)^(2*s-1) *
+      ∑ x ∈ tuples s A, ‖packet A f (weigh w (gapVec f x))‖ := by
+  unfold bilinear
+  refine (pow_le_pow_left₀ (norm_nonneg _) (norm_sum_le _ _) _).trans ?_
+  refine (sum_power_bound A _ (fun _ _ => norm_nonneg _) (by omega : 1 ≤ 2*s)).trans ?_
+  exact mul_le_mul_of_nonneg_left (switch_sum A f A f w s) (by positivity)
+
+theorem tuples_card (A : Finset α) (s : ℕ) : (tuples s A).card = A.card^(2*s) := by
+  rw [tuples,card_product,card_box,← pow_add,two_mul]
+
+theorem double_exponent (hs : 1 ≤ s) :
+    (2*s-1)*(2*s) + 2*s*(2*s-1) + 4*s = 8*s^2 := by
+  have h : 2*s-1+1 = 2*s := by omega
+  calc
+    _ = 4*s*(2*s-1+1) := by ring
+    _ = _ := by rw [h]; ring
+
+theorem bilinear_bound (A : Finset α) (f : α → Vec d) {B : Finset (Vec d)}
+    (hb : ∀ x ∈ tuples s A, gapVec f x ∈ B) (w : Param d) (hs : 1 ≤ s) :
+    ‖bilinear A f w‖^(4*s^2) ≤ (A.card:ℝ)^(8*s^2-4*s) *
+      (energy (box s A) (many f)^2 * ∑ z ∈ B, ‖packet B id (weigh w z)‖) := by
+  rw [show 4*s^2 = 2*s*(2*s) by ring,pow_mul]
+  refine (pow_le_pow_left₀ (by positivity) (bilinear_first A f w hs) _).trans ?_
+  rw [mul_pow,← pow_mul]
+  have h := (sum_power_bound (tuples s A)
+      (fun x => ‖packet A f (weigh w (gapVec f x))‖)
+      (fun _ _ => norm_nonneg _) (by omega : 1 ≤ 2*s)).trans
+    (mul_le_mul_of_nonneg_left (gap_moment A f hb w) (by positivity))
+  rw [tuples_card,Nat.cast_pow,← pow_mul] at h
+  refine (mul_le_mul_of_nonneg_left h (by positivity :
+      (0:ℝ) ≤ (A.card:ℝ)^((2*s-1)*(2*s)))).trans ?_
+  rw [← mul_assoc,← pow_add,← double_exponent hs,Nat.add_sub_cancel]
+
+end Moment
+
+#print axioms Moment.bilinear_first
+#print axioms Moment.double_exponent
+#print axioms Moment.bilinear_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d s M : ℕ}
+
+def spanZ (r : ℕ) : Finset ℤ :=
+  (range (2*r+1)).image fun i => (i:ℤ) - r
+
+theorem into_span {z : ℤ} {r : ℕ} : z ∈ spanZ r ↔ -(r:ℤ) ≤ z ∧ z ≤ (r:ℤ) := by
+  simp only [spanZ,mem_image,mem_range]
+  constructor
+  · rintro ⟨i,h,rfl⟩
+    omega
+  · intro h
+    exact ⟨(z+(r:ℤ)).toNat,by omega,by omega⟩
+
+theorem span_inj (r : ℕ) : Function.Injective (fun i : ℕ => (i:ℤ)-r) := by
+  intro a b h
+  dsimp at h
+  omega
+
+theorem span_card (r : ℕ) : (spanZ r).card = 2*r+1 := by
+  rw [spanZ,card_image_of_injective _ (span_inj _),card_range]
+
+def rect (d s M : ℕ) : Finset (Vec d) :=
+  Fintype.piFinset fun i : Fin d => spanZ (s*M^(i.val+1))
+
+theorem power_small {x : Fin s → ℕ} (hx : x ∈ box s (range M)) (k : ℕ) :
+    0 ≤ power x 0 k ∧ power x 0 k ≤ (↑(s*M^k):ℤ) := by
+  simp only [power,sub_zero]
+  refine ⟨sum_nonneg fun _ _ => by positivity, ?_⟩
+  calc
+    _ ≤ ∑ _ : Fin s, (M:ℤ)^k := by
+      refine sum_le_sum fun i _ => pow_le_pow_left₀ (by positivity) ?_ k
+      exact_mod_cast (mem_range.mp (mem_box.mp hx i)).le
+    _ = _ := by simp
+
+theorem gap_mem (d : ℕ) {x : (Fin s → ℕ) × (Fin s → ℕ)}
+    (hx : x ∈ tuples s (range M)) : gapVec (node d) x ∈ rect d s M := by
+  have h := mem_product.mp hx
+  apply Fintype.mem_piFinset.mpr
+  intro i
+  rw [into_span,gapVec,Pi.sub_apply,power_node,power_node]
+  have := power_small h.1 (i.val+1)
+  have := power_small h.2 (i.val+1)
+  omega
+
+def geometric (r : ℕ) (u : ℝ) := ∑ z ∈ spanZ r, oscExp (u*z)
+def cost (r : ℕ) (w : ℝ) := ∑ y ∈ spanZ r, ‖geometric r (w*y)‖
+
+theorem packet_rect (w : Param d) :
+    packet (rect d s M) id w = ∏ i, geometric (s*M^(i.val+1)) (w i) := by
+  unfold geometric
+  rw [prod_univ_sum]
+  refine sum_congr rfl fun x _ => ?_
+  simp only [wave,id,angle,Complex.ofReal_sum,sum_mul,Complex.exp_sum,oscExp,Complex.ofReal_mul]
+
+theorem cost_rect (w : Param d) :
+    ∑ z ∈ rect d s M, ‖packet (rect d s M) id (weigh w z)‖ =
+      ∏ i, cost (s*M^(i.val+1)) (w i) := by
+  simp only [packet_rect,norm_prod,weigh,cost]
+  rw [prod_univ_sum] <;> rfl
+
+theorem node_bound (M : ℕ) (w : Param d) (hs : 1 ≤ s) :
+    ‖bilinear (range M) (node d) w‖^(4*s^2) ≤ (M:ℝ)^(8*s^2-4*s) *
+      (J d s M ^ 2 * ∏ i, cost (s*M^(i.val+1)) (w i)) := by
+  have h := bilinear_bound (range M) (node d) (B := rect d s M) (fun _ hx => gap_mem d hx) w hs
+  rw [card_range,cost_rect] at h
+  exact h
+
+end Moment
+
+#print axioms Moment.into_span
+#print axioms Moment.power_small
+#print axioms Moment.gap_mem
+#print axioms Moment.packet_rect
+#print axioms Moment.cost_rect
+#print axioms Moment.node_bound
 end RoundTwo
 end
