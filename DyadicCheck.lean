@@ -159,7 +159,7 @@ theorem finite_certificate (q : ℕ) (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
 def shiftSum (q : ℕ) (r : ℝ) (f : ℕ → ℝ) (n : ℕ) : ℝ :=
   ∑ j ∈ range q, r^j * f (n+j)
 
-def kernel (q : ℕ) (r : ℝ) : ℕ → ℕ → ℝ
+noncomputable def kernel (q : ℕ) (r : ℝ) : ℕ → ℕ → ℝ
   | 0 => grid q
   | h+1 => fun n => (1-r) / (1-r^q) * shiftSum q r (kernel q r h) n
 
@@ -180,7 +180,7 @@ theorem periodic (q : ℕ) (r : ℝ) (h : ℕ) :
   | zero =>
     intro n
     simp only [kernel, grid, show n + q + 1 = (n+1) + q by omega,
-      dvd_add_left (dvd_refl q)]
+      Nat.dvd_iff_mod_eq_zero, Nat.add_mod_right]
   | succ h ih =>
     intro n
     simp only [kernel, shiftSum]
@@ -264,4 +264,111 @@ theorem normalized (q : ℕ) (r : ℝ) (ne : 1-r^q ≠ 0) (h n : ℕ) :
 
 #print axioms normalized
 #print axioms kernel_window
+
+theorem den_bounds (q : ℕ) (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1) (lo : 1/2 ≤ r^q) :
+    (q : ℝ)/2 ≤ den q r ∧ den q r ≤ q := by
+  constructor
+  · calc
+      _ = ∑ _j ∈ range q, (1/2:ℝ) := by simp <;> ring
+      _ ≤ _ := sum_le_sum fun j hj =>
+        lo.trans (pow_le_pow_of_le_one hr hr'.le (mem_range.mp hj).le)
+  · calc
+      _ ≤ ∑ _j ∈ range q, (1:ℝ) := sum_le_sum fun j _ => pow_le_one₀ hr hr'.le
+      _ = _ := by simp
+
+theorem kernel_first (q : ℕ) (hq : 0 < q) (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
+    (lo : 1/2 ≤ r^q) (ne : 1-r^q ≠ 0) (n : ℕ) :
+    |1 - kernel q r 1 n| ≤ 1 := by
+  have hp : (0:ℝ) < q := Nat.cast_pos.mpr hq
+  have hb := (den_bounds q r hr hr' lo).1
+  have hd : 0 < den q r := by linarith
+  have non : ∀ j, 0 ≤ kernel q r 0 j := by
+    intro j
+    simp only [kernel, grid]
+    split
+    · exact Nat.cast_nonneg _
+    · exact le_rfl
+  have hn : 0 ≤ den q r * kernel q r 1 n := by
+    rw [normalized q r ne 0]
+    exact sum_nonneg fun j _ => mul_nonneg (pow_nonneg hr _) (non _)
+  have hu : den q r * kernel q r 1 n ≤ q := by
+    rw [normalized q r ne 0]
+    refine le_trans ?_ (kernel_window q hq r hr' ne 0 n).le
+    exact sum_le_sum fun j _ => mul_le_of_le_one_left (non _) (pow_le_one₀ hr hr'.le)
+  have hv : kernel q r 1 n ≤ 2 := by
+    apply le_of_mul_le_mul_left _ hd
+    linarith
+  have hl : 0 ≤ kernel q r 1 n := by
+    apply le_of_mul_le_mul_left _ hd
+    rwa [mul_zero]
+  rw [abs_le]
+  constructor <;> linarith
+
+theorem kernel_decay (q : ℕ) (hq : 0 < q) (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
+    (lo : 1/2 ≤ r^q) (ne : 1-r^q ≠ 0) (k : ℕ) :
+    ∀ n, |1 - kernel q r (k+1) n| ≤ (1/2:ℝ)^k := by
+  induction k with
+  | zero =>
+    intro n
+    rw [pow_zero]
+    exact kernel_first q hq r hr hr' lo ne n
+  | succ k ih =>
+    intro n
+    obtain ⟨hL,hU⟩ := den_bounds q r hr hr' lo
+    have hp : (0:ℝ) < q := Nat.cast_pos.mpr hq
+    have hd : 0 < den q r := by linarith
+    have eq : den q r * (1 - kernel q r (k+1+1) n) =
+        ∑ j ∈ range q, (r^j - 1/2) * (1 - kernel q r (k+1) (n+j)) := by
+      rw [mul_sub, mul_one, normalized q r ne]
+      have hw := kernel_window q hq r hr' ne (k+1) n
+      unfold window at hw
+      simp only [sub_mul, mul_sub, mul_one, sum_sub_distrib, ← mul_sum, hw, shiftSum, den]
+      simp only [sum_const, card_range, nsmul_eq_mul]
+      ring
+    apply le_of_mul_le_mul_left _ hd
+    rw [← abs_of_pos hd, ← abs_mul, abs_of_pos hd, eq]
+    refine le_trans (abs_sum_le_sum_abs _ _) ?_
+    calc
+      _ ≤ ∑ j ∈ range q, (r^j - 1/2) * (1/2:ℝ)^k := by
+        apply sum_le_sum
+        intro j hj
+        have hh : 0 ≤ r^j - 1/2 :=
+          sub_nonneg.mpr (lo.trans (pow_le_pow_of_le_one hr hr'.le (mem_range.mp hj).le))
+        rw [abs_mul, abs_of_nonneg hh]
+        exact mul_le_mul_of_nonneg_left (ih _) hh
+      _ = (den q r - (q:ℝ)/2) * (1/2:ℝ)^k := by
+        rw [← sum_mul, sum_sub_distrib]
+        simp only [sum_const, card_range, nsmul_eq_mul, den]
+        ring
+      _ ≤ den q r * (1/2:ℝ)^(k+1) := by
+        have hle : den q r - (q:ℝ)/2 ≤ den q r / 2 := by linarith
+        have he := mul_le_mul_of_nonneg_right hle (pow_nonneg (show 0 ≤ (1/2:ℝ) by linarith) k)
+        rw [pow_succ]
+        linarith
+#print axioms kernel_decay
+
+def cost (t : ℝ) (a : ℕ → ℝ) (N : ℕ) := ∑ n ∈ range N, t^n * |a n|
+
+theorem cost_nn (t : ℝ) (ht : 0 ≤ t) (a : ℕ → ℝ) (N : ℕ) : 0 ≤ cost t a N :=
+  sum_nonneg fun n _ => mul_nonneg (pow_nonneg ht n) (abs_nonneg _)
+
+theorem cost_step (t : ℝ) (ht : 0 ≤ t) (ht' : t < 1) (a : ℕ → ℝ) (N : ℕ) :
+    (1-t) * cost t (inc a) N ≤ cost t a N := by
+  have hh := partial_summation t (fun n => |a n|) (fun _ => 1) (fun _ => 1)
+    (by intro n; ring) N
+  simp only [weighted, mul_one] at hh
+  unfold cost
+  rw [hh]
+  apply le_add_of_le_of_nonneg
+  · apply mul_le_mul_of_nonneg_left _ (sub_nonneg.mpr ht'.le)
+    exact sum_le_sum fun n _ => mul_le_mul_of_nonneg_left
+      (abs_sum_le_sum_abs _ _) (pow_nonneg ht _)
+  · exact mul_nonneg (pow_nonneg ht N) (sum_nonneg fun n _ => abs_nonneg _)
+
+theorem cost_terminal (t : ℝ) (ht : 0 ≤ t) (ht' : t < 1) (a : ℕ → ℝ) (N : ℕ) :
+    t^N * |pref a N| ≤ cost t a N := by
+  refine le_trans (mul_le_mul_of_nonneg_left (abs_sum_le_sum_abs _ _) (pow_nonneg ht N)) ?_
+  rw [mul_sum]
+  exact sum_le_sum fun n hn => mul_le_mul_of_nonneg_right
+    (pow_le_pow_of_le_one ht ht'.le (mem_range.mp hn).le) (abs_nonneg _)
 end DyadicCheck
