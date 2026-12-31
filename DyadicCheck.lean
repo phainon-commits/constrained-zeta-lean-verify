@@ -1,3 +1,4 @@
+import Mathlib.Data.Nat.Factors
 import Mathlib.Analysis.SpecificLimits.Normed
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Data.Real.Basic
@@ -758,4 +759,79 @@ theorem bounded_lift (a : ℕ → ℝ) (d N : ℕ) (M : ℝ)
 
 #print axioms bounded_lift
 #print axioms baseRatio
+
+/-- A hostile continuation puts +1 at each unknown position. -/
+def worst (a : ℕ → ℝ) (Y : ℕ) (i : ℕ) : ℝ := if i < Y then a i else 1
+
+theorem rows_order (a b : ℕ → ℝ) (hab : ∀ i, a i ≤ b i) (h n : ℕ) :
+    rows h a n ≤ rows h b n := by
+  induction h generalizing n with
+  | zero => exact hab _
+  | succ h ih =>
+    rw [rows_step, rows_step]
+    exact sum_le_sum fun i _ => ih i
+
+theorem worst_valid (a : ℕ → ℝ) (Y h n : ℕ) (small : ∀ i, a i ≤ 1)
+    (verified : rows h (worst a Y) n ≤ 0) :
+    rows h a n ≤ 0 := by
+  refine le_trans (rows_order a (worst a Y) ?_ h n) verified
+  intro i
+  unfold worst
+  split
+  · exact le_rfl
+  · exact small i
+#print axioms worst_valid
+
+-- Arithmetic specialization. Index i corresponds to the positive integer i+1.
+def liouvilleSeq (i : ℕ) : ℝ :=
+  if (i+1).primeFactorsList.length % 2 = 0 then 1 else -1
+
+theorem liouville_size (i : ℕ) : |liouvilleSeq i| ≤ 1 := by
+  unfold liouvilleSeq
+  split <;> simp
+
+theorem liouville_abel (hs : SparseSigns liouvilleSeq)
+    (r : ℝ) (hr : 3/4 ≤ r) (hr' : r < 1) :
+    (∑' n : ℕ, r^n * liouvilleSeq n) ≤ 28 :=
+  abel_bound liouvilleSeq liouville_size hs r hr hr'
+
+def InputAt (h : ℕ) (ε : ℝ) : Prop :=
+  ∀ j : ℕ, 1 ≤ j → j ≤ 24*h →
+     rows h liouvilleSeq (j*2^h - 1) ≤ ε * baseRow h (j*2^h - 1)
+
+theorem liouville_slack (r : ℝ) (hr : 3/4 ≤ r) (hr' : r < 1) :
+    ∃ h : ℕ, 1 ≤ h ∧ 1 ≤ 4 * (2:ℝ)^h * (1-r) ∧ (2:ℝ)^h * (1-r) ≤ 1/2 ∧
+      ∀ ε : ℝ, 0 ≤ ε → ε ≤ 1 → InputAt h ε →
+        (∑' n : ℕ, r^n * liouvilleSeq n) ≤ 56 + ε * (4 * (2:ℝ)^h) := by
+  obtain ⟨k,hL,hU⟩ := choose_scale r hr hr'
+  refine ⟨k+1, by omega, hL, hU, ?_⟩
+  intro ε he he' hi
+  let q : ℕ := 2^(k+1)
+  let N := (8*q)*(3*(k+1))
+  have qr : (q:ℝ) = (2:ℝ)^(k+1) := by simp [q]
+  rw [← qr] at hL hU ⊢
+  apply slack_transfer q N k rfl rfl r (by linarith) hr' hL hU _ liouville_size ε he he'
+  intro n hn hd
+  obtain ⟨j,hj⟩ := hd
+  have hj0 : 1 ≤ j := by
+    by_contra! hj0
+    have heq : j = 0 := by omega
+    rw [heq, mul_zero] at hj
+    omega
+  have hq : 0 < q := Nat.pow_pos (by decide)
+  have hj1 : j ≤ 24*(k+1) := by
+    apply le_of_mul_le_mul_left _ hq
+    rw [← hj]
+    have heq : q * (24*(k+1)) = N := by unfold N; ring
+    omega
+  have hh := hi j hj0 hj1
+  have heq : j * 2^(k+1) - 1 = n := by
+    rw [mul_comm]
+    change q * j - 1 = n
+    omega
+  rw [heq] at hh
+  exact hh
+
+#print axioms liouville_abel
+#print axioms liouville_slack
 end DyadicCheck
