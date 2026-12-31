@@ -15040,3 +15040,255 @@ end ShortGate
 #print axioms ShortGate.W_of_sparseBudget
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def bend (f : ℕ → ℂ) (j : ℕ) := f (4*j+1) - 2*f (4*j+2) + f (4*j+3)
+
+def mix (K : ℕ) (f : ℕ → ℂ) := ∑ j ∈ range K, bend f j
+
+theorem mix_exact (K : ℕ) (f : ℕ → ℂ) : mix K f =
+    (∑ m ∈ Icc 1 (4*K), f m) - 3*(∑ m ∈ Icc 1 (2*K), f (2*m)) +
+      2*(∑ m ∈ Icc 1 K, f (4*m)) := by
+  induction K with
+  | zero => simp [mix]
+  | succ K ih =>
+    rw [show mix (K+1) f = mix K f + bend f K from sum_range_succ _ _,ih,bend,
+      show 4*(K+1) = 4*K+1+1+1+1 by omega, show 2*(K+1) = 2*K+1+1 by omega]
+    simp only [sum_Icc_succ_top (Nat.succ_pos _)]
+    rw [show 2*(2*K+1)=4*K+2 by omega, show 2*(2*K+1+1)=4*K+1+1+1+1 by omega,
+      show 4*(K+1)=4*K+1+1+1+1 by omega]
+    ring
+
+def profile (s : ℂ) (n : ℕ) := (n:ℂ)^(-s)
+
+theorem comb_at (s : ℂ) (n : ℕ) :
+    comb s n = (n:ℂ)^s*(∑ k ∈ Icc 1 n, profile s k) + (n:ℂ)/(s-1) := by
+  simp only [comb_expand (Nat.cast_nonneg n),Nat.floor_natCast,ofReal_natCast,profile]
+
+theorem comb_band (s : ℂ) (K : ℕ) :
+    ((↑(4*K : ℕ) : ℂ)^s) * mix K (profile s) =
+      comb s (4*K : ℕ) - 3*comb s (2*K : ℕ) + 2*comb s K := by
+  have hi {d n : ℕ} (hd : 0 < d) (he : d*n=4*K) :
+      ((↑(4*K : ℕ) : ℂ)^s) * (∑ m ∈ Icc 1 n, profile s (d*m)) =
+        (n:ℂ)^s * ∑ m ∈ Icc 1 n, profile s m := by
+    have hn : (d:ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hd.ne'
+    rw [← he,Nat.cast_mul,natCast_mul_natCast_cpow,mul_sum,mul_sum]
+    refine sum_congr rfl fun m _ => ?_
+    have hc : (d:ℂ)^s*(d:ℂ)^(-s)=1 := by
+      rw [← cpow_add _ _ hn,add_neg_cancel,cpow_zero]
+    rw [profile,Nat.cast_mul,natCast_mul_natCast_cpow,profile,mul_mul_mul_comm,hc,one_mul]
+  rw [mix_exact,comb_at,comb_at,comb_at,mul_add,mul_sub,
+    mul_left_comm _ (3:ℂ),mul_left_comm _ (2:ℂ),
+    hi (d := 2) (n := 2*K) (by decide) (by omega),
+    hi (d := 4) (n := K) (by decide) (by omega)]
+  push_cast
+  ring
+
+theorem comb_mix_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    (hz : riemannZeta s = 0) {K : ℕ} (hK : 1 ≤ K) :
+    ‖mix K (profile s)‖ ≤ 6 * cap s / (↑(4*K : ℕ) : ℝ)^s.re := by
+  have h4 : 0 < 4*K := by omega
+  have hp : (0:ℝ) < (↑(4*K : ℕ) : ℝ)^s.re := by positivity
+  rw [le_div_iff₀ hp,mul_comm,← norm_natCast_cpow_of_pos h4 s,← norm_mul,comb_band]
+  refine (norm_add_le _ _).trans <|
+    (add_le_add (norm_sub_le _ _) le_rfl).trans ?_
+  rw [norm_mul,norm_mul]
+  norm_num
+  linarith [comb_le hs hu hz (4*K : ℕ),comb_le hs hu hz (2*K : ℕ),
+    comb_le hs hu hz K]
+
+end ShortGate
+
+#print axioms ShortGate.mix_exact
+#print axioms ShortGate.comb_band
+#print axioms ShortGate.comb_mix_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def bendCost (s : ℂ) := ‖s‖^2 + 4*‖s‖
+
+theorem bendCost_nonneg (s : ℂ) : 0 ≤ bendCost s := by unfold bendCost; positivity
+
+theorem pair_charge {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    {x : ℝ} (hx : 1 ≤ x) :
+    ‖((↑((x+2)/x) : ℂ)^s) - 2*(↑((x+2)/(x+1)) : ℂ)^s + 1‖ ≤
+      bendCost s / x^2 := by
+  have hp := zero_lt_one.trans_le hx
+  let r := (x+2)/(x+1)
+  let z := 1+1/(x*(x+2))
+  have hr : 1 ≤ r := by
+    unfold r
+    rw [le_div_iff₀ (by positivity)]
+    linarith
+  have hz : 1 ≤ z := by unfold z; exact le_add_of_nonneg_right (by positivity)
+  have h1 : r-1 ≤ 1/x := by
+    rw [show r-1=1/(x+1) by unfold r; field_simp; ring]
+    exact div_le_div_of_nonneg_left zero_le_one hp (by linarith)
+  have h2 : z-1 ≤ 1/x^2 := by
+    rw [show z-1=1/(x*(x+2)) by unfold z; ring]
+    exact div_le_div_of_nonneg_left zero_le_one (by positivity) (by nlinarith)
+  have he : (x+2)/x = z*(r*r) := by unfold z r; field_simp; ring
+  let a := (r:ℂ)^s
+  let b := (z:ℂ)^s
+  have ha : ‖a-1‖ ≤ ‖s‖/x := by
+    refine (power_step hs hu.le hr).trans ?_
+    exact (mul_le_mul_of_nonneg_right h1 (norm_nonneg _)).trans_eq (by ring)
+  have hb : ‖b-1‖ ≤ ‖s‖/x^2 := by
+    refine (power_step hs hu.le hz).trans ?_
+    exact (mul_le_mul_of_nonneg_right h2 (norm_nonneg _)).trans_eq (by ring)
+  have hc : ‖a‖ ≤ 2 := by
+    unfold a
+    rw [norm_cpow_eq_rpow_re_of_pos (zero_lt_one.trans_le hr)]
+    refine (Real.rpow_le_rpow_of_exponent_le hr hu.le).trans ?_
+    rw [Real.rpow_one]
+    unfold r
+    rw [div_le_iff₀ (by positivity)]
+    linarith
+  have hr0 := zero_le_one.trans hr
+  rw [he,ofReal_mul,mul_cpow_ofReal_nonneg (zero_le_one.trans hz) (mul_nonneg hr0 hr0),
+    ofReal_mul,mul_cpow_ofReal_nonneg hr0 hr0]
+  change ‖b*(a*a) - 2*a + 1‖ ≤ _
+  rw [show b*(a*a) - 2*a + 1=(a-1)^2+(b-1)*a^2 by ring]
+  refine (norm_add_le _ _).trans ?_
+  rw [norm_pow,norm_mul,norm_pow]
+  refine (add_le_add (pow_le_pow_left₀ (norm_nonneg _) ha 2)
+    (mul_le_mul hb (pow_le_pow_left₀ (norm_nonneg _) hc 2) (by positivity)
+      (by positivity))).trans_eq ?_
+  unfold bendCost
+  ring
+
+theorem bend_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (j : ℕ) :
+    ‖bend (profile s) j‖ ≤ bendCost s / ((↑(4*j+1 : ℕ) : ℝ)^2) *
+      (↑(4*j+3 : ℕ) : ℝ)^(-s.re) := by
+  let x := (↑(4*j+1 : ℕ) : ℝ)
+  have hx : 1 ≤ x := by unfold x; exact_mod_cast (by omega : 1 ≤ 4*j+1)
+  have hp := zero_lt_one.trans_le hx
+  have he : (↑(4*j+3 : ℕ) : ℝ) = x+2 := by unfold x; push_cast; ring
+  have he1 : (↑(4*j+2 : ℕ) : ℝ) = x+1 := by unfold x; push_cast; ring
+  let a := (↑((x+2)/x) : ℂ)^s - 2*(↑((x+2)/(x+1)) : ℂ)^s + 1
+  have hj : (↑(x+2) : ℂ) ^ s ≠ 0 := by
+    rw [Ne,← norm_eq_zero,norm_cpow_eq_rpow_re_of_pos (by positivity)]
+    exact ne_of_gt (by positivity)
+  have hc : bend (profile s) j = a*(↑(x+2) : ℂ)^(-s) := by
+    unfold bend profile a
+    rw [← ofReal_natCast,← ofReal_natCast (4*j+2),← ofReal_natCast (4*j+3),
+      he,he1,ofReal_div,div_cpow_ofReal_nonneg (by positivity) hp.le,
+      ofReal_div,div_cpow_ofReal_nonneg (by positivity) (by positivity)]
+    change (x:ℂ)^(-s) - 2*(↑(x+1) : ℂ)^(-s) + (↑(x+2) : ℂ)^(-s) = _
+    simp only [cpow_neg,div_eq_mul_inv]
+    have hi := mul_inv_cancel₀ hj
+    calc
+      _ = ((x:ℂ)^s)⁻¹ * ((↑(x+2) : ℂ)^s * ((↑(x+2) : ℂ)^s)⁻¹) -
+            2*((↑(x+1) : ℂ)^s)⁻¹ * ((↑(x+2) : ℂ)^s * ((↑(x+2) : ℂ)^s)⁻¹) +
+            ((↑(x+2) : ℂ)^s)⁻¹ := by rw [hi]; ring
+      _ = _ := by ring
+  rw [hc,he,norm_mul,norm_cpow_eq_rpow_re_of_pos (by positivity),neg_re]
+  exact mul_le_mul_of_nonneg_right (pair_charge hs hu hx) (by positivity)
+
+end ShortGate
+
+#print axioms ShortGate.pair_charge
+#print axioms ShortGate.bend_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def head (j : ℕ) : ℝ := ↑(4*j+1 : ℕ)
+
+theorem head_one (j : ℕ) : 1 ≤ head j := by
+  unfold head
+  exact_mod_cast (by omega : 1 ≤ 4*j+1)
+
+theorem head_pos (j : ℕ) : 0 < head j := zero_lt_one.trans_le (head_one _)
+
+theorem head_telescope (j : ℕ) :
+    1/(head j)^2 ≤ 2/head j - 2/head (j+1) := by
+  have h := head_one j
+  have hp := head_pos j
+  rw [show head (j+1) = head j + 4 by unfold head; push_cast; ring]
+  field_simp
+  linarith
+
+theorem bend_charge {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    {J j : ℕ} (hle : J ≤ j) :
+    ‖bend (profile s) j‖ ≤ (bendCost s * (head J)^(-s.re)) *
+                                (2/head j - 2/head (j+1)) := by
+  have h1 : head J ≤ (↑(4*j+3 : ℕ) : ℝ) := by
+    unfold head
+    exact_mod_cast (by omega : 4*J+1 ≤ 4*j+3)
+  have h2 := Real.rpow_le_rpow_of_nonpos (head_pos J) h1 (by linarith : -s.re ≤ 0)
+  have hc := bendCost_nonneg s
+  have hj := head_pos j
+  have hn := head_pos J
+  refine (bend_le hs hu j).trans ?_
+  calc
+    _ ≤ bendCost s / (head j)^2 * (head J)^(-s.re) :=
+      mul_le_mul_of_nonneg_left h2 (by unfold head; positivity)
+    _ = (bendCost s * (head J)^(-s.re)) * (1/(head j)^2) := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_left (head_telescope j) (by positivity)
+
+theorem mix_prefix {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (J : ℕ)
+    {K : ℕ} (hk : J ≤ K) :
+    ‖mix J (profile s)‖ ≤ ‖mix K (profile s)‖ +
+      (bendCost s * (head J)^(-s.re)) * (2/head J - 2/head K) := by
+  induction K, hk using Nat.le_induction with
+  | base => simp
+  | succ K hK ih =>
+    let z := mix K (profile s)
+    let w := bend (profile s) K
+    have ht : ‖z‖ ≤ ‖z+w‖ + ‖w‖ := by
+      simpa only [add_sub_cancel_right] using norm_sub_le (z+w) w
+    have he : mix (K+1) (profile s) = z+w := sum_range_succ _ _
+    rw [he]
+    have hb := bend_charge hs hu hK
+    change ‖w‖ ≤ _ at hb
+    change _ ≤ ‖z‖ + _ at ih
+    linarith only [ih,ht,hb]
+
+theorem mix_decay {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    (hz : riemannZeta s = 0) (J : ℕ) :
+    ‖mix J (profile s)‖ ≤ (bendCost s * (head J)^(-s.re)) * (2/head J) := by
+  have hl : Tendsto (fun K : ℕ => 4*K) atTop atTop := by
+    refine tendsto_atTop.2 (fun n => ?_)
+    filter_upwards [eventually_ge_atTop n] with K hK
+    omega
+  have ht := (tendsto_rpow_atTop (by linarith : 0 < s.re)).comp
+    ((tendsto_natCast_atTop_atTop (R := ℝ)).comp hl)
+  let C := bendCost s * (head J)^(-s.re)
+  have h0 := (ht.const_div_atTop (6 * cap s)).add (tendsto_const_nhds (x := C * (2/head J)))
+  rw [zero_add] at h0
+  refine le_of_tendsto_of_tendsto tendsto_const_nhds h0 ?_
+  filter_upwards [eventually_ge_atTop J,eventually_ge_atTop 1] with K hK hp
+  have hc := bendCost_nonneg s
+  have hj := head_pos J
+  have hk := head_pos K
+  exact (mix_prefix hs hu J hK).trans <| add_le_add (comb_mix_le hs hu hz hp)
+    (mul_le_mul_of_nonneg_left (sub_le_self _ (by positivity)) (by positivity))
+
+end ShortGate
+
+#print axioms ShortGate.head_telescope
+#print axioms ShortGate.bend_charge
+#print axioms ShortGate.mix_prefix
+#print axioms ShortGate.mix_decay
+end RoundTwo
+end
