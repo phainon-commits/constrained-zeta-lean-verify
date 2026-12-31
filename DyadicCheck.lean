@@ -42,6 +42,12 @@ import Mathlib.Analysis.Complex.Harmonic.Analytic
 import Mathlib.Analysis.Complex.BorelCaratheodory
 import Mathlib.Analysis.MellinInversion
 import Mathlib.Analysis.Complex.CauchyIntegral
+import Mathlib.NumberTheory.EulerProduct.DirichletLSeries
+import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
+import Mathlib.Analysis.Complex.CanonicalDecomposition
+import Mathlib.Analysis.Complex.Schwarz
+import Mathlib.Analysis.Complex.RemovableSingularity
+import Mathlib.Analysis.Complex.AbsMax
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4148,5 +4154,189 @@ theorem absolute_iff_RH :
 #print axioms W_of_RH
 #print axioms W_iff_RH
 #print axioms absolute_iff_RH
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter
+open scoped Topology
+
+def triad (f : ℝ → ℝ) (y : ℝ) := 3 * f 0 + 4 * f y + f (2*y)
+
+def zlog (x t : ℝ) := Real.log ‖riemannZeta (line x t)‖
+
+def primeLog (p : ℕ) (x t : ℝ) :=
+  (-Complex.log (1 - (p:ℂ) ^ (-line x t))).re
+
+theorem prime_log_sum {x : ℝ} (hx : 1 < x) (t : ℝ) :
+    HasSum (fun p : Nat.Primes => primeLog p x t) (zlog x t) := by
+  have hs : 1 < (line x t).re := by rwa [line_re]
+  have he : Summable (fun p : Nat.Primes => (p:ℂ) ^ (-line x t)) :=
+    ((summable_riemannZetaSummand hs).of_norm).subtype Nat.Prime
+  rw [zlog, ← riemannZeta_eulerProduct_exp_log hs, norm_exp, Real.log_exp]
+  exact hasSum_re he.clog_one_sub.neg.hasSum
+
+theorem triad_sum {x : ℝ} (hx : 1 < x) (t : ℝ) :
+    HasSum (fun p : Nat.Primes => triad (primeLog p x) t) (triad (zlog x) t) :=
+  ((prime_log_sum hx 0).mul_left 3 |>.add ((prime_log_sum hx t).mul_left 4)).add
+    (prime_log_sum hx (2*t))
+
+theorem phase_identity (z : ℂ) (hz : ‖z‖ = 1) :
+    3 + 4*z.re + (z^2).re = 2 * (z.re + 1)^2 := by
+  have h := sq_norm_sub_sq_re z
+  rw [hz] at h
+  rw [sq, mul_re]
+  nlinarith
+
+theorem local_triad_series {a : ℝ} (ha : 0 ≤ a) (ha' : a < 1)
+    {z : ℂ} (hz : ‖z‖ = 1) :
+    HasSum (fun n : ℕ => a^n * (2*((z^n).re + 1)^2) / (n:ℝ))
+      (3 * (-Complex.log (1 - (a:ℂ))).re +
+       4 * (-Complex.log (1 - (a:ℂ) * z)).re +
+       (-Complex.log (1 - (a:ℂ) * z^2)).re) := by
+  have hu : ‖(a:ℂ)‖ < 1 := by rwa [norm_real, Real.norm_eq_abs, abs_of_nonneg ha]
+  have h1 : ‖(a:ℂ) * z‖ < 1 := by rwa [norm_mul, hz, mul_one]
+  have h2 : ‖(a:ℂ) * z^2‖ < 1 := by rwa [norm_mul, norm_pow, hz, one_pow, mul_one]
+  have h := ((hasSum_re (hasSum_taylorSeries_neg_log hu)).mul_left 3 |>.add
+    ((hasSum_re (hasSum_taylorSeries_neg_log h1)).mul_left 4)).add
+    (hasSum_re (hasSum_taylorSeries_neg_log h2))
+  refine h.congr_fun (fun n => ?_)
+  simp only [← ofReal_pow, div_natCast_re, ofReal_re, mul_pow, mul_re, ofReal_im, zero_mul,
+    sub_zero]
+  rw [← pow_mul z 2 n, Nat.mul_comm 2 n, pow_mul, ← phase_identity (z^n)
+    (by rw [norm_pow, hz, one_pow])]
+  ring
+
+def primePhase (p : ℕ) (y : ℝ) := (p:ℂ) ^ (-((y:ℂ)*I))
+
+theorem primePhase_one {p : ℕ} (hp : p.Prime) (y : ℝ) : ‖primePhase p y‖ = 1 := by
+  rw [primePhase, norm_natCast_cpow_of_pos hp.pos]
+  simp [mul_re]
+
+theorem primePhase_sq {p : ℕ} (hp : p.Prime) (y : ℝ) :
+    primePhase p (2*y) = primePhase p y ^ 2 := by
+  rw [primePhase, primePhase, sq, ← cpow_add _ _ (Nat.cast_ne_zero.mpr hp.ne_zero)]
+  congr 1
+  push_cast
+  ring
+
+theorem prime_line_factor {p : ℕ} (hp : p.Prime) (x y : ℝ) :
+    (p:ℂ) ^ (-line x y) = (((p:ℝ)^(-x):ℝ):ℂ) * primePhase p y := by
+  rw [line, neg_add, cpow_add _ _ (Nat.cast_ne_zero.mpr hp.ne_zero), primePhase,
+    ofReal_cpow (Nat.cast_nonneg _), ofReal_neg, ofReal_natCast]
+
+theorem prime_triad_hasSum {p : ℕ} (hp : p.Prime) {x : ℝ} (hx : 1 < x) (t : ℝ) :
+    HasSum (fun n : ℕ => ((p:ℝ)^(-x))^n * (2*((primePhase p t ^ n).re + 1)^2) / (n:ℝ))
+      (triad (primeLog p x) t) := by
+  have hp' : 1 < (p:ℝ) := by exact_mod_cast hp.one_lt
+  have ha : (p:ℝ)^(-x) < 1 :=
+    Real.rpow_lt_one_of_one_lt_of_neg hp' (by linarith)
+  have he : primePhase p 0 = 1 := by simp [primePhase]
+  unfold triad primeLog
+  rw [prime_line_factor hp, prime_line_factor hp x t, prime_line_factor hp x (2*t),
+    he, mul_one, primePhase_sq hp]
+  exact local_triad_series (by positivity) ha (primePhase_one hp t)
+
+theorem triad_antitone {x y : ℝ} (hx : 1 < x) (hxy : x ≤ y) (t : ℝ) :
+    triad (zlog y) t ≤ triad (zlog x) t := by
+  refine hasSum_le (fun p => ?_) (triad_sum (hx.trans_le hxy) t) (triad_sum hx t)
+  refine hasSum_le (fun n => ?_) (prime_triad_hasSum p.prop (hx.trans_le hxy) t)
+    (prime_triad_hasSum p.prop hx t)
+  have hp : 1 ≤ ((p:ℕ):ℝ) := Nat.one_le_cast.mpr p.prop.pos
+  have hpow := Real.rpow_le_rpow_of_exponent_le hp (neg_le_neg hxy)
+  exact div_le_div_of_nonneg_right
+    (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) hpow n) (by positivity))
+    (Nat.cast_nonneg _)
+
+#print axioms local_triad_series
+#print axioms triad_antitone
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex ComplexConjugate Set Metric
+
+structure DiskGood (f : ℂ → ℂ) (U : ℝ) : Prop where
+  diff : DifferentiableOn ℂ f (closedBall 0 (3/2))
+  bound : ∀ z : ℂ, ‖z‖ ≤ 3/2 → ‖f z‖ ≤ U
+  free : ∀ z : ℂ, ‖z‖ ≤ 3/2 → -1 < z.re → f z ≠ 0
+
+def diskRemove (f : ℂ → ℂ) (w z : ℂ) :=
+  (((3/2:ℝ):ℂ)^2 - conj w * z) / ((3/2:ℝ):ℂ) * dslope f w z
+
+theorem diskRemove_eq {f : ℂ → ℂ} {w z : ℂ} (hw : f w = 0) (hne : z ≠ w) :
+    diskRemove f w z = canonicalFactor (3/2) w z * f z := by
+  rw [diskRemove, dslope_of_ne f hne, slope_def_field, hw, sub_zero, canonicalFactor_apply]
+  simp only [div_eq_mul_inv, mul_inv]
+  ring
+
+theorem DiskGood.center {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U) : f 0 ≠ 0 :=
+  h.free 0 (by norm_num) (by norm_num)
+
+theorem DiskGood.pos {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U) : 0 < U :=
+  (norm_pos_iff.mpr h.center).trans_le (h.bound 0 (by norm_num))
+
+theorem DiskGood.remove {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
+    {w : ℂ} (hw : f w = 0) (hr : ‖w‖ < 5/4) :
+    DiskGood (diskRemove f w) U := by
+  have hw' : w ∈ ball (0:ℂ) (3/2) := mem_ball_zero_iff.mpr (by linarith)
+  have hd : DifferentiableOn ℂ (diskRemove f w) (closedBall 0 (3/2)) := by
+    have hs := (differentiableOn_dslope
+      (mem_of_superset (isOpen_ball.mem_nhds hw') ball_subset_closedBall)).mpr h.diff
+    unfold diskRemove
+    exact DifferentiableOn.mul (by fun_prop) hs
+  constructor
+  · exact hd
+  · intro z hz
+    refine norm_le_of_forall_mem_frontier_norm_le isBounded_ball
+      (hd.diffContOnCl_ball subset_rfl) ?_ ?_
+    · intro u hu
+      have hu' : u ∈ sphere (0:ℂ) (3/2) := frontier_ball_subset_sphere hu
+      have hn := mem_sphere_zero_iff_norm.mp hu'
+      have hne : u ≠ w := by rintro rfl; linarith
+      rw [diskRemove_eq hw hne, norm_mul, norm_canonicalFactor_eval_circle_eq_one hw' hu', one_mul]
+      exact h.bound u hn.le
+    · rw [closure_ball _ (by norm_num : (3/2:ℝ) ≠ 0)]
+      exact mem_closedBall_zero_iff.mpr hz
+  · intro z hz hs
+    have hn := h.free z hz hs
+    have hne : z ≠ w := by rintro rfl; contradiction
+    rw [diskRemove_eq hw hne]
+    exact mul_ne_zero (canonicalFactor_ne_zero hw' (mem_closedBall_zero_iff.mpr hz) hne) hn
+
+theorem DiskGood.center_gain {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
+    {w : ℂ} (hw : f w = 0) (hr : ‖w‖ < 5/4) :
+    (6/5:ℝ) * ‖f 0‖ ≤ ‖diskRemove f w 0‖ := by
+  have hw0 : w ≠ 0 := by rintro rfl; exact h.center hw
+  rw [diskRemove_eq hw hw0.symm, norm_mul]
+  refine mul_le_mul_of_nonneg_right ?_ (norm_nonneg _)
+  rw [canonicalFactor_apply, mul_zero, sub_zero, zero_sub, norm_div, norm_mul, norm_pow,
+    norm_neg, norm_real, Real.norm_eq_abs, abs_of_pos (by norm_num : (0:ℝ) < 3/2)]
+  have hp := norm_pos_iff.mpr hw0
+  rw [le_div_iff₀ (by positivity)]
+  linarith
+
+def diskCost (f : ℂ → ℂ) (U : ℝ) := Real.log U - Real.log ‖f 0‖
+
+theorem DiskGood.cost_nonneg {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U) :
+    0 ≤ diskCost f U :=
+  sub_nonneg.mpr (Real.log_le_log (norm_pos_iff.mpr h.center) (h.bound 0 (by norm_num)))
+
+theorem DiskGood.cost_drop {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
+    {w : ℂ} (hw : f w = 0) (hr : ‖w‖ < 5/4) :
+    diskCost (diskRemove f w) U + 1/6 ≤ diskCost f U := by
+  have hp := norm_pos_iff.mpr h.center
+  have he := Real.log_le_log (by positivity) (h.center_gain hw hr)
+  rw [Real.log_mul (by norm_num) hp.ne'] at he
+  have hl := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < (6/5:ℝ)⁻¹)
+  rw [Real.log_inv] at hl
+  unfold diskCost
+  linarith
+
+#print axioms diskRemove_eq
+#print axioms DiskGood.remove
+#print axioms DiskGood.cost_drop
 end RoundTwo
 end
