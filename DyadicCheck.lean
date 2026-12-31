@@ -269,7 +269,7 @@ theorem den_bounds (q : ℕ) (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1) (lo : 1/2 �
     (q : ℝ)/2 ≤ den q r ∧ den q r ≤ q := by
   constructor
   · calc
-      _ = ∑ _j ∈ range q, (1/2:ℝ) := by simp <;> ring
+      _ = ∑ _j ∈ range q, (1/2:ℝ) := by simp; ring
       _ ≤ _ := sum_le_sum fun j hj =>
         lo.trans (pow_le_pow_of_le_one hr hr'.le (mem_range.mp hj).le)
   · calc
@@ -362,7 +362,7 @@ theorem cost_step (t : ℝ) (ht : 0 ≤ t) (ht' : t < 1) (a : ℕ → ℝ) (N : 
   apply le_add_of_le_of_nonneg
   · apply mul_le_mul_of_nonneg_left _ (sub_nonneg.mpr ht'.le)
     exact sum_le_sum fun n _ => mul_le_mul_of_nonneg_left
-      (abs_sum_le_sum_abs _ _) (pow_nonneg ht _)
+      (abs_sum_le_sum_abs a (range (n+1))) (pow_nonneg ht _)
   · exact mul_nonneg (pow_nonneg ht N) (sum_nonneg fun n _ => abs_nonneg _)
 
 theorem cost_terminal (t : ℝ) (ht : 0 ≤ t) (ht' : t < 1) (a : ℕ → ℝ) (N : ℕ) :
@@ -371,4 +371,88 @@ theorem cost_terminal (t : ℝ) (ht : 0 ≤ t) (ht' : t < 1) (a : ℕ → ℝ) (
   rw [mul_sum]
   exact sum_le_sum fun n hn => mul_le_mul_of_nonneg_right
     (pow_le_pow_of_le_one ht ht'.le (mem_range.mp hn).le) (abs_nonneg _)
+
+theorem edge_bound (r t R : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
+    (ht : 0 ≤ t) (ht' : t < 1) (hR : 0 ≤ R) (hprod : r = R*t)
+    (hgap : 1-r = 2*(1-t)) (w : ℕ → ℕ → ℝ) (hw : ∀ h n, |w (h+1) n| ≤ 2)
+    (N k : ℕ) (a : ℕ → ℝ) :
+    |edge r w N k a| ≤ 2 * ((2:ℝ)^k - 1) * R^N * cost t a N := by
+  induction k generalizing a with
+  | zero => simp [edge]
+  | succ k ih =>
+    have hh : |(1-r) * edge r w N k (inc a)| ≤
+        2 * (2 * ((2:ℝ)^k - 1) * R^N) * cost t a N := by
+      rw [abs_mul, abs_of_nonneg (sub_nonneg.mpr hr'.le)]
+      refine le_trans (mul_le_mul_of_nonneg_left (ih (inc a)) (sub_nonneg.mpr hr'.le)) ?_
+      rw [hgap]
+      have h0 : 0 ≤ 2 * (2 * ((2:ℝ)^k - 1) * R^N) :=
+        mul_nonneg (by linarith) (mul_nonneg
+          (mul_nonneg (by linarith) (sub_nonneg.mpr (one_le_pow₀ (by linarith)))) (pow_nonneg hR N))
+      have h1 := mul_le_mul_of_nonneg_left (cost_step t ht ht' a N) h0
+      linarith
+    have he : |r^N * w (k+1) N * pref a N| ≤ 2 * R^N * cost t a N := by
+      rw [abs_mul, abs_mul, abs_of_nonneg (pow_nonneg hr N)]
+      calc
+        _ ≤ r^N * 2 * |pref a N| := mul_le_mul_of_nonneg_right
+          (mul_le_mul_of_nonneg_left (hw k N) (pow_nonneg hr N)) (abs_nonneg _)
+        _ = 2 * R^N * (t^N * |pref a N|) := by rw [hprod, mul_pow]; ring
+        _ ≤ _ := mul_le_mul_of_nonneg_left (cost_terminal t ht ht' a N)
+          (mul_nonneg (by linarith) (pow_nonneg hR N))
+    rw [edge]
+    refine le_trans (abs_add_le _ _) ?_
+    refine le_trans (add_le_add hh he) ?_
+    rw [pow_succ (2:ℝ)]
+    exact le_of_eq (by ring)
+
+theorem concrete_bound (q : ℕ) (hq : 0 < q) (r t R : ℝ)
+    (hr : 0 ≤ r) (hr' : r < 1) (lo : 1/2 ≤ r^q) (ne : 1-r^q ≠ 0)
+    (ht : 0 ≤ t) (ht' : t < 1) (hR : 0 ≤ R) (hprod : r = R*t)
+    (hgap : 1-r = 2*(1-t)) (N k : ℕ) (a : ℕ → ℝ)
+    (small : ∀ n, |a n| ≤ 1)
+    (signs : ∀ n < N, q ∣ n+1 → rows (k+1) a n ≤ 0) :
+    (∑ n ∈ range N, r^n * a n) ≤
+      (1/2:ℝ)^k * (∑ n ∈ range N, r^n) +
+      2 * ((2:ℝ)^(k+1)-1) * R^N * cost t a N := by
+  have hw : ∀ h n, |kernel q r (h+1) n| ≤ 2 := by
+    intro h n
+    have hh := kernel_decay q hq r hr hr' lo ne h n
+    have hu : (1/2:ℝ)^h ≤ 1 := pow_le_one₀ (by linarith) (by linarith)
+    rw [abs_le] at hh ⊢
+    constructor <;> linarith
+  have hc := finite_certificate q r hr hr' (kernel q r) rfl
+    (kernel_eq q r ne) N (k+1) a _ small (kernel_decay q hq r hr hr' lo ne k) signs
+  exact hc.trans (add_le_add (le_refl _) ((le_abs_self _).trans
+    (edge_bound r t R hr hr' ht ht' hR hprod hgap _ hw N (k+1) a)))
+
+#print axioms edge_bound
+#print axioms concrete_bound
+
+theorem geometric (N : ℕ) (z : ℝ) :
+    (1-z)*den N z = 1-z^N := by
+  have h := difference z (fun _ => 1) 0 N
+  simp only [shiftSum, mul_one] at h
+  unfold den
+  linear_combination h
+
+theorem geometric_bound (N : ℕ) (z M : ℝ) (hz : 0 ≤ z) (hz' : z < 1)
+    (hm : 1 ≤ M * (1-z)) :
+    den N z ≤ M := by
+  apply le_of_mul_le_mul_left _ (sub_pos.mpr hz')
+  rw [geometric]
+  linarith [pow_nonneg hz N]
+
+theorem one_half_after (d : ℕ) (z : ℝ) (hz : 0 ≤ z) (hz' : z < 1)
+    (hm : 1 ≤ (d:ℝ) * (1-z)) : z^d ≤ 1/2 := by
+  have lower : (d:ℝ) * z^d ≤ den d z := by
+    calc
+      _ = ∑ _j ∈ range d, z^d := by simp
+      _ ≤ _ := sum_le_sum fun _ hj => pow_le_pow_of_le_one hz hz'.le (mem_range.mp hj).le
+  have hh := mul_le_mul_of_nonneg_left lower (sub_nonneg.mpr hz'.le)
+  rw [geometric] at hh
+  have hi := mul_le_mul_of_nonneg_right hm (pow_nonneg hz d)
+  linarith
+
+theorem cost_bound (N : ℕ) (t : ℝ) (ht : 0 ≤ t) (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1) :
+    cost t a N ≤ den N t := by
+  exact sum_le_sum fun n _ => mul_le_of_le_one_right (pow_nonneg ht n) (small n)
 end DyadicCheck
