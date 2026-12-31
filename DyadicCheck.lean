@@ -4368,7 +4368,7 @@ theorem refNum_log {w x y : ℂ} (hw : ‖w‖ < 5/4) (hx : ‖x‖ ≤ 1) (hy :
   refine (Real.log_le_sub_one_of_pos (div_pos hq hp)).trans ?_
   rw [sub_le_iff_le_add, div_le_iff₀ hp]
   have hmul := mul_le_mul_of_nonneg_right (refNum_lower hw hx) (norm_nonneg (y-x))
-  linarith [mul_le_mul_of_nonneg_right hw.le (norm_nonneg (y-x))]
+  linarith [norm_nonneg (y-x), mul_le_mul_of_nonneg_right hw.le (norm_nonneg (y-x))]
 
 theorem log_remove_at {f : ℂ → ℂ} {w z : ℂ} (hw : f w = 0) (hr : ‖w‖ < 5/4)
     (hz : ‖z‖ ≤ 1) (hn : f z ≠ 0) :
@@ -4697,5 +4697,93 @@ theorem margin_le_of_root {a r t β T : ℝ} (ha : 0 < a) (ha' : a < 1/8)
 
 #print axioms triad_lower
 #print axioms margin_le_of_root
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric Filter Topology
+
+def logSize (T : ℝ) := logMax (2*(T+1))
+def width (c T : ℝ) := c / logSize T
+
+def InZone (c : ℝ) : Prop :=
+  ∀ T : ℝ, 0 ≤ T → ∀ s : ℂ, |s.im| ≤ T+1 → 1-width c T/8 ≤ s.re → regularZeta s ≠ 0
+
+theorem logSize_one {T : ℝ} (hT : 0 ≤ T) : 1 ≤ logSize T :=
+  logMax_one (by linarith)
+
+theorem width_pos {T c : ℝ} (hT : 0 ≤ T) (hc : 0 < c) : 0 < width c T :=
+  div_pos hc (zero_lt_one.trans_le (logSize_one hT))
+
+theorem width_le {T c : ℝ} (hT : 0 ≤ T) (hc : 0 < c) : width c T ≤ c :=
+  div_le_self hc.le (logSize_one hT)
+
+theorem regularZeta_local :
+    ∃ r : ℝ, 0 < r ∧ ∀ s : ℂ, |s.im| < r → 1-r ≤ s.re → regularZeta s ≠ 0 := by
+  have hu : ∀ᶠ s : ℂ in 𝓝 1, regularZeta s ≠ 0 :=
+    (regularZeta_diff one_ne_zero).continuousAt.eventually_ne
+      (regularZeta_ne_line (by simp))
+  obtain ⟨δ, hd, h⟩ := Metric.mem_nhds_iff.mp hu
+  refine ⟨δ/3, by positivity, fun s hs hr => ?_⟩
+  by_cases h1 : 1 ≤ s.re
+  · exact regularZeta_ne_line h1
+  apply h
+  rw [mem_ball, dist_eq_norm]
+  refine (norm_le_abs_re_add_abs_im _).trans_lt ?_
+  rw [sub_re, sub_im, one_re, one_im, sub_zero, abs_of_nonpos (by linarith : s.re-1 ≤ 0)]
+  linarith
+
+theorem exists_log_zone : ∃ c : ℝ, 0 < c ∧ c < 1/8 ∧ InZone c := by
+  obtain ⟨r, hr, hloc⟩ := regularZeta_local
+  have hd : 0 < 2400 + 5/r := by positivity
+  obtain ⟨c, hc, h⟩ := exists_between
+    (lt_min (lt_min hr (by norm_num : (0:ℝ) < 1/8)) (div_pos gapMargin_pos hd))
+  rw [lt_min_iff, lt_min_iff, lt_div_iff₀ hd] at h
+  refine ⟨c, hc, h.1.2, fun T hT s hs hb => ?_⟩
+  by_cases h1 : 1 ≤ s.re
+  · exact regularZeta_ne_line h1
+  have ha := width_pos hT hc
+  have ha' := width_le hT hc
+  by_cases ht : |s.im| < r
+  · exact hloc s ht (by linarith [h.1.1])
+  intro hz
+  have he : line s.re s.im = s := Complex.ext (line_re _ _) (line_im _ _)
+  have h2 : |2*s.im| ≤ 2*(T+1) := by rw [abs_mul, abs_of_pos (by norm_num : (0:ℝ) < 2)]; linarith
+  have hm := margin_le_of_root ha (ha'.trans_lt h.1.2) hr (le_of_not_gt ht) h2 hb
+    (le_of_not_ge h1) (by rw [he, hz])
+  change gapMargin ≤ (c / logSize T) * logSize T * (2400 + 5/r) at hm
+  rw [div_mul_cancel₀ _ (zero_lt_one.trans_le (logSize_one hT)).ne'] at hm
+  exact h.2.not_ge hm
+
+def sizeConst := Real.log (100 * dirMajor 2) + Real.log (dirMajor 2) + 2 * Real.log 3 + 3
+
+theorem sizeConst_ge : 3 ≤ sizeConst := by
+  unfold sizeConst
+  linarith [Real.log_nonneg (by linarith [dirMajor_one 2] : 1 ≤ 100 * dirMajor 2),
+    Real.log_nonneg (dirMajor_one 2), Real.log_nonneg (by norm_num : (1:ℝ) ≤ 3)]
+
+theorem logSize_upper {T : ℝ} (hT : 0 ≤ T) :
+    logSize T ≤ sizeConst * (1 + Real.log (1+T)) := by
+  have hd := dirMajor_pos 2
+  have h1 : 0 < 1+T := by positivity
+  have h2 : 0 < 1+2*(T+1) := by positivity
+  have hu := Real.log_le_log h2 (by linarith : 1+2*(T+1) ≤ 3*(1+T))
+  rw [Real.log_mul (by norm_num) h1.ne'] at hu
+  have hp := mul_le_mul_of_nonneg_right sizeConst_ge
+    (Real.log_nonneg (by linarith : 1 ≤ 1+T))
+  unfold logSize logMax diskMax
+  rw [Real.log_mul (by positivity) (by positivity), Real.log_pow]
+  norm_num
+  unfold sizeConst at hp ⊢
+  linarith [Real.log_nonneg (by linarith : 1 ≤ 1+T)]
+
+theorem logSize_linear {T : ℝ} (hT : 0 ≤ T) :
+    logSize T ≤ sizeConst * (1+T) := by
+  refine (logSize_upper hT).trans (mul_le_mul_of_nonneg_left ?_ (by linarith [sizeConst_ge]))
+  linarith [Real.log_le_sub_one_of_pos (by positivity : 0 < 1+T)]
+
+#print axioms exists_log_zone
+#print axioms logSize_upper
 end RoundTwo
 end
