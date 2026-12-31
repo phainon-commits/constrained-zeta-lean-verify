@@ -9392,7 +9392,7 @@ theorem freq_log_lower {K N : ℕ} (hn : 1 ≤ N)
   rw [← pow_succ']
   exact he.trans (mul_le_mul_of_nonneg_right (freqScale_K K) (Real.log_nonneg hN))
 
-theorem freq_range {K N : ℕ} (hk : 1 ≤ K) (hn : 1 ≤ N)
+theorem freq_range {K N : ℕ} (hn : 1 ≤ N)
     (ht : Real.exp ((freqScale K)^6) ≤ (N:ℝ)^K) :
     OscRange K (1/freqScale K) N := by
   let q := freqScale K
@@ -9426,7 +9426,7 @@ theorem controlled_strip {K : ℕ} (hk : 1 ≤ K) :
   refine build_thin_strip hk (by positivity) ?_ (Real.one_le_exp (by positivity)) ?_
   · rw [div_lt_div_iff₀ hp (by norm_num)]
     linarith
-  · exact fun _ hn => freq_range hk hn
+  · exact fun _ hn => freq_range hn
 
 #print axioms freq_range
 #print axioms controlled_strip
@@ -9486,5 +9486,323 @@ theorem price_bound {K : ℕ} (G : ThinStrip K) {q : ℝ} (hq : 1 ≤ q)
 
 #print axioms price_coeff
 #print axioms price_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+def phaseWidth := gapMargin / 3000
+
+theorem phaseWidth_pos : 0 < phaseWidth := div_pos gapMargin_pos (by norm_num)
+
+theorem phase_remainder {K : ℕ} (hk : 1 ≤ K) :
+    1500*(phaseWidth*K)/K = gapMargin/2 := by
+  have hp : 0 < (K:ℝ) := by exact_mod_cast (show 0 < K from hk)
+  unfold phaseWidth
+  field_simp
+  <;> ring
+
+theorem logSize_dom {T : ℝ} (ht : 1 ≤ T) : Real.log T ≤ logSize T := by
+  have h0 := zero_lt_one.trans_le ht
+  linarith [Real.log_le_log h0 (show T ≤ 1+2*(T+1) by linarith),
+    Real.log_nonneg ht, logSize_lower h0.le]
+
+theorem width_budget {K : ℕ} {T : ℝ}
+    (ht : Real.exp (freqScale K ^ 8) ≤ T) :
+    width (phaseWidth*K) T * freqScale K ^ 6 ≤ phaseWidth/freqScale K := by
+  have hq : 0 < freqScale K := by linarith [freqScale_ge K]
+  have ht1 := (Real.one_le_exp (by positivity)).trans ht
+  have hh := Real.log_le_log (Real.exp_pos _) ht
+  rw [Real.log_exp] at hh
+  have hu := hh.trans (logSize_dom ht1)
+  have hl := zero_lt_one.trans_le (logSize_one (zero_le_one.trans ht1))
+  have hb := phaseWidth_pos
+  rw [width,div_mul_eq_mul_div,div_le_div_iff₀ hl hq]
+  calc
+    _ ≤ phaseWidth * freqScale K * freqScale K ^ 6 * freqScale K := by
+      gcongr
+      exact freqScale_K K
+    _ = phaseWidth * freqScale K ^ 8 := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_left hu hb.le
+
+theorem low_price {q : ℝ} (hq : 1 ≤ q) :
+    logSize (Real.exp (q^6)) ≤ 4*sizeConst*q^6 := by
+  have h1 : 0 < q := by linarith
+  have hm := logSize_refine (Real.one_le_exp (by positivity : 0 ≤ q^6))
+  rw [Real.log_exp] at hm
+  linarith [mul_le_mul_of_nonneg_left (show 1 ≤ q^6 from one_le_pow₀ hq)
+    (by linarith [sizeConst_ge] : 0 ≤ sizeConst)]
+
+#print axioms width_budget
+#print axioms low_price
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Topology
+
+theorem phase_wide {c₀ : ℝ} (hc₀ : 0 < c₀) (hf : InZone c₀)
+    {K : ℕ} (hk : 1 ≤ K)
+    (h1 : phaseWidth/freqScale K < 1/8)
+    (h2 : phaseWidth/freqScale K < c₀/(4*sizeConst))
+    (h3 : phaseWidth/freqScale K < (gapMargin/2)/priceConst)
+    {T : ℝ} (ht : Real.exp (freqScale K ^ 8) ≤ T) :
+    WideAt (phaseWidth*K) T := by
+  let q := freqScale K
+  let a := width (phaseWidth*K) T
+  have hq : 1 ≤ q := by unfold q;linarith [freqScale_ge K]
+  have hp : 0 < q := zero_lt_one.trans_le hq
+  have hT := (Real.exp_pos _).trans_le ht
+  have hK : 0 < (K:ℝ) := by exact_mod_cast (show 0 < K from hk)
+  have hc := mul_pos phaseWidth_pos hK
+  have ha : 0 < a := width_pos hT.le hc
+  have hS : 0 < sizeConst := by linarith [sizeConst_ge]
+  obtain ⟨G,hr,hA,hB⟩ := controlled_strip hk
+  have h := width_budget ht
+  have hq6 : a*q^6 < 1/8 := h.trans_lt h1
+  have hq1 : a*q ≤ a*q^6 :=
+    mul_le_mul_of_nonneg_left (le_self_pow₀ hq (by decide)) ha.le
+  have hq2 : a*q^2 ≤ a*q^6 :=
+    mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hq (by decide)) ha.le
+  refine widen_at G hc hf hT.le ?_ ?_ ?_ ?_
+  · exact (le_mul_of_one_le_right ha.le hq).trans_lt (hq1.trans_lt hq6)
+  · rw [hr,div_right_comm]
+    exact (lt_div_iff₀ hp).mpr (hq1.trans_lt hq6)
+  · have h4 : a*q^6*(4*sizeConst) < c₀ :=
+      (lt_div_iff₀ (by positivity)).mp (h.trans_lt h2)
+    rw [width c₀ G.B, lt_div_iff₀ (zero_lt_one.trans_le (logSize_one (zero_le_one.trans G.hB))),hB]
+    exact (mul_le_mul_of_nonneg_left (low_price hq) ha.le).trans_lt
+      ((by ring : a*(4*sizeConst*q^6)=a*q^6*(4*sizeConst)).trans_lt h4)
+  · have h4 : a*q^6*priceConst < gapMargin/2 :=
+      (lt_div_iff₀ priceConst_pos).mp (h.trans_lt h3)
+    have h5 : a*G.fixedCost < gapMargin/2 := by
+      refine (mul_le_mul_of_nonneg_left (price_bound G hq hr hA) ha.le).trans_lt ?_
+      rw [mul_comm priceConst,← mul_assoc]
+      exact (mul_le_mul_of_nonneg_right hq2 priceConst_pos.le).trans_lt h4
+    rw [phase_remainder hk]
+    change a*G.fixedCost+gapMargin/2 < gapMargin
+    linarith
+
+theorem phase_bands :
+    ∀ᶠ K : ℕ in atTop, 1 ≤ K ∧
+      ∃ W : Band (phaseWidth*K), W.L = Real.exp (freqScale K ^ 8) := by
+  obtain ⟨c,hc,_,hf⟩ := exists_log_zone
+  have h0 : Tendsto (fun K => phaseWidth / freqScale K) atTop (𝓝 0) :=
+    tendsto_const_nhds.div_atTop freqScale_tendsto
+  have hS : 0 < sizeConst := by linarith [sizeConst_ge]
+  have hm := gapMargin_pos
+  have hp := priceConst_pos
+  filter_upwards [eventually_ge_atTop 1,
+    h0.eventually (gt_mem_nhds (by norm_num : (0:ℝ) < 1/8)),
+    h0.eventually (gt_mem_nhds (by positivity : 0 < c/(4*sizeConst))),
+    h0.eventually (gt_mem_nhds (by positivity : 0 < (gapMargin/2)/priceConst))]
+    with K hk h1 h2 h3
+  exact ⟨hk,⟨_,(Real.exp_pos _).le,fun T => phase_wide hc hf hk h1 h2 h3⟩,rfl⟩
+
+#print axioms phase_wide
+#print axioms phase_bands
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+def logBudget := Real.exp 1 + ‖(1 / (2 * Real.pi) : ℝ)‖ *
+  (2*tailMass + 2) * (smoothC 172 * zoneL phaseWidth)
+
+theorem logBudget_pos : 0 < logBudget := by
+  have hh := tailMass_nonneg
+  have hs := smoothC_pos 172
+  have hz := zoneL_pos phaseWidth
+  unfold logBudget
+  positivity
+
+theorem zoneL_anti {a b : ℝ} (ha : 0 < a) (hab : a ≤ b) :
+    zoneL b ≤ zoneL a := by
+  have hS : 0 < sizeConst := by linarith [sizeConst_ge]
+  have hc : zoneConst b ≤ zoneConst a := by
+    have hb := ha.trans_le hab
+    unfold zoneConst
+    gcongr
+  have hd := dirMajor_pos (3/2)
+  have he : 0 < zoneConst b := by linarith [zoneConst_large b]
+  unfold zoneL
+  exact add_le_add (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ he.le hc _) (by positivity)) hc
+
+theorem outer_uniform {c x : ℝ} (hc : phaseWidth ≤ c) (W : Band c)
+    (hx : 1 ≤ x) (hl : W.L ≤ x) :
+    zoneOuter W * x^2 ≤ (logBudget*2^171)*x^173 := by
+  have hp : 0 < x := by linarith
+  have hh := tailMass_nonneg
+  have hs := smoothC_pos 172
+  have hW := W.hL
+  have hd := zoneL_pos c
+  have ht := zoneL_anti phaseWidth_pos hc
+  let u := ‖(1 / (2 * Real.pi) : ℝ)‖ * (2*tailMass + 2)
+  have hu : 0 ≤ u := by unfold u; positivity
+  have hv : zoneFactor W ≤ u * (smoothC 172 * (zoneL phaseWidth * (2*x)^171)) := by
+    change u * (smoothC 172 * (zoneL c*(1+W.L)^171)) ≤ _
+    refine mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left ?_ hs.le) hu
+    exact mul_le_mul ht (pow_le_pow_left₀ (by linarith) (by linarith) 171)
+      (by positivity) (zoneL_pos _).le
+  have he : Real.exp 1 ≤ Real.exp 1*(2*x)^171 :=
+    le_mul_of_one_le_right (Real.exp_pos _).le (one_le_pow₀ (by linarith))
+  calc
+    _ ≤ (Real.exp 1*(2*x)^171 + u * (smoothC 172 * (zoneL phaseWidth * (2*x)^171))) * x^2 :=
+      mul_le_mul_of_nonneg_right (add_le_add he hv) (sq_nonneg x)
+    _ = _ := by
+      unfold logBudget u
+      rw [mul_pow, show (173:ℕ) = 171+2 by decide, pow_add]
+      ring
+
+#print axioms zoneL_anti
+#print axioms outer_uniform
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem uniform_absorb {k A : ℝ} (hk : 0 < k) (hA : 0 < A) :
+    ∀ᶠ x : ℝ in atTop, Real.log (A*x^173) ≤ k*x/(1+Real.log x) := by
+  have he := (isLittleO_log_rpow_rpow_atTop 2 (by norm_num : (0:ℝ) < 1)).def
+    (by positivity : 0 < k/348)
+  filter_upwards [he, eventually_ge_atTop A, Real.tendsto_log_atTop.eventually_ge_atTop 1]
+    with x hh hxl hl
+  have hx := hA.trans_le hxl
+  change ‖Real.log x ^ (2:ℝ)‖ ≤ k/348 * ‖x ^ (1:ℝ)‖ at hh
+  rw [Real.rpow_two, Real.rpow_one, Real.norm_of_nonneg (sq_nonneg _),
+    Real.norm_of_nonneg hx.le] at hh
+  have h1 : Real.log (A*x^173) ≤ 174*Real.log x := by
+    rw [Real.log_mul hA.ne' (by positivity), Real.log_pow]
+    norm_num
+    linarith [Real.log_le_log hA hxl]
+  refine h1.trans ?_
+  rw [le_div_iff₀ (by linarith : 0 < 1+Real.log x)]
+  nlinarith [mul_le_mul_of_nonneg_right hl (by linarith : 0 ≤ Real.log x)]
+
+theorem rate_increase {c x : ℝ} (hc : phaseWidth ≤ c) (hx : 1 ≤ x) :
+    logRateConst phaseWidth*x/(1+Real.log x) ≤ logRateConst c*x/(1+Real.log x) := by
+  have h := Real.log_nonneg hx
+  have hS : 0 < sizeConst := by linarith [sizeConst_ge]
+  have hp : 0 < x := by linarith
+  have h2 := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  unfold logRateConst
+  gcongr
+
+theorem uniform_rows :
+    ∀ᶠ h : ℕ in atTop, ∀ c : ℝ, phaseWidth ≤ c → ∀ W : Band c, W.L ≤ h →
+      ∀ N : ℕ, 2^h ≤ N →
+        |(D h N : ℝ) / (B h N : ℝ)| ≤
+          Real.exp (-(logRateConst c*h/(1+Real.log h))) := by
+  have h0 := logBudget_pos
+  have he := tendsto_natCast_atTop_atTop.eventually
+    (uniform_absorb (logRateConst_pos phaseWidth_pos) (by positivity : 0 < logBudget*2^171))
+  filter_upwards [he,eventually_ge_atTop 688] with h hh hg
+  intro c hc W hl N hN
+  have hc' := phaseWidth_pos.trans_le hc
+  have hx : (1:ℝ) ≤ h := by exact_mod_cast (show 1 ≤ h by omega)
+  have hp := zero_lt_one.trans_le hx
+  have hr := zoneRate_pos c h
+  refine (zone_rows hc' W hl hg hN).trans ((mul_le_mul_of_nonneg_right
+    (outer_uniform hc W hx hl) hr.le).trans ?_)
+  rw [← Real.log_le_log_iff (by positivity) (by positivity),Real.log_mul (by positivity) hr.ne',
+    zoneRate,Real.log_exp,Real.log_exp]
+  linarith only [hh,logRate_lower hc' hx,rate_increase hc hx]
+
+#print axioms uniform_absorb
+#print axioms uniform_rows
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+def phaseBase : ℝ := (32*6^16)^8
+
+theorem phaseBase_gt : 1 < phaseBase := by norm_num [phaseBase]
+
+theorem phaseBase_bound {K : ℕ} (hk : 1 ≤ K) :
+    freqScale K ^ 8 ≤ phaseBase ^ K := by
+  unfold phaseBase freqScale
+  rw [← pow_mul (32*(6:ℝ)^16) 8 K, Nat.mul_comm 8 K, pow_mul _ K 8,
+    mul_pow (32:ℝ) _ K,← pow_mul (6:ℝ) 16 K]
+  exact pow_le_pow_left₀ (by positivity)
+    (mul_le_mul_of_nonneg_right (le_self_pow₀ (by norm_num : (1:ℝ) ≤ 32)
+      (by omega : K ≠ 0)) (by positivity)) 8
+
+def phaseRate := logRateConst phaseWidth / (2*Real.log phaseBase)
+
+theorem phaseRate_pos : 0 < phaseRate :=
+  div_pos (logRateConst_pos phaseWidth_pos) (mul_pos (by norm_num) (Real.log_pos phaseBase_gt))
+
+theorem phase_select (M : ℕ) : ∀ᶠ x : ℝ in atTop, ∃ K : ℕ, M ≤ K ∧ 1 ≤ K ∧
+    Real.exp (freqScale K ^ 8) ≤ x ∧ phaseRate*Real.log (Real.log x) ≤
+      logRateConst (phaseWidth*K) := by
+  have h1 := phaseBase_gt
+  have hp := zero_lt_one.trans h1
+  have h2 := Real.log_pos h1
+  have hc := logRateConst_pos phaseWidth_pos
+  filter_upwards [Real.tendsto_log_atTop.eventually_ge_atTop (phaseBase^(max M 1)),
+    eventually_ge_atTop 1] with x hx hx1
+  have hL : 1 ≤ Real.log x := (one_le_pow₀ h1.le).trans hx
+  obtain ⟨K,hK,hK'⟩ := exists_nat_pow_near hL h1
+  have hM : max M 1 ≤ K := by
+    by_contra! h
+    exact hK'.not_ge ((pow_le_pow_right₀ h1.le h).trans hx)
+  have hk : 1 ≤ K := by omega
+  have hk' : 1 ≤ (K:ℝ) := by exact_mod_cast hk
+  refine ⟨K,by omega,hk,?_,?_⟩
+  · rw [← Real.le_log_iff_exp_le (zero_lt_one.trans_le hx1)]
+    exact (phaseBase_bound hk).trans hK
+  have hh := Real.log_le_log (zero_lt_one.trans_le hL) hK'.le
+  rw [Real.log_pow,Nat.cast_succ] at hh
+  have hy : Real.log (Real.log x) ≤ 2*K*Real.log phaseBase :=
+    hh.trans (mul_le_mul_of_nonneg_right (by linarith) h2.le)
+  have he : logRateConst (phaseWidth*K) = logRateConst phaseWidth*K := by
+    unfold logRateConst;ring
+  rw [he,phaseRate,div_mul_eq_mul_div,div_le_iff₀ (by positivity)]
+  linarith only [mul_le_mul_of_nonneg_left hy hc.le]
+
+#print axioms phaseBase_bound
+#print axioms phaseRate_pos
+#print axioms phase_select
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem dyadic_loglog_rate :
+    ∃ k : ℝ, 0 < k ∧ ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, ∀ N : ℕ, 2^h ≤ N →
+      |(D h N : ℝ) / (B h N : ℝ)| ≤
+        Real.exp (-(k*Real.log (Real.log h)*h/(1+Real.log h))) := by
+  obtain ⟨M,hM⟩ := eventually_atTop.1 phase_bands
+  obtain ⟨R,hR⟩ := eventually_atTop.1 uniform_rows
+  obtain ⟨P,hP⟩ := eventually_atTop.1 (tendsto_natCast_atTop_atTop.eventually (phase_select M))
+  refine ⟨phaseRate,phaseRate_pos,max (max 3 P) R,by omega,?_⟩
+  intro h hh N hN
+  obtain ⟨K,hK,hk,hl,he⟩ := hP h (by omega)
+  obtain ⟨_,W,hW⟩ := hM K hK
+  have hc : phaseWidth ≤ phaseWidth*K := le_mul_of_one_le_right phaseWidth_pos.le
+    (by exact_mod_cast hk)
+  have ha : W.L ≤ (h:ℝ) := hW.le.trans hl
+  have hlog : 0 ≤ Real.log h := Real.log_nonneg (by exact_mod_cast (show 1 ≤ h by omega))
+  refine (hR h (by omega) _ hc W ha N hN).trans (Real.exp_le_exp.mpr (neg_le_neg ?_))
+  exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right he
+    (Nat.cast_nonneg h)) (by linarith)
+
+#check phase_bands
+#check phase_select
+#check dyadic_loglog_rate
+
+#print axioms dyadic_loglog_rate
 end RoundTwo
 end
