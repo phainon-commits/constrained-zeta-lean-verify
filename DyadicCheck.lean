@@ -5635,7 +5635,7 @@ theorem sieve_split (K n : ℕ) (hn : n < (K+1)^2) :
       squarefreeWeight n le_rfl
   unfold r at hz
   rw [sieve_algebra] at hz
-  simp only [sub_eq_add_neg, add_apply, neg_apply] at hz
+  simp only [sub_eq_add_neg, ArithmeticFunction.add_apply, ArithmeticFunction.neg_apply] at hz
   linarith
 
 #print axioms squarefreeWeight_eq
@@ -5693,7 +5693,7 @@ theorem prefixPart_bound (h N : ℕ) :
     apply sum_subset hs
     intro i _ hn
     have hi : ¬i+1 ≤ K := hn ∘ mem_range.mpr
-    simp [v, sieveCut_apply, hi]
+    simp only [v, sieveCut_apply, if_neg hi, Int.cast_zero, zero_mul]
   rw [← he]
   refine (abs_sum_le_sum_abs _ _).trans ?_
   calc
@@ -5702,7 +5702,7 @@ theorem prefixPart_bound (h N : ℕ) :
       intro i hi
       have hi' : i+1 ≤ K := mem_range.mp hi
       rw [show v i = (liouville (i+1) : ℝ) * baseRow (h-1) (N-(i+1)) by
-        simp [v, sieveCut_apply, hi'], abs_mul, abs_of_pos (baseRow_pos _ _)]
+        simp only [v, sieveCut_apply, if_pos hi'], abs_mul, abs_of_pos (baseRow_pos _ _)]
       exact (mul_le_of_le_one_left (baseRow_pos _ _).le (liouville_abs _)).trans
         (baseRow_mono_index _ (by omega))
     _ = _ := by simp [K]
