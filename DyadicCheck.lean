@@ -635,4 +635,127 @@ theorem abel_bound (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1)
   obtain ⟨u, rfl⟩ := Nat.exists_eq_add_of_le hm
   exact extend_cut q N k rfl rfl r hr0 hr' hL hU a small hs u
 #print axioms abel_bound
+
+theorem shift_rows (h : ℕ) (a b : ℕ → ℝ) (ε : ℝ) (n : ℕ) :
+    rows h (fun i => (a i - ε * b i) / 2) n = (rows h a n - ε * rows h b n) / 2 := by
+  induction h generalizing a b with
+  | zero => rfl
+  | succ h ih =>
+    have e : inc (fun i => (a i - ε * b i) / 2) =
+        (fun i => (inc a i - ε * inc b i) / 2) := by
+      funext i
+      unfold inc pref
+      simp only [div_eq_mul_inv, ← sum_mul, sum_sub_distrib, ← mul_sum]
+    rw [rows, e]
+    exact ih (inc a) (inc b)
+
+/-- The samples may have a small positive excess above zero. -/
+theorem slack_transfer (q N k : ℕ) (qscale : q = 2^(k+1)) (cut : N = (8*q)*(3*(k+1)))
+    (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
+    (hL : 1 ≤ 4 * (q:ℝ) * (1-r)) (hU : (q:ℝ) * (1-r) ≤ 1/2)
+    (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1) (ε : ℝ) (he : 0 ≤ ε) (he' : ε ≤ 1)
+    (signs : ∀ n < N, q ∣ n+1 → rows (k+1) a n ≤ ε * rows (k+1) (fun _ => 1) n) :
+    (∑' n : ℕ, r^n * a n) ≤ 56 + ε * (4*q) := by
+  let b := fun n => (a n - ε * 1) / 2
+  have hb : ∀ n, |b n| ≤ 1 := by
+    intro n
+    have h := abs_le.mp (small n)
+    unfold b
+    rw [abs_le]
+    constructor <;> linarith
+  have hs : ∀ n < N, q ∣ n+1 → rows (k+1) b n ≤ 0 := by
+    intro n hn hd
+    unfold b
+    rw [shift_rows (k+1) a (fun _ => 1) ε]
+    linarith [signs n hn hd]
+  have ha : Summable (fun n : ℕ => r^n * a n) := by
+    apply Summable.of_norm_bounded (summable_geometric_of_lt_one hr hr')
+    intro n
+    rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (pow_nonneg hr n)]
+    exact mul_le_of_le_one_right (pow_nonneg hr n) (small n)
+  apply le_of_tendsto ha.hasSum.tendsto_sum_nat
+  apply Filter.eventually_atTop.2
+  refine ⟨N, ?_⟩
+  intro m hm
+  obtain ⟨u, rfl⟩ := Nat.exists_eq_add_of_le hm
+  have hi := extend_cut q N k qscale cut r hr hr' hL hU b hb hs u
+  have hd := mul_le_mul_of_nonneg_left (geometric_bound (N+u) r _ hr hr' hL) he
+  have eq : (∑ n ∈ range (N+u), r^n * a n) =
+      2 * (∑ n ∈ range (N+u), r^n * b n) + ε * den (N+u) r := by
+    unfold den
+    rw [mul_sum, mul_sum, ← sum_add_distrib]
+    apply sum_congr rfl
+    intro n _
+    unfold b
+    ring
+  rw [eq]
+  linarith
+
+#print axioms slack_transfer
+
+def baseRow (h : ℕ) : ℕ → ℝ := rows h (fun _ => 1)
+theorem rows_step (a : ℕ → ℝ) (h : ℕ) :
+    rows (h+1) a = inc (rows h a) := by
+  induction h generalizing a with
+  | zero => rfl
+  | succ h ih => exact ih (inc a)
+
+theorem baseRec (h n : ℕ) :
+    baseRow (h+1) (n+1) = baseRow (h+1) n + baseRow h (n+1) := by
+  unfold baseRow
+  rw [rows_step]
+  exact sum_range_succ _ _
+
+theorem baseZero (h : ℕ) : baseRow h 0 = 1 := by
+  induction h with
+  | zero => rfl
+  | succ h ih =>
+    unfold baseRow at *
+    rw [rows_step]
+    simpa [inc,pref] using ih
+
+theorem baseRatio (h n : ℕ) :
+    ((n:ℝ) + h + 1) * baseRow h n = ((h:ℝ)+1) * baseRow (h+1) n := by
+  induction h generalizing n with
+  | zero =>
+    have hh : baseRow 1 n = (n:ℝ)+1 := by
+      simp [baseRow, rows, inc, pref]
+    have h0 : baseRow 0 n = 1 := rfl
+    rw [h0, hh]
+    simp
+  | succ h ih =>
+    induction n with
+    | zero => simp [baseZero]
+    | succ n hn =>
+      have b := ih (n+1)
+      rw [Nat.cast_succ] at b
+      rw [baseRec (h+1) n, Nat.cast_succ n]
+      have d := baseRec h n
+      rw [Nat.cast_succ h] at hn ⊢
+      linear_combination hn + b + ((n:ℝ)+h+2) * d
+
+theorem bounded_lift (a : ℕ → ℝ) (d N : ℕ) (M : ℝ)
+    (head : ∀ i ≤ N, |rows d a i| ≤ M) (L : ℕ) :
+    ∀ i ≤ N, |rows (d+L) a i| ≤ M * baseRow L i := by
+  induction L with
+  | zero =>
+    intro i hi
+    change |rows d a i| ≤ M * 1
+    rw [mul_one]
+    exact head i hi
+  | succ L ih =>
+    intro i hi
+    rw [← Nat.add_assoc, rows_step]
+    unfold baseRow
+    rw [rows_step]
+    unfold inc pref
+    rw [mul_sum]
+    refine (abs_sum_le_sum_abs _ _).trans ?_
+    apply sum_le_sum
+    intro n hn
+    have := mem_range.mp hn
+    exact ih n (by omega)
+
+#print axioms bounded_lift
+#print axioms baseRatio
 end DyadicCheck
