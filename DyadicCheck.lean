@@ -18,6 +18,13 @@ import Mathlib.NumberTheory.LSeries.Convolution
 import Mathlib.NumberTheory.LSeries.Nonvanishing
 import Mathlib.Analysis.Complex.Convex
 import Mathlib.Analysis.SpecialFunctions.Gamma.Beta
+import Mathlib.Analysis.Calculus.SmoothSeries
+import Mathlib.Analysis.Calculus.Deriv.MeanValue
+import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
+import Mathlib.Tactic.FunProp
+import Mathlib.NumberTheory.LSeries.MellinEqDirichlet
+import Mathlib.Analysis.MellinTransform
+import Mathlib.Analysis.PSeriesComplex
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -1184,7 +1191,7 @@ theorem regularZeta_eq {s : ℂ} (h0 : s ≠ 0) (h1 : s ≠ 1) :
   congr 1
   have hn : 1 - s ≠ 0 := sub_ne_zero.mpr h1.symm
   field_simp
-  <;> ring
+  ring
 
 theorem regularZeta_diff {s : ℂ} (h0 : s ≠ 0) : DifferentiableAt ℂ regularZeta s := by
   unfold regularZeta
@@ -1205,7 +1212,7 @@ theorem band_product {b : ℝ} (hb : 1/2 ≤ b) (hb1 : b < 1)
   have hm : (3/2:ℂ) ∈ band b := by
     change b < (3/2:ℂ).re ∧ (3/2:ℂ).re < 2
     norm_num
-    <;> linarith
+    linarith
   refine AnalyticOnNhd.eqOn_of_preconnected_of_eventuallyEq (𝕜 := ℂ)
     (f := fun w => regularZeta w * J w) (g := fun w => Gamma w * riemannZeta (2*w))
     ?_ ?_ hc hm ?_ hs
@@ -1253,5 +1260,280 @@ theorem right_of_product {b : ℝ} (hb : 1/2 ≤ b) (hb1 : b < 1)
 #print axioms RH_of_right
 #print axioms band_product
 #print axioms right_of_product
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck ArithmeticFunction Set Real
+
+theorem liouville_succ (n : ℕ) : (liouville (n+1) : ℝ) = liouvilleSeq n := by
+  rw [liouville_apply (Nat.succ_ne_zero n), cardFactors_apply, liouvilleSeq]
+  split
+  next h => rw [(Nat.even_iff.mpr h).neg_one_pow]; simp
+  next h =>
+    have ho : Odd (n+1).primeFactorsList.length := Nat.not_even_iff_odd.mp (mt Nat.even_iff.mp h)
+    rw [ho.neg_one_pow]
+    simp
+
+theorem liouville_abs (n : ℕ) : |(liouville n : ℝ)| ≤ 1 := by
+  cases n with
+  | zero => simp
+  | succ n => rw [liouville_succ]; exact liouville_size n
+
+def heat (n : ℕ) (t : ℝ) : ℝ := exp (-(n:ℝ)*t)
+def vterm (n : ℕ) (t : ℝ) := ((liouville n : ℝ) / n) * heat n t
+def V (t : ℝ) : ℝ := ∑' n, vterm n t
+
+theorem heat_pow (n : ℕ) (t : ℝ) : heat n t = exp (-t)^n := by
+  rw [heat, neg_mul, ← mul_neg, Real.exp_nat_mul]
+
+theorem heat_sum {t : ℝ} (ht : 0 < t) : Summable (fun n => heat n t) := by
+  simp only [heat_pow]
+  exact summable_geometric_of_lt_one (Real.exp_pos _).le
+    (Real.exp_lt_one_iff.mpr (by linarith))
+
+theorem term_le_heat (n : ℕ) (t : ℝ) : ‖vterm n t‖ ≤ heat n t := by
+  have hp : 0 ≤ heat n t := (Real.exp_pos _).le
+  rw [vterm, Real.norm_eq_abs, abs_mul, abs_of_nonneg hp, abs_div, abs_of_nonneg (Nat.cast_nonneg n)]
+  apply mul_le_of_le_one_left hp
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp
+  · exact (div_le_one (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn))).mpr
+      ((liouville_abs n).trans (by exact_mod_cast Nat.pos_of_ne_zero hn))
+
+theorem V_sum {t : ℝ} (ht : 0 < t) : Summable (fun n => vterm n t) :=
+  Summable.of_norm_bounded (heat_sum ht) (fun n => term_le_heat n t)
+
+theorem V_envelope {t : ℝ} (ht : 0 < t) : |V t| ≤ 1/t := by
+  have hv := V_sum ht
+  have he := heat_sum ht
+  have hp := Real.exp_pos (-t)
+  have hl := Real.exp_lt_one_iff.mpr (neg_neg_of_pos ht)
+  have hs : (∑' n, heat n t) = (1-exp (-t))⁻¹ := by
+    simp only [heat_pow]
+    exact tsum_geometric_of_lt_one hp.le hl
+  have hm := norm_tsum_le_tsum_norm hv.norm
+  rw [hv.norm.tsum_eq_zero_add] at hm
+  rw [he.tsum_eq_zero_add] at hs
+  have h0 : heat 0 t = 1 := by simp [heat]
+  have hv0 : vterm 0 t = 0 := by simp [vterm]
+  have hs1 : (∑' n : ℕ, heat (n+1) t) ≤ 1/t := by
+    rw [h0] at hs
+    have hh : exp (-t) / (1-exp (-t)) ≤ 1/t := by
+      rw [div_le_div_iff₀ (sub_pos.mpr hl) ht]
+      have ha := mul_le_mul_of_nonneg_left (Real.add_one_le_exp t) hp.le
+      rw [← Real.exp_add, neg_add_cancel, Real.exp_zero] at ha
+      linarith
+    have h1 : (1-exp (-t))⁻¹ - 1 = exp (-t)/(1-exp (-t)) := by
+      have : 1-exp (-t) ≠ 0 := sub_ne_zero.mpr hl.ne'
+      field_simp
+      ring
+    linarith
+  have htail := (summable_nat_add_iff 1).mpr hv.norm
+  have hh := htail.tsum_le_tsum (fun n => term_le_heat (n+1) t) ((summable_nat_add_iff 1).mpr he)
+  rw [hv0, norm_zero, zero_add, Real.norm_eq_abs] at hm
+  exact hm.trans (hh.trans hs1)
+
+theorem F_series {t : ℝ} (ht : 0 < t) :
+    F t = ∑' n, (liouville n : ℝ) * heat n t := by
+  have hs : Summable (fun n => (liouville n : ℝ) * heat n t) := by
+    apply Summable.of_norm_bounded (heat_sum ht)
+    intro n
+    have hp : 0 ≤ heat n t := (Real.exp_pos _).le
+    rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg hp]
+    exact mul_le_of_le_one_left hp (liouville_abs n)
+  rw [hs.tsum_eq_zero_add]
+  simp only [map_zero, Int.cast_zero, zero_mul, zero_add, F, G, ← tsum_mul_left]
+  refine tsum_congr fun n => ?_
+  rw [liouville_succ, heat_pow, pow_succ]
+  ring
+
+theorem hasDerivAt_V {t : ℝ} (ht : 0 < t) : HasDerivAt V (-F t) t := by
+  let g' (n : ℕ) (y : ℝ) := -((liouville n : ℝ) * heat n y)
+  have hd (n : ℕ) (y : ℝ) : HasDerivAt (vterm n) (g' n y) y := by
+    rcases eq_or_ne n 0 with rfl|hn
+    · simp [vterm, g', hasDerivAt_const]
+    have h := (((hasDerivAt_id' y).const_mul (-(n:ℝ))).exp).const_mul ((liouville n : ℝ)/n)
+    convert! h using 1
+    unfold g' heat
+    have hN : (n:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn
+    field_simp
+    ring
+  have hbound (n : ℕ) (y : ℝ) (hy : y ∈ Ioi (t/2)) : ‖g' n y‖ ≤ heat n (t/2) := by
+    have hp : 0 ≤ heat n y := (Real.exp_pos _).le
+    rw [g', norm_neg, Real.norm_eq_abs, abs_mul, abs_of_nonneg hp]
+    refine (mul_le_of_le_one_left hp (liouville_abs n)).trans ?_
+    exact Real.exp_le_exp.mpr (mul_le_mul_of_nonpos_left (le_of_lt hy)
+      (neg_nonpos.mpr (Nat.cast_nonneg n)))
+  have ht2 : t ∈ Ioi (t/2) := by exact half_lt_self ht
+  rw [F_series ht, ← tsum_neg]
+  exact hasDerivAt_tsum_of_isPreconnected (g := vterm) (g' := g') (heat_sum (half_pos ht))
+    isOpen_Ioi isPreconnected_Ioi (fun n y _ => hd n y) hbound ht2 (V_sum ht) ht2
+
+theorem majorant_mono {a C : ℝ} (ha : 0 < a)
+    (hu : ∀ x : ℝ, 0 < x → F x ≤ C * x ^ (a-1)) :
+    MonotoneOn (fun x : ℝ => V x + C/a * x^a) (Ioi 0) := by
+  have hd (x : ℝ) (hx : 0 < x) :
+      HasDerivAt (fun u : ℝ => V u + C/a * u^a) (-F x + C * x ^ (a-1)) x := by
+    have h := (hasDerivAt_V hx).add
+      ((Real.hasDerivAt_rpow_const (p := a) (Or.inl hx.ne')).const_mul (C/a))
+    rw [← mul_assoc, div_mul_cancel₀ _ ha.ne'] at h
+    exact h
+  refine monotoneOn_of_hasDerivWithinAt_nonneg (f' := fun x => -F x + C * x ^ (a-1))
+    (convex_Ioi _) (fun x hx => (hd x hx).continuousAt.continuousWithinAt)
+    (fun x hx => (hd x (interior_subset hx)).hasDerivWithinAt) ?_
+  intro x hx
+  linarith [hu x (interior_subset hx)]
+
+#print axioms hasDerivAt_V
+#print axioms majorant_mono
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter ArithmeticFunction Asymptotics Set MeasureTheory
+open scoped Topology
+
+def Lsum (s : ℂ) := ∑' n : ℕ, 1 / (n:ℂ)^s * (liouville n : ℂ)
+
+theorem Lsum_mul {s : ℂ} (hs : 1 < s.re) :
+    riemannZeta s * Lsum s = riemannZeta (2*s) := by
+  let f (n : ℕ) := 1 / (n:ℂ)^s
+  have hf : Summable f := Complex.summable_one_div_nat_cpow.mpr hs
+  have h0 : f 0 = 0 := by
+    simp [f, Complex.zero_cpow (Complex.ne_zero_of_one_lt_re hs)]
+  have hmul (a b : ℕ) : f (a*b) = f a * f b := by
+    simp only [f, Nat.cast_mul, Complex.natCast_mul_natCast_cpow, one_div, mul_inv]
+  have hg : Summable (fun n : ℕ => f n * (liouville n : ℂ)) := by
+    apply Summable.of_norm_bounded hf.norm
+    intro n
+    rw [norm_mul, ← Complex.ofReal_intCast, Complex.norm_real, Real.norm_eq_abs]
+    exact mul_le_of_le_one_right (norm_nonneg _) (liouville_abs _)
+  have hsum : Summable (fun p : ℕ × ℕ => f (p.1*p.2) * (liouville p.2 : ℂ)) := by
+    simp only [hmul, mul_assoc]
+    exact summable_mul_of_summable_norm hf.norm hg.norm
+  have hs2 : 1 < (2*s).re := by rw [two_mul, add_re]; linarith
+  rw [zeta_eq_tsum_one_div_nat_cpow hs, Lsum, zeta_eq_tsum_one_div_nat_cpow hs2]
+  calc
+    _ = ∑' a : ℕ, ∑' b : ℕ, f (a*b) * (liouville b : ℂ) := by
+      change (∑' n, f n) * (∑' n, f n * (liouville n : ℂ)) = _
+      simp only [hmul, mul_assoc, tsum_mul_left, tsum_mul_right]
+    _ = ∑' k : ℕ, f (k*k) := square_transfer f h0 hsum
+    _ = _ := by
+      refine tsum_congr fun k => ?_
+      rw [f, Nat.cast_mul, Complex.natCast_mul_natCast_cpow, two_mul]
+      rcases eq_or_ne k 0 with rfl|hk
+      · simp [Complex.zero_cpow (Complex.ne_zero_of_one_lt_re hs),
+              Complex.zero_cpow (Complex.ne_zero_of_one_lt_re (show 1 < (s+s).re by
+                rw [add_re]; linarith))]
+      · rw [Complex.cpow_add _ _ (Nat.cast_ne_zero.mpr hk)]
+
+def J (s : ℂ) := mellin (fun x : ℝ => (V x : ℂ)) (s - 1)
+
+theorem J_eq {s : ℂ} (hs : 1 < s.re) : J s = Gamma (s-1) * Lsum s := by
+  have hpos : 0 < (s-1).re := by rw [sub_re, one_re]; linarith
+  let a (i : ℕ) : ℂ := (liouville i : ℂ)/i
+  have ha (i : ℕ) : a i = 0 ∨ 0 < (i : ℝ) := by
+    rcases eq_or_ne i 0 with rfl|hi
+    · left; simp [a]
+    · exact Or.inr (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hi))
+  have hf (t : ℝ) (ht : t ∈ Ioi (0:ℝ)) :
+      HasSum (fun i => a i * (Real.exp (-(i:ℝ)*t) : ℂ)) (V t : ℂ) := by
+    simpa only [vterm, heat, Complex.ofReal_mul, Complex.ofReal_div, Complex.ofReal_intCast,
+      Complex.ofReal_natCast, a, V] using Complex.hasSum_ofReal.mpr (V_sum ht).hasSum
+  have habs : Summable (fun i : ℕ => ‖a i‖ / (i:ℝ) ^ (s-1).re) := by
+    refine Summable.of_nonneg_of_le (fun i => by positivity) ?_
+      (Real.summable_one_div_nat_rpow.mpr hs)
+    intro i
+    rcases eq_or_ne i 0 with rfl|hi
+    · simp [a, Real.zero_rpow hpos.ne', Real.zero_rpow (show s.re ≠ 0 by linarith)]
+    have hi' : (i:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hi
+    have he : (i:ℝ)^s.re = (i:ℝ) * (i:ℝ)^(s-1).re := by
+      rw [mul_comm, ← Real.rpow_add_one hi', sub_re, one_re, sub_add_cancel]
+    rw [a, norm_div, Complex.norm_natCast, div_div]
+    rw [← Complex.ofReal_intCast, Complex.norm_real, Real.norm_eq_abs, he]
+    exact div_le_div_of_nonneg_right (liouville_abs i) (by positivity)
+  have hm := hasSum_mellin (p := fun i : ℕ => (i:ℝ)) (a := a) ha hpos hf habs
+  rw [J, ← hm.tsum_eq, Lsum, ← tsum_mul_left]
+  refine tsum_congr fun i => ?_
+  rw [Complex.ofReal_natCast]
+  rcases eq_or_ne i 0 with rfl|hi
+  · simp [a]
+  have hi' : (i:ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hi
+  have he : (i:ℂ)^s = (i:ℂ)*(i:ℂ)^(s-1) := by
+    have hb := Complex.cpow_add (s-1) 1 hi'
+    rw [sub_add_cancel, Complex.cpow_one, mul_comm] at hb
+    exact hb
+  rw [he, a]
+  simp only [div_eq_mul_inv, mul_inv]
+  ring
+
+theorem J_product (s : ℂ) (hs : 1 < s.re) :
+    (s-1)*riemannZeta s * J s = Gamma s * riemannZeta (2*s) := by
+  have h1 : s-1 ≠ 0 := by
+    rw [sub_ne_zero]
+    rintro rfl
+    norm_num at hs
+  have he := Complex.Gamma_add_one (s-1) h1
+  rw [sub_add_cancel] at he
+  rw [J_eq hs, ← Lsum_mul hs, he]
+  ring
+
+def VEstimate (a : ℝ) : Prop := ∃ C : ℝ, ∀ t : ℝ, 0 < t → |V t| ≤ C * t ^ a
+
+theorem J_diff {a : ℝ} (hV : VEstimate a) :
+    DifferentiableOn ℂ J (band (1-a)) := by
+  obtain ⟨C,hC⟩ := hV
+  let f : ℝ → ℂ := fun t => (V t : ℂ)
+  have hfc : LocallyIntegrableOn f (Ioi 0) := by
+    refine ContinuousOn.locallyIntegrableOn ?_ measurableSet_Ioi
+    intro x hx
+    exact (Complex.continuous_ofReal.continuousAt.comp (hasDerivAt_V hx).continuousAt).continuousWithinAt
+  have top : f =O[atTop] (fun t : ℝ => t ^ (-(1:ℝ))) := by
+    refine Asymptotics.IsBigO.of_bound 1 ?_
+    filter_upwards [eventually_gt_atTop (0:ℝ)] with t ht
+    simp only [f, Complex.norm_real, Real.norm_eq_abs, Real.rpow_neg_one, one_mul,
+      abs_of_pos (inv_pos.mpr ht)]
+    simpa only [one_div] using V_envelope ht
+  have bot : f =O[𝓝[>] (0:ℝ)] (fun t : ℝ => t ^ (-(-a))) := by
+    refine Asymptotics.IsBigO.of_bound C ?_
+    filter_upwards [self_mem_nhdsWithin] with t ht
+    change 0 < t at ht
+    rw [neg_neg, Real.norm_eq_abs, abs_of_pos (Real.rpow_pos_of_pos ht a)]
+    simpa only [f, Complex.norm_real, Real.norm_eq_abs] using hC t ht
+  intro s hs
+  have h1 : 1-a < s.re := hs.1
+  have h2 : s.re < 2 := hs.2
+  have ha : (s-1).re < 1 := by rw [sub_re, one_re]; linarith
+  have hb : -a < (s-1).re := by rw [sub_re, one_re]; linarith
+  exact ((mellin_differentiableAt_of_isBigO_rpow hfc top ha bot hb).comp s
+    (differentiableAt_id.sub_const 1)).differentiableWithinAt
+
+theorem right_of_V {a : ℝ} (ha : 0 < a) (ha' : a ≤ 1/2) (hv : VEstimate a)
+    (s : ℂ) (hs : 1-a < s.re) : riemannZeta s ≠ 0 :=
+  right_of_product (by linarith) (by linarith) J (J_diff hv) J_product s hs
+
+theorem RH_of_V (hv : ∀ m : ℕ, 2 ≤ m → VEstimate (alpha m)) : RiemannHypothesis := by
+  refine RH_of_right fun s hs => ?_
+  have hp : 0 < 2*s.re-1 := by linarith
+  obtain ⟨m,hm⟩ := exists_nat_gt (max 1 (1/(2*s.re-1)))
+  have hm1 : (1:ℝ) < m := (le_max_left _ _).trans_lt hm
+  have hm2 : 2 ≤ m := by
+    have : 1 < m := by exact_mod_cast hm1
+    omega
+  have hh := (div_lt_iff₀ hp).mp ((le_max_right _ _).trans_lt hm)
+  obtain ⟨ha,ha'⟩ := alpha_range hm2
+  apply right_of_V ha ha'.le (hv m hm2)
+  rw [sub_lt_comm, alpha]
+  apply (lt_div_iff₀ (by positivity : 0 < (2:ℝ)*m)).mpr
+  nlinarith
+
+#print axioms Lsum_mul
+#print axioms J_eq
+#print axioms J_product
+#print axioms J_diff
+#print axioms RH_of_V
 end RoundTwo
 end
