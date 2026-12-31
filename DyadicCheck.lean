@@ -12582,6 +12582,7 @@ theorem osc_estimate (h : Large b M) (hn : M^4 ≤ N) (hn' : N ≤ (2*M)^4)
   refine (shifted_error (by linarith) hx hU).trans (add_le_add ?_ le_rfl)
   rw [le_div_iff₀ (by positivity)]
   have hv := bilinear_saving h hx hu hL hU
+  have ho : 0 < order (128*b) := by omega
   have hp : 4*order (128*b)^2 ≠ 0 := by positivity
   apply (pow_le_pow_iff_left₀ (by positivity) (by positivity) hp).mp
   rw [mul_pow]
@@ -12638,7 +12639,7 @@ theorem choose_band (hm : 16 ≤ M) (hn : M^4 ≤ N) (hn' : N ≤ (2*M)^4)
   exact mul_le_mul_of_nonneg_right h1 (by positivity)
 
 theorem scale_order {A : ℝ} (hk : b ≤ K) (hA : 10^20 ≤ A) :
-    20*(↑(4*order (128*b)^2):ℝ) ≤ (↑(12*b^2):ℝ)*(A*(K:ℝ)^2) := by
+    20*(↑(4*order (128*b)^2 : ℕ):ℝ) ≤ (↑(12*b^2 : ℕ):ℝ)*(A*(K:ℝ)^2) := by
   have he : (b:ℝ) ≤ K := by exact_mod_cast hk
   rw [order_value]
   push_cast
@@ -12675,7 +12676,7 @@ namespace Moment
 variable {b K N M : ℕ} {A T q : ℝ}
 
 theorem scale_exponent (hq : 32 ≤ q) (hm : 16 ≤ M) (hn' : N ≤ (2*M)^4)
-    (h : 20*(↑(4*order (128*b)^2):ℝ) ≤ (↑(12*b^2):ℝ)*q) :
+    (h : 20*(↑(4*order (128*b)^2 : ℕ):ℝ) ≤ (↑(12*b^2 : ℕ):ℝ)*q) :
     (((N:ℝ)^(2*(1/q)))^2)^(4*order (128*b)^2) ≤ (M:ℝ)^(12*b^2) := by
   have h0 : 0 < q := by linarith
   have hm1 : 1 ≤ (M:ℝ) := by exact_mod_cast (show 1 ≤ M by omega)
@@ -12683,8 +12684,8 @@ theorem scale_exponent (hq : 32 ≤ q) (hm : 16 ≤ M) (hn' : N ≤ (2*M)^4)
   refine (Real.rpow_le_rpow (by positivity) (fifth hm hn') (by positivity)).trans ?_
   rw [← Real.rpow_natCast_mul (by positivity),← Real.rpow_natCast _ (12*b^2)]
   apply Real.rpow_le_rpow_of_exponent_le hm1
-  rw [show (↑(5:ℕ):ℝ)*(2*(1/q)*(↑(2:ℕ):ℝ)*↑(4*order (128*b)^2)) =
-    20*(↑(4*order (128*b)^2):ℝ)/q by push_cast;ring]
+  rw [show (↑(5:ℕ):ℝ)*(2*(1/q)*(↑(2:ℕ):ℝ)*↑(4*order (128*b)^2 : ℕ)) =
+    20*(↑(4*order (128*b)^2 : ℕ):ℝ)/q by push_cast;ring]
   exact (div_le_iff₀ h0).mpr h
 
 theorem high_sum (hM : height (128*K) ^ budget K ≤ M)
@@ -12948,8 +12949,8 @@ theorem logSize_tight (ht : 1 ≤ T) : logSize T ≤ logSize 1 + 2*Real.log T :=
     (by linarith : 1+2*(T+1) ≤ (1+2*(1+1))*T)
   rw [Real.log_mul (by norm_num) h0.ne'] at hh
   unfold logSize logMax diskMax
-  rw [Real.log_mul (by positivity) (by positivity),Real.log_pow,
-    Real.log_mul (by positivity) (by positivity),Real.log_pow]
+  rw [Real.log_mul (by positivity) (by positivity),Real.log_pow]
+  conv_rhs => rw [Real.log_mul (by positivity) (by positivity),Real.log_pow]
   norm_num at hh ⊢
   linarith
 
@@ -13243,5 +13244,203 @@ end Moment
 #print axioms Moment.rung_nat
 #print axioms Moment.rung_exists
 #print axioms Moment.select_scale
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {x U y z : ℝ} {K : ℕ}
+
+def scale (x : ℝ) := ((Real.log x)^2 * Real.log (Real.log x))^(1/3:ℝ)
+
+theorem scale_pos (hh : 1 ≤ Real.log x) (hl : 1 ≤ Real.log (Real.log x)) :
+    0 < scale x := by
+  unfold scale
+  positivity
+
+theorem scale_cube (hl : 1 ≤ Real.log (Real.log x)) :
+    scale x ^ 3 = (Real.log x)^2 * Real.log (Real.log x) := by
+  rw [scale,← Real.rpow_mul_natCast (by positivity)]
+  norm_num
+
+theorem cube_ineq (hu : 1 ≤ U) (hy : 1 ≤ y) (hz : 1 ≤ z)
+    (hh : y ≤ 16*U*(K:ℝ)^3*(1+z)) :
+    (1+y)^3 ≤ (64*U*K)^3 * (y^2*z) := by
+  have hp := zero_lt_one.trans_le hu
+  have h1 : y ≤ 32*U*(K:ℝ)^3*z := by
+    linarith only [hh,mul_le_mul_of_nonneg_left hz
+      (by positivity : (0:ℝ) ≤ 16*U*(K:ℝ)^3)]
+  calc
+    _ ≤ (2*y)^3 := pow_le_pow_left₀ (by positivity) (by linarith) _
+    _ = (8*y^2)*y := by ring
+    _ ≤ (8*y^2)*(32*U*(K:ℝ)^3*z) := mul_le_mul_of_nonneg_left h1 (by positivity)
+    _ = 256*U*((K:ℝ)^3*y^2*z) := by ring
+    _ ≤ 64^3*U^3*((K:ℝ)^3*y^2*z) := by
+      refine mul_le_mul_of_nonneg_right ?_ (by positivity)
+      linarith [le_self_pow₀ hu (by decide : (3:ℕ) ≠ 0)]
+    _ = _ := by ring
+
+theorem scale_ineq (hu : 1 ≤ U) (hy : 1 ≤ Real.log x)
+    (hz : 1 ≤ Real.log (Real.log x))
+    (hh : Real.log x ≤ 16*U*(K:ℝ)^3*(1+Real.log (Real.log x))) :
+    1+Real.log x ≤ 64*U*K*scale x := by
+  have h := cube_ineq hu hy hz hh
+  have hp := scale_pos hy hz
+  apply (pow_le_pow_iff_left₀ (by positivity) (by positivity) (by decide : (3:ℕ) ≠ 0)).mp
+  rwa [mul_pow,scale_cube hz]
+
+def uniformRate (U : ℝ) := logRateConst phaseWidth / (64*U)
+
+theorem rate_ineq (hu : 1 ≤ U) (hx : 1 ≤ x) (hy : 1 ≤ Real.log x)
+    (hz : 1 ≤ Real.log (Real.log x))
+    (hh : Real.log x ≤ 16*U*(K:ℝ)^3*(1+Real.log (Real.log x))) :
+    uniformRate U*x/scale x ≤ logRateConst (phaseWidth*K)*x/(1+Real.log x) := by
+  have h := scale_ineq hu hy hz hh
+  have hp := scale_pos hy hz
+  have hc := logRateConst_pos phaseWidth_pos
+  have he : logRateConst (phaseWidth*K) = logRateConst phaseWidth*K := by
+    unfold logRateConst
+    ring
+  rw [he,uniformRate,div_mul_eq_mul_div,div_div,div_le_div_iff₀ (by positivity) (by positivity)]
+  linarith only [mul_le_mul_of_nonneg_left h
+    (by positivity : 0 ≤ logRateConst phaseWidth*x)]
+
+end Moment
+
+#print axioms Moment.scale_pos
+#print axioms Moment.scale_cube
+#print axioms Moment.cube_ineq
+#print axioms Moment.scale_ineq
+#print axioms Moment.rate_ineq
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Filter Moment
+
+theorem dyadic_power_rate :
+    ∃ k : ℝ, 0 < k ∧ ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, ∀ N : ℕ, 2^h ≤ N →
+      |(D h N : ℝ) / (B h N : ℝ)| ≤
+        Real.exp (-(k*h/(((Real.log h)^2 * Real.log (Real.log h))^(1/3:ℝ)))) := by
+  obtain ⟨U,hu,hw⟩ := sharp_bands
+  obtain ⟨R,hR⟩ := eventually_atTop.1 uniform_rows
+  have hr : Tendsto (fun h : ℕ => Real.log (h:ℝ)) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  obtain ⟨P,hP⟩ := eventually_atTop.1 ((hr.eventually_ge_atTop U).and
+    ((Real.tendsto_log_atTop.comp hr).eventually_ge_atTop 1))
+  have hp := logRateConst_pos phaseWidth_pos
+  refine ⟨uniformRate U,by unfold uniformRate;positivity,max 1 (max R P),by omega,?_⟩
+  intro h hh N hN
+  have hx : (1:ℝ) ≤ h := by exact_mod_cast (show 1 ≤ h by omega)
+  have ht : 0 < (h:ℝ) := zero_lt_one.trans_le hx
+  obtain ⟨hy,hz⟩ := hP h (by omega)
+  obtain ⟨n,hk,hl,he⟩ := select_scale hu (x := (h:ℝ)) hy
+  let K := (2:ℕ)^n
+  let W : Band (phaseWidth*K) := ⟨startHeight U K,(Real.exp_pos _).le,hw n⟩
+  have hc : phaseWidth ≤ phaseWidth*K :=
+    le_mul_of_one_le_right phaseWidth_pos.le (by exact_mod_cast hk)
+  have ha : W.L ≤ (h:ℝ) := (Real.le_log_iff_exp_le ht).mp hl
+  exact (hR h (by omega) _ hc W ha N hN).trans
+    (Real.exp_le_exp.mpr (neg_le_neg (rate_ineq hu hx (hu.trans hy) hz he)))
+
+#check dyadic_power_rate
+
+#print axioms dyadic_power_rate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {r s m h C : ℕ} {k : ℝ}
+
+theorem exponent_integer (hC : Real.log 2 ≤ k*C) (hk : 0 < k)
+    (hh : 1 ≤ Real.log h) (hl : 1 ≤ Real.log (Real.log h))
+    (hm : scale h ≤ m) :
+    (2:ℝ)^h * Real.exp (-(k*h/scale h))^(C*m) ≤ 1 := by
+  have hp := scale_pos hh hl
+  have h1 : Real.log 2*scale h ≤ k*C*m :=
+    (mul_le_mul_of_nonneg_right hC hp.le).trans
+      (mul_le_mul_of_nonneg_left hm (by positivity))
+  rw [← Real.log_le_log_iff (by positivity) (by norm_num),Real.log_mul (by positivity)
+    (by positivity),Real.log_pow,Real.log_pow,Real.log_exp,Real.log_one,Nat.cast_mul]
+  field_simp
+  linarith only [mul_le_mul_of_nonneg_right h1 (Nat.cast_nonneg (α := ℝ) h),h1]
+
+theorem power_log_le (hh : 1 ≤ Real.log h) (hr : h ≤ 2^r) : Real.log h ≤ r := by
+  have h0 : 0 < (h:ℝ) := by
+    by_contra! hn
+    rw [show (h:ℝ)=0 by linarith [Nat.cast_nonneg (α := ℝ) h],Real.log_zero] at hh
+    linarith
+  have ht := Real.log_le_log h0 (show (h:ℝ) ≤ (2:ℝ)^r by exact_mod_cast hr)
+  rw [Real.log_pow] at ht
+  exact ht.trans (mul_le_of_le_one_right (by positivity) (by linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 2)]))
+
+theorem scale_integer (hh : 1 ≤ Real.log h) (hl : 1 ≤ Real.log (Real.log h))
+    (hr : h ≤ 2^r) (hs : r ≤ 2^s) (hm : r^2*s ≤ m^3) : scale h ≤ m := by
+  have ha := power_log_le hh hr
+  have hb : Real.log (Real.log h) ≤ s := by
+    have ht := Real.log_le_log (zero_lt_one.trans_le hh)
+      (ha.trans (by exact_mod_cast hs : (r:ℝ) ≤ (2:ℝ)^s))
+    rw [Real.log_pow] at ht
+    exact ht.trans (mul_le_of_le_one_right (by positivity) (by linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 2)]))
+  apply (pow_le_pow_iff_left₀ (scale_pos hh hl).le (by positivity) (by decide : (3:ℕ) ≠ 0)).mp
+  rw [scale_cube hl]
+  refine le_trans ?_ (by exact_mod_cast hm : (r:ℝ)^2*s ≤ (m:ℝ)^3)
+  gcongr
+
+end Moment
+
+#print axioms Moment.exponent_integer
+#print axioms Moment.power_log_le
+#print axioms Moment.scale_integer
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Filter Moment
+
+theorem dyadic_cubic_integer_rate :
+    ∃ C H : ℕ, 1 ≤ C ∧ 1 ≤ H ∧ ∀ h ≥ H, ∀ r s m : ℕ, h ≤ 2^r → r ≤ 2^s →
+      r^2*s ≤ m^3 → ∀ N : ℕ, 2^h ≤ N →
+        (2:ℤ)^h * |D h N|^(C*m) ≤ (B h N)^(C*m) := by
+  obtain ⟨k,hk,H,hH,hb⟩ := dyadic_power_rate
+  obtain ⟨C,hC⟩ := exists_nat_gt (Real.log 2 / k)
+  have h2 := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  have hc : 0 < C := Nat.cast_pos (α := ℝ) |>.mp (lt_trans (by positivity) hC)
+  have hr : Tendsto (fun h : ℕ => Real.log (h:ℝ)) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  obtain ⟨M,hM⟩ := eventually_atTop.1 ((hr.eventually_ge_atTop 1).and
+    ((Real.tendsto_log_atTop.comp hr).eventually_ge_atTop 1))
+  refine ⟨C,max H M,hc,by omega,?_⟩
+  intro h hh r s m hu hv hw N hN
+  have h' := hb h (by omega) N hN
+  have h0 : 0 < N := (by positivity : 0 < 2^h).trans_le hN
+  have hp : 0 < (B h N:ℝ) := by
+    obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero h0.ne'
+    rw [B_cast]
+    exact baseRow_pos _ _
+  obtain ⟨hl,hll⟩ := hM h (by omega)
+  have hg : Real.log 2 ≤ k*C := ((div_lt_iff₀ hk).mp hC).le.trans_eq (mul_comm _ _)
+  have he := exponent_integer hg hk hl hll (scale_integer hl hll hu hv hw)
+  have hd := (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (abs_nonneg _) h' (C*m))
+    (by positivity : (0:ℝ) ≤ 2^h)).trans he
+  rw [abs_div,abs_of_pos hp,div_pow,← mul_div_assoc,div_le_one (by positivity)] at hd
+  exact_mod_cast hd
+
+#check dyadic_cubic_integer_rate
+
+#print axioms dyadic_cubic_integer_rate
 end RoundTwo
 end
