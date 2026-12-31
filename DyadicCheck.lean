@@ -61,6 +61,7 @@ import Mathlib.Algebra.BigOperators.Associated
 import Mathlib.Data.Fintype.Perm
 import Mathlib.NumberTheory.Bertrand
 import Mathlib.Analysis.MeanInequalities
+import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -11819,7 +11820,7 @@ theorem cost_nonneg (r : ℕ) (w : ℝ) : 0 ≤ cost r w :=
 
 theorem cost_max (hr : 1 ≤ r) (w : ℝ) : cost r w ≤ 9*(r:ℝ)^2 := by
   unfold cost
-  refine (sum_le_sum (fun i _ => geometric_max hr (w*i))).trans ?_
+  refine (sum_le_sum (fun (i : ℤ) _ => geometric_max hr (w*i))).trans ?_
   rw [sum_const,nsmul_eq_mul,span_card]
   calc
     _ ≤ 3*(r:ℝ)*(3*r) := mul_le_mul_of_nonneg_right
@@ -11858,7 +11859,7 @@ theorem outside_span (hQ : 1 ≤ Q) (hy : y ∉ spanZ (r/Q)) : (r:ℝ) ≤ |(y:�
   rw [← Int.cast_abs,← Nat.cast_natAbs]
   exact_mod_cast h.le
 
-theorem geometric_good (hQ : 1 ≤ Q) (hw : |w|*r ≤ 1/2) (hL : (Q:ℝ)^2 ≤ |w|*(r:ℝ)^2)
+theorem geometric_good (hQ : 1 ≤ Q) (hw : |w| * r ≤ 1/2) (hL : (Q:ℝ)^2 ≤ |w| * (r:ℝ)^2)
     (hy : y ∈ spanZ r) (ho : y ∉ spanZ (r/Q)) :
     ‖geometric r (w*y)‖ * Q ≤ 4*r := by
   have hb : |w*y| ≤ 1/2 := by
@@ -11891,8 +11892,8 @@ theorem small_card (hq : Q ≤ r) :
     omega
   exact_mod_cast hr
 
-theorem cost_gain (hQ : 1 ≤ Q) (hq : Q ≤ r) (hw : |w|*r ≤ 1/2)
-    (hL : (Q:ℝ)^2 ≤ |w|*(r:ℝ)^2) :
+theorem cost_gain (hQ : 1 ≤ Q) (hq : Q ≤ r) (hw : |w| * r ≤ 1/2)
+    (hL : (Q:ℝ)^2 ≤ |w| * (r:ℝ)^2) :
     cost r w * Q ≤ 21*(r:ℝ)^2 := by
   have hr := hQ.trans hq
   unfold cost
@@ -11949,11 +11950,12 @@ theorem band_size (b : ℕ) : (band b).card = 4*b := by
       omega
     · intro j hj
       rw [mem_range] at hj
-      refine ⟨⟨j+48*b,by omega⟩,(band_mem _).mpr ?_,?_⟩ <;> simp <;> omega
+      refine ⟨⟨j+48*b,by omega⟩,(band_mem _).mpr ?_,?_⟩ <;> simp
+      omega
   rwa [card_range] at h
 
 def Good (s M Q j : ℕ) (w : ℝ) : Prop :=
-  Q ≤ s*M^j ∧ |w|*(↑(s*M^j):ℝ) ≤ 1/2 ∧ (Q:ℝ)^2 ≤ |w|*(↑(s*M^j):ℝ)^2
+  Q ≤ s*M^j ∧ |w| * (↑(s*M^j):ℝ) ≤ 1/2 ∧ (Q:ℝ)^2 ≤ |w| * (↑(s*M^j):ℝ)^2
 
 def fee (s : ℕ) : ℝ := 21*(s:ℝ)^2
 
@@ -11974,7 +11976,7 @@ theorem prod_cost (hs : 1 ≤ s) (hM : 1 ≤ M) (hQ : 1 ≤ Q)
     · have ht := h i (by assumption)
       exact cost_gain hQ ht.1 ht.2.1 ht.2.2
     · rw [mul_one]
-      refine (cost_max (by positivity) (w i)).trans ?_
+      refine (cost_max (Nat.one_le_iff_ne_zero.mpr (by positivity)) (w i)).trans ?_
       gcongr
       norm_num
   have ht := prod_le_prod (s := univ)
@@ -12044,7 +12046,7 @@ theorem power_fits (hM : (32:ℝ)^4 ≤ M) (hx : 0 ≤ x) (hu : x ≤ 32*(M:ℝ)
 theorem coeff_min (hb : 128 ≤ 3*b) (hM : (32:ℝ)^4 ≤ M)
     (hj : 1 ≤ j) (hk : j ≤ 52*b) (hs : j ≤ s^2)
     (hx : 0 < x) (hu : x ≤ 32*(M:ℝ)^4)
-    (hT : (M:ℝ)^(128*b) ≤ |T|*(M:ℝ)^128) :
+    (hT : (M:ℝ)^(128*b) ≤ |T| * (M:ℝ)^128) :
     (↑(M^(4*b)):ℝ)^2 ≤ |coeff T x j| * (↑(s*M^j):ℝ)^2 := by
   have hm : 1 ≤ (M:ℝ) := by linarith
   have he : (M:ℝ)^(8*b+117*b) ≤ |T| := by
@@ -12069,5 +12071,364 @@ end Moment
 #print axioms Moment.coeff_max
 #print axioms Moment.power_fits
 #print axioms Moment.coeff_min
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {b d M : ℕ}
+
+def budget (b : ℕ) := 10^22*b^2
+
+def Large (b M : ℕ) : Prop :=
+  10^8 ≤ b ∧ height (128*b) ^ budget b ≤ M
+
+theorem large_degree (h : Large b M) : 10000000000 ≤ 128*b := by
+  have := h.1
+  norm_num at this
+  omega
+
+theorem large_base (h : Large b M) : (32:ℝ)^4 ≤ M := by
+  have hd := large_degree h
+  have hb := h.1
+  have he : 1 ≤ budget b := by
+    have hb' : 0 < b := by norm_num at hb;omega
+    unfold budget
+    exact Nat.one_le_iff_ne_zero.mpr (by positivity)
+  have h0 : 32^4 ≤ height (128*b) := by unfold height; norm_num; omega
+  have ht : 32^4 ≤ M := h0.trans ((le_self_pow₀ (by omega) (by omega : budget b ≠ 0)).trans h.2)
+  exact_mod_cast ht
+
+theorem order_range (hd : 10000000000 ≤ d) :
+    d ≤ order d ∧ 2*order d ≤ height d ^ 3 := by
+  rw [order_value]
+  have h1 : d ≤ d^2 := by nlinarith
+  refine ⟨by omega,?_⟩
+  calc
+    _ = 100000 * d^2 := by ring
+    _ ≤ d*d^2 := Nat.mul_le_mul_right _ (by omega)
+    _ = d^3 := by ring
+    _ ≤ _ := Nat.pow_le_pow_left (by unfold height;omega) _
+
+theorem large_order (h : Large b M) : 2*(order (128*b):ℝ) ≤ M := by
+  have hb : 1 ≤ b := by have := h.1;norm_num at this;omega
+  have h0 : 3 ≤ budget b := by
+    have := one_le_pow₀ hb (n:=2)
+    unfold budget
+    norm_num
+    omega
+  have hs := (order_range (large_degree h)).2
+  have ht := hs.trans ((Nat.pow_le_pow_right (by unfold height;omega) h0).trans h.2)
+  exact_mod_cast ht
+
+theorem fee_limit (hd : 10000000000 ≤ d) :
+    fee (order d) ≤ (height d:ℝ)^9 := by
+  have hs : order d ≤ height d^3 := by have := (order_range hd).2;omega
+  have ht : 21 ≤ height d^3 := by have := order_range hd;omega
+  unfold fee
+  have he : 21 * order d^2 ≤ height d^9 := by
+    calc
+      _ ≤ height d^3 * (height d^3)^2 := by gcongr
+      _ = _ := by ring
+  exact_mod_cast he
+
+theorem budget_room (hb : 1 ≤ b) :
+    room (128*b)*(2*last (128*b)+1)*2+9*(128*b) ≤ budget b * b^2 := by
+  have h1 : b ≤ b^4 := le_self_pow₀ hb (by decide)
+  have h2 : b^3 ≤ b^4 := Nat.pow_le_pow_right hb (by decide)
+  unfold last room budget
+  nlinarith only [h1,h2,Nat.zero_le (b^4)]
+
+theorem budget_paid (h : Large b M) :
+    stage (128*b) (last (128*b)) ^ 2 * fee (order (128*b)) ^ (128*b) ≤ (M:ℝ)^(b^2) := by
+  have hb : 1 ≤ b := by have := h.1;norm_num at this;omega
+  let d := 128*b
+  have hd := large_degree h
+  have hm : (height d:ℝ)^budget b ≤ M := by exact_mod_cast h.2
+  have hh := height_two d
+  change stage d (last d) ^ 2 * fee (order d) ^ d ≤ _
+  refine (mul_le_mul_of_nonneg_left
+    (pow_le_pow_left₀ (by unfold fee; positivity) (fee_limit hd) d) (sq_nonneg _)).trans ?_
+  rw [stage,charge,← pow_mul _ (room d),← pow_mul,← pow_mul,← pow_add]
+  refine (pow_le_pow_right₀ (by linarith : 1 ≤ (height d:ℝ)) (budget_room hb)).trans ?_
+  rw [pow_mul]
+  exact pow_le_pow_left₀ (by positivity) hm _
+
+end Moment
+
+#print axioms Moment.large_degree
+#print axioms Moment.large_base
+#print axioms Moment.order_range
+#print axioms Moment.large_order
+#print axioms Moment.fee_limit
+#print axioms Moment.budget_room
+#print axioms Moment.budget_paid
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {b M : ℕ} {x T : ℝ}
+
+theorem large_one (h : Large b M) : 1 ≤ M := by
+  have h0 := large_base h
+  exact_mod_cast (show 1 ≤ (M:ℝ) by linarith)
+
+theorem band_good (h : Large b M) (hx : (M:ℝ)^4 ≤ x) (hu : x ≤ 32*(M:ℝ)^4)
+    (hL : (M:ℝ)^(128*b) ≤ |T| * (M:ℝ)^128) (hU : |T| ≤ (M:ℝ)^(128*b)) :
+    ∀ i ∈ band b, Good (order (128*b)) M (M^(4*b)) (i.val+1) (taylor (128*b) T x i) := by
+  intro i hi
+  rw [band_mem] at hi
+  have hd := large_degree h
+  have hs := (order_range hd).1
+  have h0 := large_one h
+  have hx0 : 0 < x := lt_of_lt_of_le (by positivity) hx
+  refine ⟨?_,coeff_max (by exact_mod_cast h0) (large_order h) (by omega) (by omega) hx hU,?_⟩
+  · refine (Nat.pow_le_pow_right h0 (by omega : 4*b ≤ i.val+1)).trans ?_
+    exact le_mul_of_one_le_left (by omega) (by omega)
+  · have hs' : order (128*b) ≤ order (128*b)^2 := le_self_pow₀ (by omega) (by decide)
+    exact coeff_min (by omega) (large_base h) (by omega) (by omega) (by omega) hx0 hu hL
+
+theorem band_cost (h : Large b M) (hx : (M:ℝ)^4 ≤ x) (hu : x ≤ 32*(M:ℝ)^4)
+    (hL : (M:ℝ)^(128*b) ≤ |T| * (M:ℝ)^128) (hU : |T| ≤ (M:ℝ)^(128*b)) :
+    (∏ i, cost (order (128*b)*M^(i.val+1)) (taylor (128*b) T x i)) * (M:ℝ)^(16*b^2)
+      ≤ fee (order (128*b)) ^ (128*b) * (M:ℝ)^(2*diag (128*b)) := by
+  have hd := large_degree h
+  have hs := (order_range hd).1
+  have ht := prod_cost (by omega) (large_one h) (one_le_pow₀ (large_one h))
+    (band b) (band_good h hx hu hL hU)
+  rwa [band_size,Nat.cast_pow,← pow_mul,show 4*b*(4*b)=16*b^2 by ring] at ht
+
+theorem excess {d : ℕ} (hd : 10000000000 ≤ d) :
+    100000*(2*diag d) ≤ 100000*(2*saving d)+7*d^2 := by
+  have h1 : 2*diag d ≤ d^2+2*d := by
+    have h0 : 2*(d*(d-1)/2) ≤ d*(d-1) := by omega
+    unfold diag
+    nlinarith only [h0,Nat.mul_le_mul_left d (Nat.sub_le d 1)]
+  have h2 : 200000*d ≤ d^2 := by nlinarith
+  have h3 : 49997*d^2 ≤ 100000*saving d := last_gain hd
+  omega
+
+theorem exp_total (hd : 10000000000 ≤ 128*b) :
+    let d := 128*b
+    let s := order d
+    8*s^2-4*s+(2*s-saving d)*2+2*diag d ≤ 8*s^2+2*b^2 := by
+  have h1 := excess hd
+  have h2 : 7*(128*b)^2 ≤ 100000*(2*b^2) := by nlinarith
+  have h3 : saving (128*b) ≤ 2*order (128*b) := by
+    rw [order_value]
+    have : saving (128*b) ≤ (128*b)^2 := gain_size le_rfl
+    omega
+  have h4 : 4*order (128*b) ≤ 8*order (128*b)^2 := by nlinarith
+  dsimp only
+  omega
+
+end Moment
+
+#print axioms Moment.band_good
+#print axioms Moment.band_cost
+#print axioms Moment.excess
+#print axioms Moment.exp_total
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {b d s a M : ℕ} {J₀ C F P Z : ℝ}
+
+theorem balance (hM : 1 ≤ M) (hJ : 0 ≤ J₀) (hP : 0 ≤ P)
+    (hZ : Z ≤ (M:ℝ)^(8*s^2-4*s)*(J₀^2*P))
+    (hj : J₀ ≤ C * (M:ℝ)^(2*s-a)) (hp : P*(M:ℝ)^(16*b^2) ≤ F*(M:ℝ)^(2*d))
+    (hf : C^2*F ≤ (M:ℝ)^(b^2))
+    (he : 8*s^2-4*s+(2*s-a)*2+2*d ≤ 8*s^2+2*b^2) :
+    Z*(M:ℝ)^(12*b^2) ≤ ((M:ℝ)^2)^(4*s^2) := by
+  have hm : 1 ≤ (M:ℝ) := by exact_mod_cast hM
+  have ht := pow_le_pow_left₀ hJ hj 2
+  have hv : Z*(M:ℝ)^(16*b^2) ≤ (M:ℝ)^(8*s^2+3*b^2) := by
+    calc
+      _ ≤ (M:ℝ)^(8*s^2-4*s)*(J₀^2*P)*(M:ℝ)^(16*b^2) := by gcongr
+      _ = (M:ℝ)^(8*s^2-4*s)*(J₀^2*(P*(M:ℝ)^(16*b^2))) := by ring
+      _ ≤ (M:ℝ)^(8*s^2-4*s)*((C*(M:ℝ)^(2*s-a))^2*(F*(M:ℝ)^(2*d))) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul ht hp (by positivity) (sq_nonneg _)) (by positivity)
+      _ = C^2*F*(M:ℝ)^(8*s^2-4*s+(2*s-a)*2+2*d) := by
+        rw [pow_add _ _ (2*d),pow_add _ _ ((2*s-a)*2),pow_mul _ (2*s-a)]
+        ring
+      _ ≤ (M:ℝ)^(b^2)*(M:ℝ)^(8*s^2-4*s+(2*s-a)*2+2*d) :=
+        mul_le_mul_of_nonneg_right hf (by positivity)
+      _ ≤ _ := by rw [← pow_add];exact pow_le_pow_right₀ hm (by omega)
+  refine le_of_mul_le_mul_right ?_ (by positivity : (0:ℝ) < (M:ℝ)^(4*b^2))
+  rw [mul_assoc,← pow_add,← pow_mul,← pow_add,show 12*b^2+4*b^2=16*b^2 by ring]
+  exact hv.trans (pow_le_pow_right₀ hm (by nlinarith))
+
+theorem bilinear_saving {T x : ℝ} (h : Large b M)
+    (hx : (M:ℝ)^4 ≤ x) (hu : x ≤ 32*(M:ℝ)^4)
+    (hL : (M:ℝ)^(128*b) ≤ |T| * (M:ℝ)^128) (hU : |T| ≤ (M:ℝ)^(128*b)) :
+    ‖bilinear (range M) (node (128*b)) (taylor (128*b) T x)‖^(4*order (128*b)^2)
+      * (M:ℝ)^(12*b^2) ≤ ((M:ℝ)^2)^(4*order (128*b)^2) := by
+  have hd := large_degree h
+  have hs := (order_range hd).1
+  have hP := band_cost h hx hu hL hU
+  have hj := (moment_bound hd M).1
+  refine balance (large_one h) ?_ ?_ (node_bound M _ (by omega)) hj hP
+    (budget_paid h) (exp_total hd)
+  · exact energy_nonneg _ _
+  · exact prod_nonneg fun _ _ => cost_nonneg _ _
+
+#check bilinear_saving
+
+end Moment
+
+#print axioms Moment.balance
+#print axioms Moment.bilinear_saving
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d M : ℕ} {x T m z : ℝ}
+
+def polyLog (d : ℕ) (z : ℝ) : ℝ := ∑ i ∈ range d, z^(i+1)/((i:ℝ)+1)
+
+theorem poly_angle (d u v : ℕ) (x T : ℝ) :
+    angle (weigh (taylor d T x) (node d u)) (node d v) =
+      T*polyLog d (-((u:ℝ)*v)/x) := by
+  unfold angle polyLog
+  rw [mul_sum,← Fin.sum_univ_eq_sum_range]
+  refine sum_congr rfl fun i _ => ?_
+  simp only [weigh,taylor,node,coeff,Int.cast_pow,Int.cast_natCast,Nat.cast_add,Nat.cast_one]
+  rw [div_pow,← neg_one_mul ((u:ℝ)*v),mul_pow,mul_pow (u:ℝ)]
+  simp only [div_eq_mul_inv,mul_inv_rev]
+  ring
+
+theorem poly_bound (hm : 2 ≤ m) (hz : |z| * m^2 ≤ 1) (hT : |T| ≤ m^d) :
+    |T*(polyLog d z + Real.log (1-z))| ≤ 1/m := by
+  have hm0 : 0 < m := by linarith
+  have hm1 : 1 ≤ m := by linarith
+  have hz1 : |z| ≤ 1/2 := by nlinarith [mul_le_mul_of_nonneg_left
+    (show (2:ℝ) ≤ m^2 by nlinarith) (abs_nonneg z)]
+  have hz2 : |z| ≤ 1/m^2 := (le_div_iff₀ (by positivity)).mpr hz
+  have he := Real.abs_log_sub_add_sum_range_le (by linarith : |z| < 1) d
+  rw [abs_mul]
+  refine (mul_le_mul hT he (abs_nonneg _) (by positivity)).trans ?_
+  rw [← mul_div_assoc,div_le_div_iff₀ (by linarith) hm0,one_mul]
+  calc
+    _ ≤ m^d * (1/m^2)^(d+1)*m := by gcongr
+    _ = 1 / m^(d+1) := by
+      rw [one_div,inv_pow,← pow_mul,show 2*(d+1)=(d+1)+(d+1) by omega,pow_add,pow_succ]
+      field_simp
+    _ ≤ 1/2 := one_div_le_one_div_of_le (by norm_num)
+      (hm.trans (le_self_pow₀ hm1 (by omega)))
+    _ ≤ _ := by linarith
+
+theorem poly_step (hM : 2 ≤ (M:ℝ)) (hx : (M:ℝ)^4 ≤ x)
+    (hT : |T| ≤ (M:ℝ)^d) {u v : ℕ} (hu : u ≤ M) (hv : v ≤ M) :
+    |(-T*Real.log x + angle (weigh (taylor d T x) (node d u)) (node d v)) -
+      (-T*Real.log (x+(u:ℝ)*v))| ≤ 1/M := by
+  have hx0 : 0 < x := lt_of_lt_of_le (by positivity) hx
+  let z := -((u:ℝ)*v)/x
+  have hz : |z| * (M:ℝ)^2 ≤ 1 := by
+    unfold z
+    rw [abs_div,abs_neg,abs_of_nonneg (by positivity : (0:ℝ) ≤ u*v),
+      abs_of_pos hx0,div_mul_eq_mul_div,div_le_iff₀ hx0,one_mul]
+    refine le_trans ?_ hx
+    calc
+      _ ≤ (M:ℝ)*M*(M:ℝ)^2 := by gcongr
+      _ = _ := by ring
+  have he : Real.log (1-z) = Real.log (x+(u:ℝ)*v) - Real.log x := by
+    rw [show 1-z = (x+(u:ℝ)*v)/x by unfold z;field_simp;ring,
+      Real.log_div (by positivity) hx0.ne']
+  have h := poly_bound hM hz hT
+  rw [he] at h
+  rw [poly_angle]
+  refine le_trans (le_of_eq ?_) h
+  unfold z
+  congr 1
+  ring
+
+end Moment
+
+#print axioms Moment.poly_angle
+#print axioms Moment.poly_bound
+#print axioms Moment.poly_step
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d M : ℕ} {x y L T : ℝ}
+
+theorem osc_exp_diff (h : |x-y| ≤ L) (hL : L ≤ 1) :
+    ‖oscExp x - oscExp y‖ ≤ 2*L := by
+  have ht : ‖((x-y:ℝ):ℂ)*Complex.I‖ = |x-y| := by
+    rw [norm_mul,Complex.norm_I,mul_one,Complex.norm_real,Real.norm_eq_abs]
+  have he : oscExp x - oscExp y = (oscExp (x-y)-1)*oscExp y := by
+    rw [sub_mul,one_mul,← osc_exp_add,sub_add_cancel]
+  rw [he,norm_mul,osc_norm,mul_one]
+  exact (Complex.norm_exp_sub_one_le (ht.le.trans (h.trans hL))).trans
+    (mul_le_mul_of_nonneg_left (ht.le.trans h) (by norm_num))
+
+def logarithmic (T : ℝ) (x : ℝ) := oscExp (-T*Real.log x)
+
+def shifted (M : ℕ) (T x : ℝ) := ∑ u ∈ range M, ∑ v ∈ range M, logarithmic T (x+(u:ℝ)*v)
+
+theorem pair_error (hM : 2 ≤ (M:ℝ)) (hx : (M:ℝ)^4 ≤ x)
+    (hT : |T| ≤ (M:ℝ)^d) {u v : ℕ} (hu : u ≤ M) (hv : v ≤ M) :
+    ‖logarithmic T x * wave (weigh (taylor d T x) (node d u)) (node d v) -
+       logarithmic T (x+(u:ℝ)*v)‖ ≤ 2*(1/(M:ℝ)) := by
+  have h : 1/(M:ℝ) ≤ 1 := (div_le_iff₀ (by positivity)).mpr (by linarith)
+  have he := osc_exp_diff (poly_step hM hx hT hu hv) h
+  rw [osc_exp_add] at he
+  exact he
+
+theorem shifted_error (hM : 2 ≤ (M:ℝ)) (hx : (M:ℝ)^4 ≤ x)
+    (hT : |T| ≤ (M:ℝ)^d) :
+    ‖shifted M T x‖ ≤ ‖bilinear (range M) (node d) (taylor d T x)‖ + 2*M := by
+  let V := bilinear (range M) (node d) (taylor d T x)
+  have he : ‖logarithmic T x * V - shifted M T x‖ ≤ 2*M := by
+    simp only [V,bilinear,packet,shifted,mul_sum,← sum_sub_distrib]
+    refine (norm_sum_le _ _).trans ?_
+    have hu (u : ℕ) (hu : u ∈ range M) :
+        ‖∑ v ∈ range M, (logarithmic T x * wave (weigh (taylor d T x) (node d u))
+          (node d v)-logarithmic T (x+(u:ℝ)*v))‖ ≤ 2 := by
+      refine (norm_sum_le _ _).trans ((sum_le_sum (fun v hv =>
+        pair_error hM hx hT (mem_range.mp hu).le (mem_range.mp hv).le)).trans ?_)
+      rw [sum_const,nsmul_eq_mul,card_range]
+      exact le_of_eq (by field_simp)
+    refine (sum_le_sum hu).trans ?_
+    rw [sum_const,nsmul_eq_mul,card_range,mul_comm]
+  have h := norm_sub_le (logarithmic T x*V) (logarithmic T x*V-shifted M T x)
+  rw [sub_sub_cancel,norm_mul,show ‖logarithmic T x‖ = 1 from osc_norm _,one_mul] at h
+  exact h.trans (add_le_add le_rfl he)
+
+end Moment
+
+#print axioms Moment.osc_exp_diff
+#print axioms Moment.pair_error
+#print axioms Moment.shifted_error
 end RoundTwo
 end
