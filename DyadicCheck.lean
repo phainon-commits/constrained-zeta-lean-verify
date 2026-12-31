@@ -49,6 +49,7 @@ import Mathlib.Analysis.Complex.Schwarz
 import Mathlib.Analysis.Complex.RemovableSingularity
 import Mathlib.Analysis.Complex.AbsMax
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import Mathlib.Data.Nat.Sqrt
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5542,5 +5543,288 @@ theorem dyadic_log_rate :
 #check dyadic_log_rate
 #print axioms zone_absorb
 #print axioms dyadic_log_rate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+def squarefreeWeight : ArithmeticFunction ℤ := liouville.pmul μ
+
+theorem squarefreeWeight_eq (n : ℕ) : squarefreeWeight n = (μ n)^2 := by
+  rw [squarefreeWeight, pmul_apply, sq]
+  by_cases hs : Squarefree n
+  · rw [liouville_apply hs.ne_zero, moebius_apply_of_squarefree hs]
+  · rw [moebius_eq_zero_of_not_squarefree hs, mul_zero, mul_zero]
+
+theorem sign_twist (f g : ArithmeticFunction ℤ) :
+    liouville.pmul (f*g) = (liouville.pmul f)*(liouville.pmul g) := by
+  ext n
+  rw [pmul_apply, mul_apply, mul_apply, mul_sum]
+  refine sum_congr rfl fun x hx => ?_
+  have he := (Nat.mem_divisorsAntidiagonal.mp hx).1
+  rw [pmul_apply, pmul_apply, ← he, liouville_apply_mul]
+  ring
+
+theorem liouville_inverse : liouville * squarefreeWeight = 1 := by
+  rw [squarefreeWeight, mul_comm]
+  have h := sign_twist μ (ζ : ArithmeticFunction ℤ)
+  rw [moebius_mul_coe_zeta, pmul_zeta] at h
+  rw [← h]
+  ext n
+  rw [pmul_apply, one_apply]
+  split
+  · subst n
+    rw [liouville_apply_one, mul_one]
+  · rw [mul_zero]
+
+def sieveCut (f : ArithmeticFunction ℤ) (K : ℕ) : ArithmeticFunction ℤ where
+  toFun n := if n ≤ K then f n else 0
+  map_zero' := by simp
+
+theorem sieveCut_apply (f : ArithmeticFunction ℤ) (K n : ℕ) :
+    sieveCut f K n = if n ≤ K then f n else 0 := rfl
+
+theorem conv_zero_prefix {f : ArithmeticFunction ℤ} {K : ℕ}
+    (hf : ∀ n ≤ K, f n = 0) (g : ArithmeticFunction ℤ) (n : ℕ) (hn : n ≤ K) :
+    (f*g) n = 0 := by
+  rw [mul_apply]
+  refine sum_eq_zero (fun x hx => ?_)
+  have he := Nat.mem_divisorsAntidiagonal.mp hx
+  have hd : x.1 ∣ n := ⟨x.2, he.1.symm⟩
+  rw [hf x.1 ((Nat.le_of_dvd (Nat.pos_of_ne_zero he.2) hd).trans hn), zero_mul]
+
+theorem conv_square_zero {f : ArithmeticFunction ℤ} {K : ℕ}
+    (hf : ∀ n ≤ K, f n = 0) (n : ℕ) (hn : n < (K+1)^2) :
+    (f*f) n = 0 := by
+  rw [mul_apply]
+  refine sum_eq_zero (fun x hx => ?_)
+  by_cases h1 : x.1 ≤ K
+  · rw [hf _ h1, zero_mul]
+  by_cases h2 : x.2 ≤ K
+  · rw [hf _ h2, mul_zero]
+  have he := (Nat.mem_divisorsAntidiagonal.mp hx).1
+  rw [← he, sq] at hn
+  exact False.elim (hn.not_ge (Nat.mul_le_mul (by omega) (by omega)))
+
+def sieveCoeff (K : ℕ) : ArithmeticFunction ℤ :=
+  sieveCut liouville K * sieveCut liouville K * squarefreeWeight
+
+theorem sieve_algebra (K : ℕ) :
+    (liouville - sieveCut liouville K) * (liouville - sieveCut liouville K) *
+       squarefreeWeight = liouville - (sieveCut liouville K + sieveCut liouville K) +
+       sieveCoeff K := by
+  let a := sieveCut liouville K
+  have he : (liouville - a) * (liouville - a) * squarefreeWeight =
+      liouville * (liouville * squarefreeWeight) -
+      (a * (liouville * squarefreeWeight) + a * (liouville * squarefreeWeight)) +
+      a * a * squarefreeWeight := by ring
+  rw [liouville_inverse, mul_one, mul_one] at he
+  exact he
+
+theorem sieve_split (K n : ℕ) (hn : n < (K+1)^2) :
+    liouville n = 2 * sieveCut liouville K n - sieveCoeff K n := by
+  let r := liouville - sieveCut liouville K
+  have hr : ∀ m ≤ K, r m = 0 := by
+    intro m hm
+    simp [r, sub_eq_add_neg, sieveCut_apply, hm]
+  have hz : (r*r*squarefreeWeight) n = 0 :=
+    conv_zero_prefix (K := n) (fun m hm => conv_square_zero hr m (hm.trans_lt hn))
+      squarefreeWeight n le_rfl
+  unfold r at hz
+  rw [sieve_algebra] at hz
+  simp only [sub_eq_add_neg, add_apply, neg_apply] at hz
+  linarith
+
+#print axioms squarefreeWeight_eq
+#print axioms liouville_inverse
+#print axioms sieve_split
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction DyadicCheck
+
+def sieveRow (h N : ℕ) (f : ArithmeticFunction ℤ) : ℝ :=
+  ∑ i ∈ range N, (f (i+1) : ℝ) * baseRow (h-1) (N-(i+1))
+
+def prefixPart (h N : ℕ) := sieveRow h N (sieveCut liouville (Nat.sqrt N))
+
+def prefixEnergy (h N : ℕ) := sieveRow h N (sieveCoeff (Nat.sqrt N))
+
+theorem row_liouville (h N : ℕ) (hh : 1 ≤ h) :
+    (D h N : ℝ) = sieveRow h N liouville := by
+  obtain ⟨d,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : h ≠ 0)
+  cases N with
+  | zero => simp [D,sieveRow]
+  | succ n =>
+    rw [D_cast, rows_kernel]
+    simp only [sieveRow, Nat.succ_sub_one, Nat.add_sub_add_right, liouville_succ]
+
+theorem row_quadratic (h N : ℕ) (hh : 1 ≤ h) :
+    (D h N : ℝ) = 2 * prefixPart h N - prefixEnergy h N := by
+  rw [row_liouville h N hh, prefixPart, prefixEnergy, sieveRow, sieveRow, sieveRow,
+    mul_sum, ← sum_sub_distrib]
+  refine sum_congr rfl fun i hi => ?_
+  have hn : i+1 ≤ N := mem_range.mp hi
+  rw [sieve_split (Nat.sqrt N) (i+1) (hn.trans_lt (Nat.lt_succ_sqrt' N))]
+  push_cast
+  ring
+
+theorem baseRow_mono_index (h : ℕ) : Monotone (baseRow h) := by
+  cases h with
+  | zero => exact fun _ _ _ => le_rfl
+  | succ d =>
+    apply monotone_nat_of_le_succ
+    intro n
+    rw [baseRec]
+    exact le_add_of_nonneg_right (baseRow_pos _ _).le
+
+theorem prefixPart_bound (h N : ℕ) :
+    |prefixPart h N| ≤ (Nat.sqrt N : ℝ) * baseRow (h-1) (N-1) := by
+  let K := Nat.sqrt N
+  have hs : range K ⊆ range N := range_mono (Nat.sqrt_le_self N)
+  let v (i : ℕ) := (sieveCut liouville K (i+1) : ℝ) * baseRow (h-1) (N-(i+1))
+  change |∑ i ∈ range N, v i| ≤ _
+  have he : ∑ i ∈ range K, v i = ∑ i ∈ range N, v i := by
+    apply sum_subset hs
+    intro i _ hn
+    have hi : ¬i+1 ≤ K := hn ∘ mem_range.mpr
+    simp [v, sieveCut_apply, hi]
+  rw [← he]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  calc
+    _ ≤ ∑ _i ∈ range K, baseRow (h-1) (N-1) := by
+      apply sum_le_sum
+      intro i hi
+      have hi' : i+1 ≤ K := mem_range.mp hi
+      rw [show v i = (liouville (i+1) : ℝ) * baseRow (h-1) (N-(i+1)) by
+        simp [v, sieveCut_apply, hi'], abs_mul, abs_of_pos (baseRow_pos _ _)]
+      exact (mul_le_of_le_one_left (baseRow_pos _ _).le (liouville_abs _)).trans
+        (baseRow_mono_index _ (by omega))
+    _ = _ := by simp [K]
+
+theorem sqrt_compare {h N : ℕ} (hN : 2^h ≤ N) :
+    (Nat.sqrt N : ℝ) ≤ ((2:ℝ)^h)^(-(1/2:ℝ)) * N := by
+  have hn : (2:ℝ)^h ≤ N := by exact_mod_cast hN
+  have hp : 0 < (2:ℝ)^h := by positivity
+  have hs : (Nat.sqrt N : ℝ) ≤ Real.sqrt N := by
+    exact (Real.le_sqrt (by positivity) (by positivity)).2
+      (by exact_mod_cast Nat.sqrt_le' N)
+  have hl := Real.sqrt_le_sqrt hn
+  rw [Real.rpow_neg hp.le, ← Real.sqrt_eq_rpow, le_inv_mul_iff₀ (Real.sqrt_pos.2 hp)]
+  exact (mul_le_mul hl hs (by positivity) (by positivity)).trans_eq
+    (Real.mul_self_sqrt (Nat.cast_nonneg _))
+
+theorem prefix_scaled {h N : ℕ} (hh : 1 ≤ h) (hN : 2^h ≤ N) :
+    2*|prefixPart h N| ≤ (2*h:ℝ) * ((2:ℝ)^h)^(-(1/2:ℝ)) * (B h N : ℝ) := by
+  have hp : 0 < N := lt_of_lt_of_le (by positivity) hN
+  obtain ⟨d,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : h ≠ 0)
+  obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hp.ne'
+  have he := (prefixPart_bound (d+1) (n+1)).trans
+    (mul_le_mul_of_nonneg_right (sqrt_compare hN) (baseRow_pos _ _).le)
+  rw [Nat.succ_sub_one, Nat.succ_sub_one, Nat.cast_succ, mul_assoc] at he
+  have ht := he.trans (mul_le_mul_of_nonneg_left (base_one_le n d) (by positivity))
+  rw [B_cast]
+  exact (mul_le_mul_of_nonneg_left ht (by norm_num : (0:ℝ) ≤ 2)).trans_eq (by ring)
+
+#print axioms row_quadratic
+#print axioms prefix_scaled
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+def qBound (m h : ℕ) := ((2:ℝ)^h)^(-alpha m)
+
+def LowerEnergyAt (m h : ℕ) : Prop :=
+  ∀ j : ℕ, 1 ≤ j → j ≤ 24*h →
+    -prefixEnergy h (j*2^h) ≤ qBound m h * (B h (j*2^h) : ℝ)
+
+def LowerEnergy : Prop :=
+  ∀ m : ℕ, 2 ≤ m → ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, LowerEnergyAt m h
+
+theorem WAt_real {m h : ℕ} (hm : 2 ≤ m) :
+    WAt m h ↔ ∀ j : ℕ, 1 ≤ j → j ≤ 24*h →
+      (D h (j*2^h) : ℝ) ≤ qBound m h * (B h (j*2^h) : ℝ) := by
+  unfold WAt qBound
+  refine forall_congr' fun j => forall_congr' fun _ => forall_congr' fun _ => ?_
+  have hb : 0 ≤ (B h (j*2^h) : ℝ) := by unfold B; positivity
+  rw [← exponent_bridge hm (by positivity) hb]
+  norm_cast
+
+theorem alpha_succ {m : ℕ} (hm : 2 ≤ m) : alpha m < alpha (m+1) := by
+  have hp : (0:ℝ) < m := Nat.cast_pos.mpr (by omega)
+  rw [alpha, alpha, Nat.cast_succ, div_lt_div_iff₀ (by positivity) (by positivity)]
+  linarith
+
+theorem qBound_gap {m : ℕ} (hm : 2 ≤ m) :
+    ∀ᶠ h : ℕ in atTop,
+      qBound (m+1) h + (2*h:ℝ) * ((2:ℝ)^h)^(-(1/2:ℝ)) ≤ qBound m h := by
+  have ha := exp_absorb 0 2 (sub_pos.mpr (alpha_succ hm))
+  have hb := exp_absorb 1 4 (sub_pos.mpr (alpha_range hm).2)
+  filter_upwards [ha,hb] with h h1 h2
+  rw [pow_zero, mul_one] at h1
+  rw [pow_one] at h2
+  have hp : 0 < (2:ℝ)^h := by positivity
+  have h1' := mul_le_mul_of_nonneg_right h1
+    (Real.rpow_pos_of_pos hp (-alpha (m+1))).le
+  have h2' := mul_le_mul_of_nonneg_right h2
+    (Real.rpow_pos_of_pos hp (-(1/2))).le
+  rw [← Real.rpow_add hp, show alpha (m+1) - alpha m + -alpha (m+1) = -alpha m by ring] at h1'
+  rw [← Real.rpow_add hp, show 1/2 - alpha m + -(1/2) = -alpha m by ring] at h2'
+  unfold qBound
+  linarith
+
+theorem quadratic_transfer {m h N : ℕ} (hh : 1 ≤ h) (hN : 2^h ≤ N)
+    (hg : qBound (m+1) h + (2*h:ℝ) * ((2:ℝ)^h)^(-(1/2:ℝ)) ≤ qBound m h) :
+    ((D h N : ℝ) ≤ qBound (m+1) h * (B h N : ℝ) →
+        -prefixEnergy h N ≤ qBound m h * (B h N : ℝ)) ∧
+    (-prefixEnergy h N ≤ qBound (m+1) h * (B h N : ℝ) →
+        (D h N : ℝ) ≤ qBound m h * (B h N : ℝ)) := by
+  have he := row_quadratic h N hh
+  have hb := prefix_scaled hh hN
+  have hl := mul_le_mul_of_nonneg_right hg (by unfold B; positivity : 0 ≤ (B h N : ℝ))
+  constructor
+  · intro hD
+    linarith only [he,hb,hl,hD,neg_le_abs (prefixPart h N)]
+  · intro hQ
+    linarith only [he,hb,hl,hQ,le_abs_self (prefixPart h N)]
+
+theorem energy_of_W (hw : W) : LowerEnergy := by
+  intro m hm
+  obtain ⟨H,hH,h⟩ := hw (m+1) (by omega)
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (qBound_gap hm)
+  refine ⟨max H M, by omega, ?_⟩
+  intro k hk j hj hj'
+  have hN : 2^k ≤ j*2^k := by simpa using Nat.mul_le_mul_right (2^k) hj
+  exact (quadratic_transfer (by omega : 1 ≤ k) hN (hM k (by omega))).1
+    ((WAt_real (by omega : 2 ≤ m+1)).mp (h k (by omega)) j hj hj')
+
+theorem W_of_energy (hw : LowerEnergy) : W := by
+  intro m hm
+  obtain ⟨H,hH,h⟩ := hw (m+1) (by omega)
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (qBound_gap hm)
+  refine ⟨max H M, by omega, ?_⟩
+  intro k hk
+  rw [WAt_real hm]
+  intro j hj hj'
+  have hN : 2^k ≤ j*2^k := by simpa using Nat.mul_le_mul_right (2^k) hj
+  exact (quadratic_transfer (by omega : 1 ≤ k) hN (hM k (by omega))).2
+    (h k (by omega) j hj hj')
+
+theorem energy_iff_RH : LowerEnergy ↔ RiemannHypothesis :=
+  (show LowerEnergy ↔ W from ⟨W_of_energy, energy_of_W⟩).trans W_iff_RH
+
+#check row_quadratic
+#check prefix_scaled
+#check energy_iff_RH
+#print axioms qBound_gap
+#print axioms energy_iff_RH
 end RoundTwo
 end
