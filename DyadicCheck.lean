@@ -8229,7 +8229,7 @@ theorem OscProfile.slope {N a b k : ℕ} {T C : ℝ} {f : ℝ → ℝ} {p : ℕ 
   norm_num at hu hv
   rw [he]
   refine ⟨hp,(le_div_iff₀ (by positivity : 0 < (N:ℝ))).mpr (by linarith),?_⟩
-  rw [inv_le_iff_one_le_mul₀ hp,← mul_div_assoc,le_div_iff₀ hT]
+  rw [inv_le_iff_one_le_mul₀ hp,div_mul_eq_mul_div,le_div_iff₀ hT]
   linarith
 
 theorem OscProfile.anti {N a b k : ℕ} {T C : ℝ} {f : ℝ → ℝ} {p : ℕ → ℝ → ℝ}
@@ -8410,5 +8410,239 @@ theorem osc_induct (k : ℕ) {N : ℕ} {C x : ℝ} (hx : 4 ≤ x) (hN : x^16 = (
     exact ih ha ((Nat.sub_le _ _).trans hb) (h.delta hNp ha hd') hz hz' ht ht'
 
 #print axioms osc_induct
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+def logEnvelope (k : ℕ) : ℝ := 2^(k+2) + Nat.factorial (k+1) + 1
+
+def logProfile (T : ℝ) (j : ℕ) (x : ℝ) := T*(Nat.factorial j:ℝ)/x^(j+1)
+
+theorem log_profile_step (T : ℝ) (j : ℕ) (x : ℝ) (hx : 0 < x) :
+    HasDerivAt (logProfile T j) (-logProfile T (j+1) x) x := by
+  unfold logProfile
+  convert (hasDerivAt_const x (T*(Nat.factorial j:ℝ))).fun_div
+    (hasDerivAt_pow (j+1) x) (pow_ne_zero _ hx.ne') using 1
+  simp only [Nat.factorial_succ,Nat.cast_mul,Nat.cast_succ,Nat.add_sub_cancel,pow_succ]
+  field_simp
+  <;> ring
+
+theorem log_profile {N a b : ℕ} {T : ℝ} (hN : 0 < N)
+    (ha : N ≤ a) (hb : b ≤ 2*N) (hT : 0 < T) (k : ℕ) :
+    OscProfile N a b k T (logEnvelope k) (fun x => T*Real.log x) (logProfile T) := by
+  refine ⟨fun x hx => ?_,log_profile_step T,?_⟩
+  · simpa [logProfile,div_eq_mul_inv] using (Real.hasDerivAt_log hx.ne').const_mul T
+  intro j hj x hx hx'
+  have hn : 0 < (N:ℝ) := by exact_mod_cast hN
+  have h1 : (N:ℝ) ≤ x := (Nat.cast_le.mpr ha).trans hx
+  have h2 : x ≤ 2*N := hx'.trans (by exact_mod_cast hb)
+  have hx0 := hn.trans_le h1
+  have hc : 2^(j+1) ≤ logEnvelope k := by
+    refine (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2)
+      (show j+1 ≤ k+2 by omega)).trans ?_
+    unfold logEnvelope
+    linarith [Nat.cast_nonneg (α := ℝ) (Nat.factorial (k+1))]
+  have hc' : (Nat.factorial j:ℝ) ≤ logEnvelope k := by
+    refine (Nat.cast_le.mpr (Nat.factorial_le hj)).trans ?_
+    unfold logEnvelope
+    linarith [show 0 ≤ (2:ℝ)^(k+2) by positivity]
+  have hj1 : 1 ≤ (Nat.factorial j:ℝ) := by exact_mod_cast (show 1 ≤ Nat.factorial j from Nat.factorial_pos j)
+  have hp : 0 < logEnvelope k := lt_of_lt_of_le (by norm_num) (hj1.trans hc')
+  unfold logProfile
+  rw [← mul_div_assoc,← mul_div_assoc,le_div_iff₀ (by positivity),div_le_iff₀ (by positivity)]
+  constructor
+  · calc
+      _ ≤ T*((2*N:ℝ)^(j+1)) := by gcongr
+      _ = 2^(j+1)*(N:ℝ)^(j+1)*(T*1) := by rw [mul_pow];ring
+      _ ≤ _ := by gcongr
+  · calc
+      _ ≤ x^(j+1)*(T*logEnvelope k) := by gcongr
+      _ = _ := by ring
+
+theorem osc_negate (f : ℝ → ℝ) (a b : ℕ) :
+    ‖oscSum (fun x => -f x) a b‖ = ‖oscSum f a b‖ := by
+  rw [← Complex.norm_conj (oscSum f a b)]
+  unfold oscSum
+  congr 1
+  rw [map_sum]
+  refine sum_congr rfl fun n _ => ?_
+  rw [oscExp,oscExp,← Complex.exp_conj,map_mul,Complex.conj_ofReal,
+    Complex.conj_I,Complex.ofReal_neg,neg_mul,mul_neg]
+
+#print axioms log_profile
+#print axioms osc_negate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+
+theorem osc_log_abs {N a b k : ℕ} {T x y : ℝ}
+    (hx : 4 ≤ x) (hN : x^16 = (N:ℝ)) (hNp : 0 < N)
+    (hCx : logEnvelope k ≤ x) (ha : N ≤ a) (hb : b ≤ 2*N)
+    (hy : 2 ≤ y) (hy' : y^(6^k) ≤ x) (hL : x^4 ≤ |T|) (hU : |T| ≤ x^(8+k)) :
+    ‖oscSum (fun u => -T*Real.log u) a b‖ ≤ (N:ℝ)/y := by
+  have hx0 : 0 < x := by linarith
+  have hT : 0 < |T| := lt_of_lt_of_le (by positivity) hL
+  have hc : 0 < logEnvelope k := by unfold logEnvelope;positivity
+  have H := osc_induct k hx hN hc hCx ha hb (log_profile hNp ha hb hT k) hy hy' hL hU
+  rcases le_total 0 T with ht|ht
+  · rw [abs_of_nonneg ht] at H
+    simpa only [neg_mul] using (osc_negate (fun u => T*Real.log u) a b).le.trans H
+  · rw [abs_of_nonpos ht] at H
+    exact H
+
+def OscRange (K : ℕ) (δ : ℝ) (N : ℕ) : Prop :=
+  ∀ a b : ℕ, N ≤ a → b ≤ 2*N → ∀ t : ℝ, (N:ℝ) ≤ |t|^4 → |t| ≤ (N:ℝ)^K →
+    ‖oscSum (fun u => -t*Real.log u) a b‖ ≤ (N:ℝ)^((1:ℝ)-2*δ)
+
+theorem osc_power (K : ℕ) :
+    ∃ δ : ℝ, 0 < δ ∧ δ < 1/16 ∧ ∀ᶠ N : ℕ in atTop, OscRange K δ N := by
+  let k := 16*K
+  let δ : ℝ := 1/(32*(6:ℝ)^k)
+  have hδ : 0 < δ := by unfold δ;positivity
+  have hδ' : δ < 1/16 := by
+    unfold δ
+    rw [div_lt_div_iff₀ (by positivity) (by norm_num)]
+    linarith [show 1 ≤ (6:ℝ)^k from one_le_pow₀ (by norm_num)]
+  refine ⟨δ,hδ,hδ',?_⟩
+  have hx := (tendsto_rpow_atTop (by norm_num : (0:ℝ) < 1/16)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  have hy := (tendsto_rpow_atTop (by positivity : (0:ℝ) < 2*δ)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [hx.eventually (eventually_ge_atTop 4),
+    hx.eventually (eventually_ge_atTop (logEnvelope k)),
+    hy.eventually (eventually_ge_atTop 2), eventually_ge_atTop 1] with N h4 hc h2 hn
+  intro a b ha hb t ht hu
+  let x := (N:ℝ) ^ (1/16:ℝ)
+  let y := (N:ℝ) ^ (2*δ)
+  have hNp : 0 < N := hn
+  have hp : 0 < (N:ℝ) := by exact_mod_cast hNp
+  have hx0 : 4 ≤ x := h4
+  have hx1 : 1 ≤ x := by linarith
+  have hN : x^16 = (N:ℝ) := by
+    unfold x
+    rw [← Real.rpow_mul_natCast hp.le]
+    norm_num
+  have he : y^(6^k) = x := by
+    unfold y x
+    rw [← Real.rpow_mul_natCast hp.le,Nat.cast_pow,Nat.cast_ofNat]
+    congr 1
+    unfold δ
+    field_simp
+  have hL : x^4 ≤ |t| := by
+    apply (pow_le_pow_iff_left₀ (by positivity) (abs_nonneg t) (by decide : (4:ℕ) ≠ 0)).mp
+    rw [← pow_mul]
+    exact hN.le.trans ht
+  have hU : |t| ≤ x^(8+k) := by
+    rw [← hN,← pow_mul] at hu
+    exact hu.trans (pow_le_pow_right₀ hx1 (by unfold k;omega))
+  rw [Real.rpow_sub hp,Real.rpow_one]
+  exact osc_log_abs hx0 hN hNp (show logEnvelope k ≤ x from hc) ha hb
+    (show 2 ≤ y from h2) he.le hL hU
+
+#print axioms osc_log_abs
+#print axioms osc_power
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+theorem sliding_weight_aux (z : ℕ → ℂ) (w : ℕ → ℝ) (a b : ℕ) (hab : a ≤ b) {U : ℝ}
+    (hu : ∀ j ∈ Icc a b, ‖∑ n ∈ Ico a j, z n‖ ≤ U)
+    (hw : ∀ j ∈ Ico a b, w (j+1) ≤ w j) :
+    ‖(∑ n ∈ Ico a b, z n * w n) - (∑ n ∈ Ico a b, z n) * w b‖ ≤ U * (w a - w b) := by
+  induction b, hab using Nat.le_induction with
+  | base => simp
+  | succ b hab ih =>
+    have hd := hw b (mem_Ico.mpr ⟨hab,by omega⟩)
+    have hs := hu (b+1) (mem_Icc.mpr ⟨by omega,le_rfl⟩)
+    have ht := ih (fun j hj => hu j (by simp only [mem_Icc] at hj ⊢;omega))
+      (fun j hj => hw j (by simp only [mem_Ico] at hj ⊢;omega))
+    have he : (∑ n ∈ Ico a (b+1), z n * w n) - (∑ n ∈ Ico a (b+1), z n) * w (b+1) =
+        ((∑ n ∈ Ico a b, z n * w n) - (∑ n ∈ Ico a b, z n) * w b) +
+        (∑ n ∈ Ico a (b+1), z n) * ((w b-w (b+1) : ℝ):ℂ) := by
+      rw [sum_Ico_succ_top hab,sum_Ico_succ_top hab,Complex.ofReal_sub]
+      ring
+    rw [he]
+    refine (norm_add_le _ _).trans ?_
+    rw [norm_mul,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg (sub_nonneg.mpr hd)]
+    exact (add_le_add ht (mul_le_mul_of_nonneg_right hs (sub_nonneg.mpr hd))).trans_eq (by ring)
+
+theorem sliding_weight (z : ℕ → ℂ) (w : ℕ → ℝ) (a b : ℕ) (hab : a ≤ b) {U : ℝ}
+    (hu : ∀ j ∈ Icc a b, ‖∑ n ∈ Ico a j, z n‖ ≤ U)
+    (hw : ∀ j ∈ Ico a b, w (j+1) ≤ w j) (hb : 0 ≤ w b) :
+    ‖∑ n ∈ Ico a b, z n * w n‖ ≤ U * w a := by
+  have h := (norm_sub_norm_le _ _).trans (sliding_weight_aux z w a b hab hu hw)
+  rw [norm_mul,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hb] at h
+  linarith [mul_le_mul_of_nonneg_right (hu b (mem_Icc.mpr ⟨hab,le_rfl⟩)) hb]
+
+theorem phase_split (s : ℂ) {n : ℕ} (hn : 0 < n) :
+    (n:ℂ)^(-s) = oscExp (-s.im*Real.log n) * ((n:ℝ)^(-s.re):ℝ) := by
+  have hx : 0 < (n:ℝ) := by exact_mod_cast hn
+  rw [← Complex.ofReal_natCast, Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hx.ne'),
+    ← Complex.ofReal_log hx.le,Real.rpow_def_of_pos hx,oscExp,Complex.ofReal_exp,← Complex.exp_add]
+  congr 1
+  push_cast
+  rw [show -s = -(s.re + s.im*Complex.I : ℂ) by rw [Complex.re_add_im]]
+  ring
+
+#print axioms sliding_weight
+#print axioms phase_split
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+def zetaBlock (s : ℂ) (N : ℕ) := ∑ n ∈ Ico N (2*N), (n:ℂ)^(-s)
+
+theorem phase_weight (s : ℂ) {N : ℕ} (hn : 1 ≤ N) (hs : 0 ≤ s.re)
+    {U : ℝ} (hu : ∀ m ∈ Icc N (2*N), ‖oscSum (fun x => -s.im*Real.log x) N m‖ ≤ U) :
+    ‖zetaBlock s N‖ ≤ U*(N:ℝ)^(-s.re) := by
+  let z := fun n : ℕ => oscExp (-s.im*Real.log n)
+  let w := fun n : ℕ => (n:ℝ)^(-s.re)
+  have he : zetaBlock s N = ∑ n ∈ Ico N (2*N), z n * w n := by
+    refine sum_congr rfl fun n h => phase_split _ ?_
+    exact lt_of_lt_of_le hn (mem_Ico.mp h).1
+  rw [he]
+  refine sliding_weight z w N (2*N) (by omega) hu ?_ ?_
+  · intro j hj
+    have hj' : 0 < j := lt_of_lt_of_le hn (mem_Ico.mp hj).1
+    exact Real.rpow_le_rpow_of_nonpos (by positivity : 0 < (j:ℝ))
+      (Nat.cast_le.mpr (Nat.le_succ j)) (neg_nonpos.mpr hs)
+  · unfold w;positivity
+
+theorem zetaBlock_basic (s : ℂ) {N : ℕ} (hn : 1 ≤ N) (hs : 0 ≤ s.re) :
+    ‖zetaBlock s N‖ ≤ (N:ℝ)^(1-s.re) := by
+  have hp : 0 < (N:ℝ) := by exact_mod_cast (show 0 < N from hn)
+  rw [sub_eq_add_neg,Real.rpow_add hp,Real.rpow_one]
+  refine phase_weight s hn hs ?_
+  intro m hm
+  unfold oscSum
+  refine (norm_sum_le _ _).trans ?_
+  simp only [osc_norm,sum_const,nsmul_eq_mul,mul_one,Nat.card_Ico]
+  exact_mod_cast (show m-N ≤ N by rw [mem_Icc] at hm;omega)
+
+theorem zetaBlock_small (s : ℂ) {N K : ℕ} {δ : ℝ} (hn : 1 ≤ N)
+    (hd : δ < 1/16) (hs : 1-δ ≤ s.re)
+    (h : OscRange K δ N) (ht : (N:ℝ) ≤ |s.im|^4) (hu : |s.im| ≤ (N:ℝ)^K) :
+    ‖zetaBlock s N‖ ≤ (N:ℝ)^(-δ) := by
+  have hp : 1 ≤ (N:ℝ) := by exact_mod_cast hn
+  refine (phase_weight s hn (by linarith)
+    (fun _ hm => h N _ le_rfl (mem_Icc.mp hm).2 s.im ht hu)).trans ?_
+  rw [← Real.rpow_add (by linarith : 0 < (N:ℝ))]
+  exact Real.rpow_le_rpow_of_exponent_le hp (by linarith)
+
+#print axioms zetaBlock_basic
+#print axioms zetaBlock_small
 end RoundTwo
 end
