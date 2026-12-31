@@ -155,4 +155,113 @@ theorem finite_certificate (q : ℕ) (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
 
 #print axioms exact_transfer
 #print axioms finite_certificate
+-- The periodic geometric weights. No periodicity is assumed in the final identity.
+def shiftSum (q : ℕ) (r : ℝ) (f : ℕ → ℝ) (n : ℕ) : ℝ :=
+  ∑ j ∈ range q, r^j * f (n+j)
+
+def kernel (q : ℕ) (r : ℝ) : ℕ → ℕ → ℝ
+  | 0 => grid q
+  | h+1 => fun n => (1-r) / (1-r^q) * shiftSum q r (kernel q r h) n
+
+theorem difference (r : ℝ) (f : ℕ → ℝ) (n q : ℕ) :
+    shiftSum q r f n - r * shiftSum q r f (n+1) =
+      f n - r^q * f (n+q) := by
+  unfold shiftSum
+  induction q with
+  | zero => simp
+  | succ q ih =>
+    rw [sum_range_succ, sum_range_succ, pow_succ,
+      show n + 1 + q = n + (q + 1) by omega]
+    linear_combination ih
+
+theorem periodic (q : ℕ) (r : ℝ) (h : ℕ) :
+    ∀ n, kernel q r h (n+q) = kernel q r h n := by
+  induction h with
+  | zero =>
+    intro n
+    simp only [kernel, grid, show n + q + 1 = (n+1) + q by omega,
+      dvd_add_left (dvd_refl q)]
+  | succ h ih =>
+    intro n
+    simp only [kernel, shiftSum]
+    congr 1
+    apply sum_congr rfl
+    intro j _
+    rw [show n+q+j = n+j+q by omega, ih]
+
+theorem kernel_eq (q : ℕ) (r : ℝ) (ne : 1-r^q ≠ 0) (h n : ℕ) :
+    kernel q r (h+1) n - r * kernel q r (h+1) (n+1) = (1-r) * kernel q r h n := by
+  simp only [kernel]
+  rw [← mul_assoc r, mul_comm r, mul_assoc, ← mul_sub, difference, periodic]
+  rw [← one_sub_mul, ← mul_assoc, div_mul_cancel₀ _ ne]
+
+theorem grid_transfer (q : ℕ) (r : ℝ) (ne : 1-r^q ≠ 0)
+    (N k : ℕ) (a : ℕ → ℝ) :
+    weighted r a (kernel q r k) N =
+    (1-r)^k * weighted r (rows k a) (grid q) N + edge r (kernel q r) N k a := by
+  exact exact_transfer r (kernel q r) (kernel_eq q r ne) N k a
+
+#print axioms kernel_eq
+#print axioms grid_transfer
+
+def window (q : ℕ) (f : ℕ → ℝ) (n : ℕ) := ∑ j ∈ range q, f (n+j)
+
+theorem window_move (q : ℕ) (f : ℕ → ℝ) (hp : ∀ n, f (n+q) = f n) (n : ℕ) :
+    window q f n = window q f (n+1) := by
+  have h := difference 1 f n q
+  rw [hp] at h
+  simpa [shiftSum, window, sub_eq_zero] using h
+
+theorem grid_window (q : ℕ) (hq : 0 < q) (n : ℕ) :
+    window q (grid q) n = q := by
+  induction n with
+  | zero =>
+    unfold window
+    rw [sum_eq_single (q-1)]
+    · simp [grid, Nat.sub_add_cancel hq]
+    · intro j hj hj'
+      have hl := mem_range.mp hj
+      have hd : ¬ q ∣ j+1 := by
+        intro h
+        have := Nat.le_of_dvd (Nat.succ_pos j) h
+        omega
+      simp [grid, hd]
+    · intro hn
+      exact False.elim (hn (mem_range.mpr (by omega)))
+  | succ n ih =>
+    have hp : ∀ j, grid q (j+q) = grid q j := periodic q 0 0
+    exact (window_move q (grid q) hp n).symm.trans ih
+
+theorem kernel_window (q : ℕ) (hq : 0 < q) (r : ℝ)
+    (hr : r < 1) (ne : 1-r^q ≠ 0) (h n : ℕ) :
+    window q (kernel q r h) n = q := by
+  induction h with
+  | zero => exact grid_window q hq n
+  | succ h ih =>
+    have eq : (1-r) * window q (kernel q r (h+1)) n =
+        (1-r) * window q (kernel q r h) n := by
+      calc
+        _ = window q (kernel q r (h+1)) n - r * window q (kernel q r (h+1)) (n+1) := by
+          rw [← window_move q _ (periodic q r (h+1)) n]; ring
+        _ = _ := by
+          unfold window
+          rw [mul_sum, ← sum_sub_distrib, mul_sum]
+          apply sum_congr rfl
+          intro j _
+          rw [show n+1+j = n+j+1 by omega, kernel_eq q r ne]
+    exact (mul_left_cancel₀ (sub_ne_zero.mpr hr.ne') eq).trans ih
+
+def den (q : ℕ) (r : ℝ) := ∑ j ∈ range q, r^j
+
+theorem normalized (q : ℕ) (r : ℝ) (ne : 1-r^q ≠ 0) (h n : ℕ) :
+    den q r * kernel q r (h+1) n = shiftSum q r (kernel q r h) n := by
+  have eq : den q r * (1-r) = 1-r^q := by
+    have h0 := difference r (fun _ => 1) 0 q
+    simp only [shiftSum, mul_one] at h0
+    unfold den
+    linear_combination h0
+  rw [kernel, ← mul_assoc, ← mul_div_assoc, eq, div_self ne, one_mul]
+
+#print axioms normalized
+#print axioms kernel_window
 end DyadicCheck
