@@ -5828,3 +5828,286 @@ theorem energy_iff_RH : LowerEnergy ↔ RiemannHypothesis :=
 #print axioms energy_iff_RH
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Real Finset
+
+def BlockAt (m H N : ℕ) := ∀ h ≥ H, h ≤ N → WAt m h
+
+theorem block_scale {m H N : ℕ} (hm : 2 ≤ m) (hw : BlockAt m H N)
+    {r : ℝ} (hr : 3/4 ≤ r) (hr' : r < 1)
+    (hsz : 1/2 ≤ (2:ℝ)^N * (1-r)) :
+    ∃ h : ℕ, (2:ℝ)^h * (1-r) ≤ 1/2 ∧
+      G r ≤ 56 + 4 * (2:ℝ)^H + 4 * ((2:ℝ)^h) ^ nu m := by
+  obtain ⟨h,_,_,hu,hs⟩ := liouville_slack r hr hr'
+  refine ⟨h,hu,?_⟩
+  have hh : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
+  have hq : 0 < (2:ℝ)^h := by positivity
+  by_cases hi : H ≤ h
+  · have hp := le_of_mul_le_mul_right (hu.trans hsz) (sub_pos.mpr hr')
+    have hk := (pow_le_pow_iff_right₀ (show (1:ℝ) < 2 by norm_num)).mp hp
+    have input := (WAt_iff hm).mp (hw h hi hk)
+    have he := Real.rpow_le_one_of_one_le_of_nonpos hh (neg_nonpos.mpr (alpha_range hm).1.le)
+    have hbound := hs _ (Real.rpow_pos_of_pos hq _).le he input
+    have e : (((2:ℝ)^h) ^ nu m) = (2:ℝ)^h * ((2:ℝ)^h) ^ (-alpha m) := by
+      rw [nu, sub_eq_add_neg, Real.rpow_add hq, Real.rpow_one]
+    unfold G
+    rw [e]
+    linarith [show 0 ≤ (2:ℝ)^H by positivity]
+  · have input : InputAt h 1 := by
+      intro j _ _
+      rw [one_mul]
+      exact rows_order _ (fun _ => 1) (fun i => (le_abs_self _).trans (liouville_size i)) h _
+    have hbound := hs 1 zero_le_one le_rfl input
+    have hh' := pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (le_of_not_ge hi : h ≤ H)
+    unfold G
+    linarith [Real.rpow_pos_of_pos hq (nu m)]
+
+theorem block_F {m H N : ℕ} (hm : 2 ≤ m) (hw : BlockAt m H N) :
+    ∀ x : ℝ, ((2:ℝ)^N)⁻¹ < x → F x ≤ (60 + 4*(2:ℝ)^H) * x ^ (-nu m) := by
+  let C : ℝ := 60 + 4 * 2^H
+  have hC : 60 ≤ C := by unfold C; linarith [show 0 ≤ (2:ℝ)^H by positivity]
+  have hν := nu_range hm
+  have hν0 : 0 < nu m := by linarith
+  intro x hx'
+  change F x ≤ C * x ^ (-nu m)
+  have hx : 0 < x := lt_trans (by positivity) hx'
+  by_cases h : x ≤ 1/4
+  · have hr := Real.exp_pos (-x)
+    have hr' := Real.exp_lt_one_iff.mpr (neg_neg_of_pos hx)
+    have hl : 3/4 ≤ Real.exp (-x) := by linarith [Real.add_one_le_exp (-x)]
+    have gap : x / 2 ≤ 1 - Real.exp (-x) := by
+      have he := mul_le_mul_of_nonneg_left (Real.add_one_le_exp x) hr.le
+      rw [← Real.exp_add, neg_add_cancel, Real.exp_zero] at he
+      nlinarith [mul_le_mul_of_nonneg_right hl hx.le]
+    have hsz : 1/2 ≤ (2:ℝ)^N * (1 - Real.exp (-x)) := by
+      apply le_trans _ (mul_le_mul_of_nonneg_left gap (by positivity))
+      rw [← mul_div_assoc]
+      exact div_le_div_of_nonneg_right
+        ((inv_lt_iff_one_lt_mul₀' (by positivity)).mp hx').le (by norm_num)
+    obtain ⟨k,hu,hg⟩ := block_scale hm hw hl hr' hsz
+    have hk : (2:ℝ)^k ≤ x⁻¹ := by
+      rw [← one_div, le_div_iff₀ hx]
+      linarith [mul_le_mul_of_nonneg_left gap (by positivity : 0 ≤ (2:ℝ)^k)]
+    have hp := Real.rpow_le_rpow (by positivity) hk hν0.le
+    rw [← Real.rpow_neg_eq_inv_rpow] at hp
+    have h1 := Real.one_le_rpow_of_pos_of_le_one_of_nonpos hx (by linarith) (neg_nonpos.mpr hν0.le)
+    rw [F]
+    refine (mul_le_mul_of_nonneg_left hg hr.le).trans ?_
+    refine (mul_le_of_le_one_left (by positivity) hr'.le).trans ?_
+    have ht := mul_le_mul_of_nonneg_left h1 (show 0 ≤ 56 + 4 * (2:ℝ)^H by positivity)
+    unfold C
+    linarith
+  · refine ((le_abs_self _).trans (F_envelope hx)).trans ?_
+    have hl : x⁻¹ ≤ 4 := by rw [← one_div, div_le_iff₀ hx]; linarith
+    by_cases hx1 : x ≤ 1
+    · have h1 := Real.one_le_rpow_of_pos_of_le_one_of_nonpos hx hx1 (neg_nonpos.mpr hν0.le)
+      rw [one_div]
+      nlinarith
+    · have hr := Real.rpow_le_rpow_of_exponent_le (le_of_not_ge hx1 : 1 ≤ x)
+          (show (-1:ℝ) ≤ -nu m by linarith)
+      rw [Real.rpow_neg_one] at hr
+      rw [one_div]
+      exact hr.trans (le_mul_of_one_le_left (by positivity) (by linarith))
+
+#print axioms block_F
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Set Finset
+
+theorem block_mono {a C d : ℝ} (hd0 : 0 < d) (ha : 0 < a)
+    (hu : ∀ x : ℝ, d < x → F x ≤ C * x ^ (a-1)) :
+    MonotoneOn (fun x : ℝ => V x + C/a * x^a) (Ioi d) := by
+  have hd (x : ℝ) (hx : d < x) :
+      HasDerivAt (fun u : ℝ => V u + C/a * u^a) (-F x + C * x ^ (a-1)) x := by
+    have h := (hasDerivAt_V (hd0.trans hx)).add
+      ((Real.hasDerivAt_rpow_const (p := a) (Or.inl (hd0.trans hx).ne')).const_mul (C/a))
+    rw [← mul_assoc, div_mul_cancel₀ _ ha.ne'] at h
+    exact h
+  refine monotoneOn_of_hasDerivWithinAt_nonneg (f' := fun x => -F x + C * x ^ (a-1))
+    (convex_Ioi _) (fun x hx => (hd x hx).continuousAt.continuousWithinAt)
+    (fun x hx => (hd x (interior_subset hx)).hasDerivWithinAt) ?_
+  intro x hx
+  linarith [hu x (interior_subset hx)]
+
+theorem block_rise {a A d : ℝ} (ha : a ≤ 1) (hA : 0 ≤ A)
+    (hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi d))
+    {x t : ℝ} (hx1 : 1 ≤ x) (ht : 0 < t) (htd : d < t) :
+    V (x*t) - V ((x+1)*t) ≤ A * (x^a/x) * t^a := by
+  have hx : 0 < x := by linarith
+  have ht' := htd.trans_le (le_mul_of_one_le_left ht.le hx1)
+  have he := hm (show x*t ∈ Set.Ioi d from ht')
+    (show (x+1)*t ∈ Set.Ioi d from ht'.trans (by linarith))
+    (show x*t ≤ (x+1)*t by linarith)
+  simp only [Real.mul_rpow hx.le ht.le, Real.mul_rpow (by positivity : 0 ≤ x+1) ht.le] at he
+  have h := mul_le_mul_of_nonneg_left (pow_rise ha hx) (mul_nonneg hA (Real.rpow_nonneg ht.le a))
+  linarith
+
+theorem block_gap {a A R t d : ℝ} (ha : a ≤ 1/2) (hA : 0 ≤ A) (hR : 0 ≤ R)
+    (hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi d))
+    (ht : 0 < t) (htd : d < t) (n : ℕ) (hn : 1 ≤ n) (hV : V (n*t) ≤ R * (n*t)^a) :
+    gap t n ≤ (R+A)*t^a * major n := by
+  have hn' : (1:ℝ) ≤ n := by exact_mod_cast hn
+  have hd := block_rise (show a ≤ 1 by linarith) hA hm hn' ht htd
+  have hn0 : 0 < (n:ℝ) := by linarith
+  rw [Real.mul_rpow hn0.le ht.le] at hV
+  unfold gap U
+  rw [Nat.cast_add, Nat.cast_one]
+  refine le_trans ?_ (mul_le_mul_of_nonneg_left (major_pow ha hn') (by positivity :
+    0 ≤ (R+A)*t^a))
+  have hr : (n:ℝ) * (V (n*t) - V (((n:ℝ)+1)*t)) ≤ A*(n:ℝ)^a*t^a := by
+    refine (mul_le_mul_of_nonneg_left hd hn0.le).trans ?_
+    exact le_of_eq (by field_simp)
+  field_simp
+  rw [mul_comm t ((n:ℝ)+1)]
+  linarith
+
+theorem block_upper {a A R d c : ℝ} (hc : 0 < c) (ha : 0 < a) (ha' : a ≤ 1/2)
+    (hA : 0 ≤ A) (hR : 1 ≤ R) (hstep : d+(R+A)*(27/28) ≤ R)
+    (hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi c))
+    (hK : ∀ t : ℝ, 0 < t → |K t| ≤ d*t^a) (t : ℝ) (htc : c < t) :
+    V t ≤ R*t^a := by
+  have ht := hc.trans htc
+  have hR0 : 0 ≤ R := by linarith
+  obtain ⟨k,hk⟩ := pow_unbounded_of_one_lt (1/t) (show (1:ℝ) < 2 by norm_num)
+  rw [div_lt_iff₀ ht] at hk
+  induction k generalizing t with
+  | zero =>
+    rw [pow_zero, one_mul] at hk
+    refine ((le_abs_self _).trans (V_envelope ht)).trans ?_
+    exact ((div_le_one ht).mpr hk.le).trans (one_le_mul_of_one_le_of_one_le hR
+      (Real.one_le_rpow hk.le ha.le))
+  | succ k ih =>
+    have hn (i : ℕ) : gap t (2*i+2) ≤ (R+A)*t^a * major ((2*i+2:ℕ) : ℝ) := by
+      apply block_gap ha' hA hR0 hm ht htc _ (by omega)
+      have hb : (2:ℝ) ≤ ((2*i+2:ℕ) : ℝ) := by exact_mod_cast (by omega : 2 ≤ 2*i+2)
+      apply ih _ (htc.trans_le (le_mul_of_one_le_left ht.le (by linarith)))
+      rw [pow_succ, mul_assoc] at hk
+      exact hk.trans_le <| mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_right hb ht.le) (by positivity)
+    have he := major_HasSum (by positivity : 0 ≤ (R+A)*t^a) (gap_sums ht).2 hn
+    have hk' := (abs_le.mp (hK t ht)).2
+    have hr := mul_le_mul_of_nonneg_right hstep (Real.rpow_pos_of_pos ht a).le
+    linarith
+
+theorem block_lower {a A R d c : ℝ} (hc : 0 < c) (ha' : a ≤ 1/2)
+    (hA : 0 ≤ A) (hR : 0 ≤ R) (hstep : d+(R+A)*(27/28) ≤ R)
+    (hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi c))
+    (hK : ∀ t : ℝ, 0 < t → |K t| ≤ d*t^a)
+    (hu : ∀ t : ℝ, c < t → V t ≤ R*t^a) (t : ℝ) (htc : c < t) :
+    -((2*R+A)*t^a) ≤ V t := by
+  have ht := hc.trans htc
+  have hfirst : gap t 1 ≤ (V t+A*t^a)/2 := by
+    have hh := block_rise (by linarith : a ≤ 1) hA hm (show (1:ℝ)≤1 from le_rfl) ht htc
+    norm_num [gap, U] at hh ⊢
+    linarith
+  have hsum : HasSum (fun j : ℕ => gap t (2*(j+1)+1)) (K t-gap t 1) := by
+    simpa only [sum_range_one, mul_zero, zero_add] using
+      (hasSum_nat_add_iff' (f := fun i => gap t (2*i+1)) 1).mpr (gap_sums ht).1
+  have hn (i : ℕ) : gap t (2*(i+1)+1) ≤ (R+A)*t^a * major ((2*i+2:ℕ) : ℝ) := by
+    have hi : 1 ≤ 2*(i+1)+1 := by omega
+    refine (block_gap ha' hA hR hm ht htc _ hi (hu _ (htc.trans_le
+      (le_mul_of_one_le_left ht.le (by exact_mod_cast hi))))).trans ?_
+    have hn' : ((2*i+2:ℕ):ℝ) ≤ ((2*(i+1)+1:ℕ):ℝ) := by
+      exact_mod_cast (by omega : 2*i+2 ≤ 2*(i+1)+1)
+    exact mul_le_mul_of_nonneg_left (major_mono (by positivity) hn') (by positivity)
+  have he := major_HasSum (by positivity : 0 ≤ (R+A)*t^a) hsum hn
+  have hk' := (abs_le.mp (hK t ht)).1
+  have hr := mul_le_mul_of_nonneg_right hstep (Real.rpow_pos_of_pos ht a).le
+  linarith
+
+#print axioms block_upper
+#print axioms block_lower
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Set
+
+def cutoff (n : ℕ) : ℝ := ((2:ℝ)^n)⁻¹
+
+theorem cutoff_pos (n : ℕ) : 0 < cutoff n := by unfold cutoff; positivity
+
+theorem cutoff_le_one (n : ℕ) : cutoff n ≤ 1 := by
+  unfold cutoff
+  exact inv_le_one_of_one_le₀ (one_le_pow₀ (by norm_num))
+
+theorem block_V {m : ℕ} (hm : 2 ≤ m) :
+    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BlockAt m H N →
+      ∀ x : ℝ, cutoff N < x → |V x| ≤ C*2^H*x^alpha m := by
+  obtain ⟨ha,ha'⟩ := alpha_range hm
+  obtain ⟨d,hd,hK⟩ := K_bound ha ha'
+  refine ⟨2*(1+28*d)+55*(64/alpha m),by positivity,?_⟩
+  intro H N hw
+  let A : ℝ := (60+4*2^H)/alpha m
+  let R := 1+28*d+27*A
+  have hA : 0 ≤ A := by unfold A; positivity
+  have hR : 1 ≤ R := by unfold R; linarith
+  have hR0 : 0 ≤ R := by linarith
+  have hstep : d+(R+A)*(27/28) ≤ R := by unfold R; linarith
+  have hmono : MonotoneOn (fun x : ℝ => V x + A*x^alpha m) (Ioi (cutoff N)) := by
+    apply block_mono (cutoff_pos N) ha
+    rw [show alpha m - 1 = -nu m by unfold nu; ring]
+    exact block_F hm hw
+  have h1 := block_upper (cutoff_pos N) ha ha'.le hA hR hstep hmono hK
+  have h2 := block_lower (cutoff_pos N) ha'.le hA hR0 hstep hmono hK h1
+  intro t ht
+  have ht0 := (cutoff_pos N).trans ht
+  have hbound : |V t| ≤ (2*R+A)*t^alpha m := abs_le.mpr ⟨h2 t ht,
+    (h1 t ht).trans (mul_le_mul_of_nonneg_right (by linarith) (by positivity))⟩
+  have hp : (1:ℝ) ≤ 2^H := one_le_pow₀ (by norm_num)
+  have hA' : A ≤ (64/alpha m)*2^H := by
+    rw [div_mul_eq_mul_div]
+    exact div_le_div_of_nonneg_right (by linarith) ha.le
+  refine hbound.trans (mul_le_mul_of_nonneg_right ?_ (by positivity))
+  unfold R
+  linarith [le_mul_of_one_le_right (show 0 ≤ 1+28*d by positivity) hp]
+
+theorem heat_quarter {x : ℝ} (hx : 0 < x) : exp (-x) * x^(1/4:ℝ) ≤ 1 := by
+  have h : x^(1/4:ℝ) ≤ exp x := by
+    refine le_trans ?_ (Real.add_one_le_exp x)
+    rcases le_total x 1 with h|h
+    · linarith [Real.rpow_le_one hx.le h (show (0:ℝ) ≤ 1/4 by norm_num)]
+    · have hh := Real.rpow_le_rpow_of_exponent_le h (show (1/4:ℝ) ≤ 1 by norm_num)
+      rw [Real.rpow_one] at hh
+      linarith
+  simpa only [← Real.exp_add, neg_add_cancel, Real.exp_zero] using
+    mul_le_mul_of_nonneg_left h (Real.exp_pos (-x)).le
+
+theorem V_quarter :
+    ∃ A : ℝ, 0 ≤ A ∧ ∀ t : ℝ, 0 < t → |V t| ≤ A*t^(-(1/4:ℝ)) := by
+  let f (n : ℕ) := 1/(n:ℝ)^(1/4+1:ℝ)
+  have hf : Summable f := Real.summable_one_div_nat_rpow.mpr (by norm_num)
+  refine ⟨∑' n, f n,tsum_nonneg (fun n => by unfold f; positivity),?_⟩
+  intro t ht
+  rw [Real.rpow_neg ht.le, ← div_eq_mul_inv, le_div_iff₀ (by positivity)]
+  have hv := (V_sum ht).norm
+  unfold V
+  rw [← Real.norm_eq_abs]
+  refine (mul_le_mul_of_nonneg_right (norm_tsum_le_tsum_norm hv)
+    (by positivity : 0 ≤ t^(1/4:ℝ))).trans ?_
+  rw [← tsum_mul_right]
+  refine (hv.mul_right _).tsum_le_tsum (fun n => ?_) hf
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp only [vterm, Nat.cast_zero, div_zero, zero_mul, norm_zero]
+    unfold f
+    positivity
+  have hn0 : 0 < (n:ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
+  have hh := heat_quarter (mul_pos hn0 ht)
+  rw [Real.mul_rpow hn0.le ht.le] at hh
+  have hp := mul_le_of_le_one_left (by positivity : 0 ≤ exp (-((n:ℝ)*t)) *
+    ((n:ℝ)^(1/4:ℝ) * t^(1/4:ℝ))) (liouville_abs n)
+  rw [vterm, heat, neg_mul, Real.norm_eq_abs, abs_mul, abs_div, abs_of_pos hn0,
+    abs_of_pos (Real.exp_pos _), f, Real.rpow_add_one hn0.ne', le_div_iff₀ (by positivity)]
+  field_simp
+  exact (le_of_eq (by ring)).trans (hp.trans hh)
+
+#print axioms block_V
+#print axioms V_quarter
+end RoundTwo
+end
