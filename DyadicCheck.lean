@@ -62,6 +62,8 @@ import Mathlib.Data.Fintype.Perm
 import Mathlib.NumberTheory.Bertrand
 import Mathlib.Analysis.MeanInequalities
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
+import Mathlib.Analysis.Complex.Positivity
+import Mathlib.Analysis.Meromorphic.Order
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -13442,5 +13444,374 @@ theorem dyadic_cubic_integer_rate :
 #check dyadic_cubic_integer_rate
 
 #print axioms dyadic_cubic_integer_rate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric
+open scoped Topology ComplexOrder
+
+namespace PrimeGate
+
+theorem radial {c z : ℂ} {r : ℝ} {F : ℂ → ℂ}
+    (hd : DifferentiableOn ℂ F (ball c r))
+    (hp : ∀ n : ℕ, 0 ≤ iteratedDeriv n F c)
+    (hz : z ∈ ball c r) : ‖F z‖ ≤ ‖F (c + (dist z c : ℂ))‖ := by
+  have ht : c + (dist z c : ℂ) ∈ ball c r := by
+    simpa only [mem_ball, dist_eq_norm, add_sub_cancel_left, norm_real, Real.norm_eq_abs,
+      abs_of_nonneg (norm_nonneg _)] using hz
+  apply le_trans _ (Complex.re_le_norm _)
+  refine (hasSum_taylorSeries_on_ball hd hz).norm_le_of_bounded
+    (Complex.hasSum_re (hasSum_taylorSeries_on_ball hd ht)) ?_
+  intro n
+  simp only [smul_eq_mul, norm_mul, norm_inv, norm_natCast, norm_pow,
+    add_sub_cancel_left, dist_eq_norm]
+  conv_rhs => rw [eq_coe_norm_of_nonneg (hp n)]
+  simp only [← ofReal_natCast, ← ofReal_inv, ← ofReal_pow, ← ofReal_mul, ofReal_re]
+  exact le_rfl
+
+theorem log_pole {c z : ℂ} {r : ℝ} {G : ℂ → ℂ}
+    (hr : 0 < r) (hz : dist z c = r)
+    (ha : AnalyticAt ℂ G z) (h0 : G z = 0)
+    (hn : ∀ w ∈ ball c r, G w ≠ 0) :
+    Tendsto (fun w => ‖logDeriv G w‖) (𝓝[ball c r] z) atTop := by
+  have hm : 𝓝[ball c r] z ≤ 𝓝[≠] z := by
+    refine nhdsWithin_mono z ?_
+    intro w hw
+    show w ≠ z
+    rintro rfl
+    exact (mem_ball.mp hw).ne hz
+  have hl : z ∈ closure (ball c r) := by
+    rw [closure_ball c hr.ne', mem_closedBall]
+    exact hz.le
+  haveI : (𝓝[ball c r] z).NeBot := mem_closure_iff_nhdsWithin_neBot.mp hl
+  have hv : meromorphicOrderAt G z ≠ ⊤ := by
+    intro h
+    have e := (meromorphicOrderAt_eq_top_iff.mp h).filter_mono hm
+    obtain ⟨w, hw, h'⟩ := (eventually_mem_nhdsWithin.and e).exists
+    exact hn w hw h'
+  have hpos : 0 < meromorphicOrderAt G z := by
+    rw [← tendsto_zero_iff_meromorphicOrderAt_pos ha.meromorphicAt]
+    simpa only [h0] using ha.continuousAt.continuousWithinAt (s := {z}ᶜ) |>.tendsto
+  have hneg : meromorphicOrderAt (logDeriv G) z < 0 := by
+    rw [meromorphicOrderAt_logDeriv_eq_neg_one ha.meromorphicAt hpos.ne' hv]
+    simp
+  apply Tendsto.mono_left _ hm
+  exact tendsto_norm_atTop_iff_cobounded.mpr (tendsto_cobounded_of_meromorphicOrderAt_neg hneg)
+
+end PrimeGate
+
+#print axioms PrimeGate.radial
+#print axioms PrimeGate.log_pole
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric
+open scoped Topology ComplexOrder
+
+namespace PrimeGate
+
+theorem protected_boundary {c z : ℂ} {r : ℝ} {G F A B : ℂ → ℂ}
+    (hr : 0 < r) (hz : dist z c = r)
+    (ha : AnalyticAt ℂ G z) (hn : ∀ w ∈ ball c r, G w ≠ 0)
+    (hd : DifferentiableOn ℂ F (ball c r))
+    (hp : ∀ n : ℕ, 0 ≤ iteratedDeriv n F c)
+    (hc : ContinuousAt F (c + (r:ℂ)))
+    (hA : ContinuousAt A z) (hB : ContinuousAt B z)
+    (he : ∀ w ∈ ball c r, logDeriv G w = A w * F w + B w) :
+    G z ≠ 0 := by
+  intro h0
+  have hl : z ∈ closure (ball c r) := by
+    rw [closure_ball c hr.ne', mem_closedBall]
+    exact hz.le
+  haveI : (𝓝[ball c r] z).NeBot := mem_closure_iff_nhdsWithin_neBot.mp hl
+  have hh : ContinuousAt (fun w => ‖A w‖ * ‖F (c + (dist w c : ℂ))‖ + ‖B w‖) z := by
+    rw [← hz] at hc
+    exact (hA.norm.mul (hc.comp (f := fun w => c + (dist w c : ℂ)) (by fun_prop)).norm).add hB.norm
+  have hh' := hh.eventually (gt_mem_nhds (lt_add_one _))
+  have hg := (log_pole hr hz ha h0 hn).eventually (eventually_ge_atTop
+    (‖A z‖ * ‖F (c + (dist z c : ℂ))‖ + ‖B z‖ + 1))
+  obtain ⟨w, hw, hw₁, hw₂⟩ :=
+    (eventually_mem_nhdsWithin.and (hg.and (hh'.filter_mono nhdsWithin_le_nhds))).exists
+  apply hw₂.not_ge
+  refine hw₁.trans ?_
+  rw [he w hw]
+  refine (norm_add_le _ _).trans ?_
+  rw [norm_mul]
+  exact add_le_add (mul_le_mul_of_nonneg_left (radial hd hp hw) (norm_nonneg _)) le_rfl
+
+theorem free_disk {c : ℂ} {r : ℝ} {G F A B : ℂ → ℂ}
+    (ha : ∀ z ∈ closedBall c r, AnalyticAt ℂ G z)
+    (hd : ∀ z ∈ closedBall c r, G z ≠ 0 → DifferentiableAt ℂ F z)
+    (hp : ∀ n : ℕ, 0 ≤ iteratedDeriv n F c)
+    (hA : ∀ z ∈ closedBall c r, ContinuousAt A z)
+    (hB : ∀ z ∈ closedBall c r, ContinuousAt B z)
+    (he : ∀ w ∈ closedBall c r, G w ≠ 0 → logDeriv G w = A w * F w + B w)
+    (ht : ∀ t : ℝ, 0 ≤ t → t ≤ r → G (c + (t:ℂ)) ≠ 0) :
+    ∀ w ∈ closedBall c r, G w ≠ 0 := by
+  intro w hw h0
+  haveI : CompactSpace (closedBall c r) := isCompact_iff_compactSpace.mp (isCompact_closedBall c r)
+  have hh : Continuous (fun u : closedBall c r => G u.val) :=
+    continuousOn_iff_continuous_restrict.mp (show ContinuousOn G (closedBall c r) from
+      fun v hv => (ha v hv).continuousAt.continuousWithinAt)
+  have hk : IsCompact {u : closedBall c r | G u.val = 0} :=
+    (isClosed_eq hh continuous_const).isCompact
+  obtain ⟨u, hu, hu'⟩ := hk.exists_isMinOn ⟨⟨w,hw⟩,h0⟩
+    (show ContinuousOn (fun v : closedBall c r => dist v.val c) _ from
+       (continuous_subtype_val.dist continuous_const).continuousOn)
+  let d := dist u.val c
+  have hl : d ≤ r := mem_closedBall.mp u.property
+  have hpos : 0 < d := by
+    apply dist_pos.mpr
+    intro eq
+    have hdc : 0 ≤ d := dist_nonneg
+    have hnc : G c ≠ 0 := by simpa using ht 0 le_rfl (hdc.trans hl)
+    exact hnc ((congrArg G eq).symm.trans hu)
+  have hn : ∀ v ∈ ball c d, G v ≠ 0 := by
+    intro v hv hv'
+    have hv'' : v ∈ closedBall c r := mem_closedBall.mpr ((mem_ball.mp hv).le.trans hl)
+    have hvz : (⟨v,hv''⟩ : closedBall c r) ∈ {u : closedBall c r | G u.val = 0} := hv'
+    exact (mem_ball.mp hv).not_ge (hu' hvz)
+  have hb : ball c d ⊆ closedBall c r :=
+    fun v hv => mem_closedBall.mpr ((mem_ball.mp hv).le.trans hl)
+  have hm : c + (d:ℂ) ∈ closedBall c r := by
+    simpa only [mem_closedBall, dist_eq_norm, add_sub_cancel_left, norm_real, Real.norm_eq_abs,
+      abs_of_pos hpos] using hl
+  exact protected_boundary hpos rfl (ha u.val u.property) hn
+    (fun v hv => (hd v (hb hv) (hn v hv)).differentiableWithinAt) hp
+    (hd _ hm (ht d hpos.le hl)).continuousAt (hA _ u.property) (hB _ u.property)
+    (fun v hv => he v (hb hv) (hn v hv)) hu
+
+end PrimeGate
+
+#print axioms PrimeGate.protected_boundary
+#print axioms PrimeGate.free_disk
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric Asymptotics MeasureTheory
+open scoped Topology ComplexOrder
+
+namespace PrimeGate
+
+theorem zero_start {g : ℝ → ℂ} (hg : ∀ x : ℝ, x ≤ 1 → g x = 0) (b : ℝ) :
+    g =O[𝓝[>] 0] (fun x => x ^ (-b)) := by
+  refine IsBigO.of_bound 1 ?_
+  filter_upwards [mem_nhdsWithin_of_mem_nhds (gt_mem_nhds (zero_lt_one : (0:ℝ) < 1))]
+    with x hx
+  rw [hg x (le_of_lt hx), norm_zero, one_mul]
+  exact norm_nonneg _
+
+theorem mellin_positive {c a : ℝ} (hc : c < a) {g : ℝ → ℂ}
+    (hg : ∀ x : ℝ, x ≤ 1 → g x = 0) (hp : ∀ x : ℝ, 1 < x → 0 ≤ g x)
+    (hd : ContinuousOn g (Ioi 0))
+    (ho : g =O[atTop] (fun x => x ^ (-a))) (n : ℕ) :
+    0 ≤ iteratedDeriv n (mellin g) (c:ℂ) := by
+  induction n generalizing a g with
+  | zero =>
+    rw [iteratedDeriv_zero, mellin]
+    apply integral_nonneg_of_ae
+    filter_upwards [ae_restrict_mem (μ := volume) (s := Ioi (0:ℝ)) measurableSet_Ioi] with x hx
+    change 0 ≤ (x:ℂ)^((c:ℂ)-1) • g x
+    by_cases h : 1 < x
+    · rw [smul_eq_mul, show (c:ℂ)-1 = ((c-1:ℝ):ℂ) by simp, ← ofReal_cpow (by linarith : 0 ≤ x)]
+      exact mul_nonneg (zero_le_real.mpr (Real.rpow_nonneg (by linarith) _)) (hp x h)
+    · simp [hg x (not_lt.mp h)]
+  | succ n ih =>
+    obtain ⟨t, hct, hta⟩ := exists_between hc
+    let h := fun x : ℝ => Real.log x • g x
+    have he : deriv (mellin g) =ᶠ[𝓝 (c:ℂ)] mellin h := by
+      have e : ∀ᶠ z : ℂ in 𝓝 (c:ℂ), z.re < a :=
+        (isOpen_lt continuous_re continuous_const).mem_nhds hc
+      filter_upwards [e] with z hz
+      exact (mellin_hasDerivAt_of_isBigO_rpow hd.locallyIntegrableOn ho hz
+        (zero_start hg (z.re-1)) (by linarith)).2.deriv
+    rw [iteratedDeriv_succ', he.iteratedDeriv_eq n]
+    refine ih hct (g := h) ?_ ?_ ?_ (isBigO_rpow_top_log_smul hta ho)
+    · intro x hx
+      simp [h, hg x hx]
+    · intro x hx
+      exact smul_nonneg (Real.log_nonneg hx.le) (hp x hx)
+    · exact (Real.continuousOn_log.mono
+        (show Ioi (0:ℝ) ⊆ {0}ᶜ from fun _ hx => ne_of_gt hx)).smul hd
+
+end PrimeGate
+
+#print axioms PrimeGate.mellin_positive
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric
+open scoped Topology ComplexOrder
+
+namespace PrimeGate
+
+theorem cover_left {z : ℂ} {b : ℝ} (hz : z.re < b) (a : ℝ) :
+    ∃ c : ℝ, c < a ∧ c + dist z (c:ℂ) < b := by
+  let q := (b^2 - (z.re * z.re + z.im * z.im)) / (2*(b-z.re))
+  obtain ⟨c,hc⟩ := exists_lt (min a (min b q))
+  obtain ⟨ha, h'⟩ := lt_min_iff.mp hc
+  obtain ⟨hb, hq⟩ := lt_min_iff.mp h'
+  have e := (lt_div_iff₀ (by linarith : 0 < 2*(b-z.re))).mp hq
+  refine ⟨c,ha,?_⟩
+  have h : dist z (c:ℂ) < b - c := by
+    have hs : (dist z (c:ℂ))^2 < (b-c)^2 := by
+      rw [dist_eq_norm, Complex.sq_norm, normSq_apply, sub_re, sub_im, ofReal_re, ofReal_im]
+      nlinarith only [e]
+    nlinarith only [hb, hs]
+  linarith
+
+theorem free_left {a b : ℝ} {G F A B : ℂ → ℂ}
+    (ha : ∀ z : ℂ, z.re < b → AnalyticAt ℂ G z)
+    (hd : ∀ z : ℂ, z.re < b → G z ≠ 0 → DifferentiableAt ℂ F z)
+    (hp : ∀ c : ℝ, c < a → ∀ n : ℕ, 0 ≤ iteratedDeriv n F (c:ℂ))
+    (hA : ∀ z : ℂ, z.re < b → ContinuousAt A z)
+    (hB : ∀ z : ℂ, z.re < b → ContinuousAt B z)
+    (he : ∀ w : ℂ, w.re < b → G w ≠ 0 → logDeriv G w = A w * F w + B w)
+    (ht : ∀ t : ℝ, t < b → G (t:ℂ) ≠ 0) :
+    ∀ z : ℂ, z.re < b → G z ≠ 0 := by
+  intro z hz
+  obtain ⟨c,hc,hr⟩ := cover_left hz a
+  have hm : ∀ w ∈ closedBall (c:ℂ) (dist z (c:ℂ)), w.re < b := by
+    intro w hw
+    have h := (re_le_norm (w - (c:ℂ))).trans (by
+      simpa [dist_eq_norm] using mem_closedBall.mp hw : ‖w - (c:ℂ)‖ ≤ dist z (c:ℂ))
+    rw [sub_re, ofReal_re] at h
+    linarith
+  refine free_disk (fun w hw => ha w (hm w hw)) (fun w hw => hd w (hm w hw))
+    (hp c hc) (fun w hw => hA w (hm w hw)) (fun w hw => hB w (hm w hw))
+    (fun w hw => he w (hm w hw)) ?_ z (mem_closedBall.mpr le_rfl)
+  intro t _ ht'
+  rw [← ofReal_add]
+  exact ht _ (by linarith)
+
+end PrimeGate
+
+#print axioms PrimeGate.free_left
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric
+open scoped Topology ComplexOrder
+
+namespace PrimeGate
+
+theorem real_free {x : ℝ} (hx : 1/2 < x) : regularZeta (x:ℂ) ≠ 0 := by
+  rcases le_or_gt 1 x with h|h
+  · exact regularZeta_ne_line h
+  have h0 : 0 < x := by linarith
+  have he : ‖((x:ℂ)-1) * fracMellin x‖ < 1 := by
+    rw [norm_mul]
+    refine lt_of_le_of_lt (mul_le_mul_of_nonneg_left (fracMellin_bound (s := (x:ℂ)) hx.le)
+      (norm_nonneg _)) ?_
+    rw [show (x:ℂ)-1 = ((x-1:ℝ):ℂ) by simp, norm_real, Real.norm_eq_abs,
+      abs_of_neg (by linarith : x-1 < 0)]
+    linarith
+  rw [regularZeta_formula (s := (x:ℂ)) h0, mul_assoc, ← mul_one_sub]
+  refine mul_ne_zero (ofReal_ne_zero.mpr h0.ne') (sub_ne_zero.mpr ?_)
+  intro heq
+  rw [← heq, norm_one] at he
+  exact lt_irrefl _ he
+
+def mirror (z : ℂ) := regularZeta (-z)
+
+theorem mirror_analytic {z : ℂ} (hz : z.re < 0) : AnalyticAt ℂ mirror z := by
+  have ho : IsOpen {w : ℂ | w.re < 0} := isOpen_lt continuous_re continuous_const
+  have hd : DifferentiableOn ℂ mirror {w : ℂ | w.re < 0} := by
+    intro w hw
+    have h : -w ≠ 0 := ne_zero_of_re_pos (by rw [neg_re]; exact neg_pos.mpr hw)
+    exact ((regularZeta_diff h).comp w differentiableAt_id.neg).differentiableWithinAt
+  exact hd.analyticOnNhd ho z hz
+
+theorem mirror_right {b : ℝ} (hb : 1/2 ≤ b)
+    (h : ∀ z : ℂ, z.re < -b → mirror z ≠ 0) : RightFree b := by
+  intro s hs
+  rcases eq_or_ne s 1 with rfl|h1
+  · exact riemannZeta_ne_zero_of_one_le_re (by simp)
+  have he := h (-s) (by rw [neg_re]; linarith)
+  rw [mirror, neg_neg, regularZeta_eq (ne_zero_of_re_pos (by linarith)) h1] at he
+  exact right_ne_zero_of_mul he
+
+end PrimeGate
+
+#print axioms PrimeGate.real_free
+#print axioms PrimeGate.mirror_right
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric Asymptotics MeasureTheory
+open scoped Topology ComplexOrder
+
+namespace PrimeGate
+
+def slope (z : ℂ) := z * (1-z)
+def drift (b C : ℝ) (z : ℂ) := 1/2 + C*b*(1-z)/(-z-b)
+def detector (b C : ℝ) (z : ℂ) := (logDeriv mirror z - drift b C z) / slope z
+
+theorem slope_ne {z : ℂ} (hz : z.re < 0) : slope z ≠ 0 := by
+  refine mul_ne_zero ?_ (sub_ne_zero.mpr ?_)
+  · rintro rfl; simp at hz
+  · rintro rfl; simp at hz
+
+theorem drift_diff {b C : ℝ} {z : ℂ} (hz : z.re < -b) :
+    DifferentiableAt ℂ (drift b C) z := by
+  have hn : -z-(b:ℂ) ≠ 0 := by
+    apply ne_zero_of_re_pos
+    rw [sub_re, neg_re, ofReal_re]
+    linarith
+  unfold drift
+  fun_prop (disch := assumption)
+
+theorem detector_diff {b C : ℝ} (hb : 1/2 ≤ b) {z : ℂ} (hz : z.re < -b)
+    (hn : mirror z ≠ 0) : DifferentiableAt ℂ (detector b C) z := by
+  have h : z.re < 0 := by linarith
+  have ha := mirror_analytic h
+  have hl : DifferentiableAt ℂ (logDeriv mirror) z :=
+    ha.deriv.differentiableAt.div ha.differentiableAt hn
+  exact (hl.sub (drift_diff hz)).div (show DifferentiableAt ℂ slope z by
+    unfold slope; fun_prop) (slope_ne h)
+
+theorem right_of_detector {a b C : ℝ} (hb : 1/2 ≤ b)
+    (hp : ∀ c : ℝ, c < a → ∀ n : ℕ, 0 ≤ iteratedDeriv n (detector b C) (c:ℂ)) :
+    RightFree b := by
+  apply mirror_right hb
+  refine free_left (fun z hz => mirror_analytic (by linarith)) (fun z hz => detector_diff hb hz) hp
+    (A := slope) (B := drift b C) (fun z _ => by unfold slope; fun_prop)
+    (fun z hz => (drift_diff hz).continuousAt) ?_ ?_
+  · intro w hw _
+    rw [detector, mul_div_cancel₀ _ (slope_ne (by linarith : w.re < 0)), sub_add_cancel]
+  · intro t ht
+    rw [mirror, ← ofReal_neg]
+    exact real_free (by linarith)
+
+theorem right_of_mellin {a b C : ℝ} (hb : 1/2 ≤ b) {g : ℝ → ℂ}
+    (hg : ∀ x : ℝ, x ≤ 1 → g x = 0) (hp : ∀ x : ℝ, 1 < x → 0 ≤ g x)
+    (hd : ContinuousOn g (Ioi 0))
+    (ho : g =O[atTop] (fun x => x ^ (-a)))
+    (he : ∀ z : ℂ, z.re < a → detector b C z = mellin g z) :
+    RightFree b := by
+  refine right_of_detector (C := C) (a := a) hb ?_
+  intro c hc n
+  have e : ∀ᶠ z : ℂ in 𝓝 (c:ℂ), z.re < a :=
+    (isOpen_lt continuous_re continuous_const).mem_nhds hc
+  have ee : detector b C =ᶠ[𝓝 (c:ℂ)] mellin g := e.mono he
+  rw [ee.iteratedDeriv_eq n]
+  exact mellin_positive hc hg hp hd ho n
+
+end PrimeGate
+
+#print axioms PrimeGate.right_of_detector
+#print axioms PrimeGate.right_of_mellin
 end RoundTwo
 end
