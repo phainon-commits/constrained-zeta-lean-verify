@@ -53,6 +53,13 @@ import Mathlib.Data.Nat.Sqrt
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Analysis.Complex.ReImTopology
 import Mathlib.LinearAlgebra.Vandermonde
+import Mathlib.Data.Fin.Rev
+import Mathlib.Logic.Equiv.Fintype
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Algebra.BigOperators.Associated
+import Mathlib.Data.Fintype.Perm
+import Mathlib.NumberTheory.Bertrand
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -10344,7 +10351,7 @@ theorem matches_sum (A : Finset α) (f : α → Vec d) (B : Finset β) (g : β �
   refine sum_congr rfl fun x hx => ?_
   rw [sum_eq_single_of_mem (f x) (hA x hx)]
   · rw [if_pos rfl,one_mul]
-    exact sum_congr rfl fun y _ => by rw [eq_comm (g y) (f x)]
+    exact sum_congr rfl fun y _ => by rw [show g y = f x ↔ f x = g y from eq_comm]
   · intro z _ hz
     rw [if_neg (Ne.symm hz),zero_mul]
 
@@ -10498,7 +10505,7 @@ def J (d t X : ℕ) := energy (box t (range X)) (many (node d))
 
 theorem power_node (x : Fin t → ℕ) (i : Fin d) :
     many (node d) x i = power x 0 (i.val+1) := by
-  simp [many,node,power,sum_apply]
+  simp [many,node,power,Finset.sum_apply]
 
 theorem power_zero (x : Fin t → ℕ) (r : ℤ) : power x r 0 = t := by
   simp [power]
@@ -10506,7 +10513,8 @@ theorem power_zero (x : Fin t → ℕ) (r : ℤ) : power x r 0 = t := by
 theorem power_shift (x : Fin t → ℕ) (r : ℤ) (k : ℕ) :
     power x r k = ∑ j ∈ range (k+1), power x 0 j * (-r)^(k-j) * k.choose j := by
   unfold power
-  simp only [sub_zero,sub_eq_add_neg,add_pow]
+  simp only [sub_zero]
+  simp only [sub_eq_add_neg,add_pow]
   rw [sum_comm]
   simp only [sum_mul]
 
@@ -10652,7 +10660,7 @@ variable {p d w : ℕ}
 theorem pow_linear (b q v : ℤ) (n : ℕ) :
     q^2 ∣ (b+q*v)^(n+1)-b^(n+1)-q*((n+1:ℕ):ℤ)*v*b^n := by
   induction n with
-  | zero => exact ⟨0,by norm_num <;> ring⟩
+  | zero => exact ⟨0,by norm_num⟩
   | succ n ih =>
     obtain ⟨c,hc⟩ := ih
     have he : (b+q*v)^(n+1) =
@@ -10760,5 +10768,391 @@ end Moment
 
 #print axioms Moment.coordinate_step
 #print axioms Moment.unique_lift
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {p d r X : ℕ}
+
+abbrev liftCode (p d : ℕ) := ∀ i : Fin d, ZMod p × ZMod (p^(d-(i.val+1)))
+
+def record (p r : ℕ) (x y : Fin d → ℕ) (i : Fin d) : ℤ :=
+  (power y r (i.val+1) - power x r (i.val+1))/(p:ℤ)^(i.val+1)
+
+def pack (p r : ℕ) (x y : Fin d → ℕ) : liftCode p d :=
+  fun i => (y i,record p r x y i)
+
+theorem record_unique {a b c : ℤ} {k : ℕ} (hk : k ≤ d)
+    (ha : (p:ℤ)^k ∣ a-c) (hb : (p:ℤ)^k ∣ b-c)
+    (he : (((a-c)/(p:ℤ)^k:ℤ) : ZMod (p^(d-k))) = (((b-c)/(p:ℤ)^k:ℤ) : ZMod (p^(d-k)))) :
+    (p:ℤ)^d ∣ b-a := by
+  have h := (ZMod.intCast_eq_intCast_iff_dvd_sub _ _ _).mp he
+  rw [Nat.cast_pow] at h
+  have hh := mul_dvd_mul_left ((p:ℤ)^k) h
+  rwa [← pow_add,Nat.add_sub_of_le hk,mul_sub,Int.mul_ediv_cancel_of_dvd hb,
+    Int.mul_ediv_cancel_of_dvd ha,sub_sub_sub_cancel_right] at hh
+
+theorem pack_inj {B : Finset (Fin d → ℕ)} (hp : p.Prime) (hd : d < p)
+    (hX : X ≤ p^d) (hB : B ⊆ box d (range X)) (hs : ∀ y ∈ B, separated p y)
+    (x : Fin d → ℕ) (r : ℕ) : Set.InjOn (pack p r x) ↑(constrained B p r x) := by
+  intro y hy z hz he
+  obtain ⟨hy',ha⟩ := mem_filter.mp hy
+  obtain ⟨hz',hb⟩ := mem_filter.mp hz
+  refine unique_lift hp hd (hs y hy') hX (hB hy') (hB hz') r ?_ ?_
+  · intro i
+    exact (ZMod.natCast_eq_natCast_iff' _ _ p).mp (congrArg Prod.fst (congrFun he i))
+  · intro i
+    exact record_unique i.isLt (ha i) (hb i) (congrArg Prod.snd (congrFun he i))
+
+def diag (d : ℕ) := d + d*(d-1)/2
+
+theorem code_size [NeZero p] (d : ℕ) :
+    Fintype.card (∀ i : Fin d, ZMod p × ZMod (p^(d-(i.val+1)))) = p^diag d := by
+  have he : (∑ i : Fin d, (d-(i.val+1))) = d*(d-1)/2 := by
+    calc
+      _ = ∑ i : Fin d, i.val := Equiv.sum_comp Fin.revPerm (fun i : Fin d => i.val)
+      _ = _ := by simpa [Finset.sum_range_id] using Fin.sum_univ_eq_sum_range (fun i => i) d
+  rw [Fintype.card_pi]
+  simp only [Fintype.card_prod,ZMod.card,prod_mul_distrib,prod_const,card_univ,
+    Fintype.card_fin,prod_pow_eq_pow_sum,he,diag,pow_add]
+
+theorem constraints_card {B : Finset (Fin d → ℕ)} (hp : p.Prime) (hd : d < p)
+    (hX : X ≤ p^d) (hB : B ⊆ box d (range X)) (hs : ∀ y ∈ B, separated p y)
+    (x : Fin d → ℕ) (r : ℕ) : (constrained B p r x).card ≤ p^diag d := by
+  classical
+  let : NeZero p := ⟨hp.ne_zero⟩
+  have hin := pack_inj hp hd hX hB hs x r
+  rw [← card_image_of_injOn hin]
+  rw [← code_size]
+  exact card_le_univ _
+
+end Moment
+
+#print axioms Moment.record_unique
+#print axioms Moment.pack_inj
+#print axioms Moment.code_size
+#print axioms Moment.constraints_card
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d s t p X : ℕ}
+
+def colors (p : ℕ) (x : Fin t → ℕ) := univ.image fun i => x i % p
+
+def front (d s : ℕ) (π : Equiv.Perm (Fin (d+s))) (x : Fin (d+s) → ℕ) :
+    Fin d → ℕ := fun i => x (π (Fin.castAdd s i))
+
+def back (d s : ℕ) (π : Equiv.Perm (Fin (d+s))) (x : Fin (d+s) → ℕ) :
+    Fin s → ℕ := fun i => x (π (Fin.natAdd d i))
+
+def splitTuple (d s : ℕ) (π : Equiv.Perm (Fin (d+s))) (x : Fin (d+s) → ℕ) :=
+  (front d s π x, back d s π x)
+
+theorem permute_front {x : Fin (d+s) → ℕ} (h : d ≤ (colors p x).card) :
+    ∃ π : Equiv.Perm (Fin (d+s)), separated p (front d s π x) := by
+  classical
+  obtain ⟨e⟩ := Function.Embedding.nonempty_of_card_le
+    (show Fintype.card (Fin d) ≤ Fintype.card (colors p x) by simpa using h)
+  have hex (i : Fin d) : ∃ j, x j % p = (e i).val := by
+    obtain ⟨j,_,hj⟩ := mem_image.mp (e i).property
+    exact ⟨j,hj⟩
+  choose g hg using hex
+  have hi : Function.Injective g := by
+    intro i j he
+    apply e.injective
+    exact Subtype.ext (by rw [← hg i,← hg j,he])
+  obtain ⟨π,hπ⟩ := Equiv.Perm.exists_extending_pair (Fin.castAdd s) g
+    (fun i j h => Fin.ext (congrArg Fin.val h)) hi
+  refine ⟨π,?_⟩
+  intro i j he
+  simp only [front,hπ,hg] at he
+  exact e.injective (Subtype.ext he)
+
+theorem split_injective (d s : ℕ) (π : Equiv.Perm (Fin (d+s))) :
+    Function.Injective (splitTuple d s π) := by
+  intro x y h
+  have h1 : front d s π x = front d s π y := congrArg Prod.fst h
+  have h2 : back d s π x = back d s π y := congrArg Prod.snd h
+  have h3 (z : Fin (d+s) → ℕ) :
+      Fin.append (front d s π z) (back d s π z) = z ∘ π :=
+    Fin.append_castAdd_natAdd (f := z ∘ π)
+  have h4 : x ∘ π = y ∘ π := by rw [← h3,← h3 y,h1,h2]
+  funext i
+  obtain ⟨j,hj⟩ := π.surjective i
+  rw [← hj]
+  exact congrFun h4 j
+
+theorem split_power (d s : ℕ) (π : Equiv.Perm (Fin (d+s))) (x : Fin (d+s) → ℕ) :
+    pair (many (node d)) (many (node d)) (splitTuple d s π x) = many (node d) x := by
+  have ht := Equiv.sum_comp π (fun i => node d (x i))
+  rw [Fin.sum_univ_add] at ht
+  exact ht
+
+open scoped Classical
+
+def selected (d X p : ℕ) :=
+  (box d (range X)).filter fun x => separated p x
+
+def permClass (d s X p : ℕ) (π : Equiv.Perm (Fin (d+s))) :=
+  (box (d+s) (range X)).filter fun x => separated p (front d s π x)
+
+theorem perm_bound (d s X p : ℕ) (π : Equiv.Perm (Fin (d+s))) :
+    energy (permClass d s X p π) (many (node d)) ≤
+      energy (selected d X p ×ˢ box s (range X)) (pair (many (node d)) (many (node d))) := by
+  refine energy_map _ _ _ _ (splitTuple d s π) (split_injective d s π).injOn ?_ ?_
+  · intro x hx
+    obtain ⟨hb,hs⟩ := mem_filter.mp hx
+    exact mem_product.mpr ⟨mem_filter.mpr ⟨mem_box.mpr fun _ => mem_box.mp hb _,hs⟩,
+      mem_box.mpr fun _ => mem_box.mp hb _⟩
+  · intro x _ y _ he
+    rw [split_power,split_power,he]
+
+end Moment
+
+#print axioms Moment.permute_front
+#print axioms Moment.split_injective
+#print axioms Moment.split_power
+#print axioms Moment.perm_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d s t X p : ℕ}
+
+theorem crt_eq (P : Finset ℕ) (hp : ∀ a ∈ P, Nat.Prime a) (hP : X ≤ ∏ a ∈ P, a)
+    {x y : ℕ} (hx : x < X) (hy : y < X) (h : ∀ a ∈ P, x%a = y%a) : x = y := by
+  have hs (u v : ℕ) (hv : v < X) (he : ∀ a ∈ P, u%a = v%a) : v ≤ u := by
+    by_contra! hu
+    have h1 := Finset.prod_primes_dvd (s := P) (v-u)
+      (fun a ha => (hp a ha).prime)
+      (fun a ha => Nat.ModEq.dvd' (show Nat.ModEq a u v from he a ha))
+    have hh := hP.trans (Nat.le_of_dvd (Nat.sub_pos_of_lt hu) h1)
+    omega
+  exact le_antisymm (hs y x hx (fun a ha => (h a ha).symm)) (hs x y hy h)
+
+abbrev Label (d t : ℕ) := (Fin d → ℕ) × (Fin t → Fin d)
+
+def labels (d t X : ℕ) : Finset (Label d t) := box d (range X) ×ˢ univ
+
+theorem label_exists {x : Fin t → ℕ} (hx : x ∈ box t (range X))
+    (hX : 0 < X) (hc : (colors p x).card < d) :
+    ∃ c ∈ labels d t X, ∀ i, x i % p = c.1 (c.2 i) % p := by
+  classical
+  obtain ⟨e⟩ := Function.Embedding.nonempty_of_card_le
+    (show Fintype.card (colors p x) ≤ Fintype.card (Fin d) by simpa using hc.le)
+  let l : Fin t → Fin d := fun i => e ⟨x i%p,mem_image.mpr ⟨i,mem_univ _,rfl⟩⟩
+  have he (j : Fin d) : ∃ n ∈ range X, ∀ i, l i = j → x i % p = n % p := by
+    by_cases hh : ∃ i, l i = j
+    · obtain ⟨k,hk⟩ := hh
+      refine ⟨x k,mem_box.mp hx k,fun i hi => ?_⟩
+      have hh' : l i = l k := hi.trans hk.symm
+      unfold l at hh'
+      exact congrArg Subtype.val (e.injective hh')
+    · exact ⟨0,mem_range.mpr hX,fun i hi => False.elim (hh ⟨i,hi⟩)⟩
+  choose a ha ha' using he
+  exact ⟨(a,l),mem_product.mpr ⟨mem_box.mpr ha,mem_univ _⟩,fun i => ha' _ i rfl⟩
+
+open scoped Classical
+
+def rare (d t X : ℕ) (P : Finset ℕ) :=
+  (box t (range X)).filter fun x => ∀ p ∈ P, (colors p x).card < d
+
+theorem code_rare (P : Finset ℕ) (hX : 0 < X) {x : Fin t → ℕ} (hx : x ∈ rare d t X P) :
+    ∃ c ∈ Fintype.piFinset (fun _ : P => labels d t X),
+      ∀ p : P, ∀ i, x i % p.val = (c p).1 ((c p).2 i) % p.val := by
+  obtain ⟨hx',hh⟩ := mem_filter.mp hx
+  choose f hf hg using fun p : P => label_exists hx' hX (hh p.val p.property)
+  exact ⟨f,Fintype.mem_piFinset.mpr hf,hg⟩
+
+theorem rare_card (P : Finset ℕ) (hp : ∀ a ∈ P, Nat.Prime a)
+    (hP : X ≤ ∏ a ∈ P, a) (hX : 0 < X) (d t : ℕ) :
+    (rare d t X P).card ≤ (X^d*d^t)^P.card := by
+  choose c hc he using fun x : ↥(rare d t X P) => code_rare P hX x.property
+  have hi : Function.Injective c := by
+    intro x y h
+    apply Subtype.ext
+    funext i
+    refine crt_eq P hp hP (mem_range.mp (mem_box.mp (mem_filter.mp x.property).1 i))
+      (mem_range.mp (mem_box.mp (mem_filter.mp y.property).1 i)) ?_
+    intro a ha
+    have h1 := he x ⟨a,ha⟩ i
+    rw [h] at h1
+    exact h1.trans (he y ⟨a,ha⟩ i).symm
+  let B := Fintype.piFinset (fun _ : P => labels d t X)
+  have ht : B.card = (X^d*d^t)^P.card := by
+    simp [B,labels,card_box,Fintype.card_fun]
+  have hle : Fintype.card ↥(rare d t X P) ≤ Fintype.card ↥B :=
+    Fintype.card_le_of_injective (fun x => (⟨c x,hc x⟩ : ↥B))
+      (fun _ _ h => hi (congrArg Subtype.val h))
+  simpa only [Fintype.card_coe,ht] using hle
+
+end Moment
+
+#print axioms Moment.crt_eq
+#print axioms Moment.label_exists
+#print axioms Moment.rare_card
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+open scoped Classical
+
+abbrev Index (d s : ℕ) (P : Finset ℕ) :=
+  Option (↥P × Equiv.Perm (Fin (d+s)))
+
+def cluster (d s X : ℕ) (P : Finset ℕ) : Index d s P → Finset (Fin (d+s) → ℕ)
+  | none => rare d (d+s) X P
+  | some (p,π) => permClass d s X p.val π
+
+theorem cluster_cover (d s X : ℕ) (P : Finset ℕ) :
+    ∀ x ∈ box (d+s) (range X), ∃ i ∈ (univ : Finset (Index d s P)), x ∈ cluster d s X P i := by
+  intro x hx
+  by_cases h : ∀ p ∈ P, (colors p x).card < d
+  · exact ⟨none,mem_univ _,mem_filter.mpr ⟨hx,h⟩⟩
+  push Not at h
+  obtain ⟨p,hp,he⟩ := h
+  obtain ⟨π,hπ⟩ := permute_front he
+  exact ⟨some (⟨p,hp⟩,π),mem_univ _,mem_filter.mpr ⟨hx,hπ⟩⟩
+
+def multiplicity (d s : ℕ) : ℕ := d * (d+s).factorial + 1
+
+theorem J_bound {P : Finset ℕ} {d s X : ℕ} (hc : P.card = d) {U : ℝ}
+    (h : ∀ i, energy (cluster d s X P i) (many (node d)) ≤ U) :
+    J d (d+s) X ≤ (multiplicity d s:ℝ)^2 * U := by
+  have hn : (univ : Finset (Index d s P)).card = multiplicity d s := by
+    simp [Index,multiplicity,Fintype.card_option,Fintype.card_perm,hc]
+  have he := energy_cover _ _ _ (cluster_cover d s X P) (many (node d))
+  rw [hn] at he
+  refine he.trans ((mul_le_mul_of_nonneg_left
+    (sum_le_sum (s := univ) (fun i _ => h i)) (Nat.cast_nonneg _)).trans ?_)
+  rw [sum_const,hn,nsmul_eq_mul,sq,mul_assoc]
+
+theorem cluster_bound {d s p X : ℕ} (hp : p.Prime) (hd : d < p) (hX : X ≤ p^d)
+    (π : Equiv.Perm (Fin (d+s))) :
+    energy (permClass d s X p π) (many (node d)) ≤
+      (p:ℝ)^(2*s+1) * (((X:ℝ)^d) * p^(diag d) * J d s (X/p+1)) := by
+  have hs : selected d X p ⊆ box d (range X) := filter_subset _ _
+  have ht (x : Fin d → ℕ) (hx : x ∈ selected d X p) : separated p x := (mem_filter.mp hx).2
+  have he : ((selected d X p).card:ℝ) ≤ (X:ℝ)^d := by
+    have hc := card_le_card hs
+    rw [card_box,card_range] at hc
+    exact_mod_cast hc
+  have hj : 0 ≤ J d s (X/p+1) := energy_nonneg _ _
+  refine (perm_bound d s X p π).trans ?_
+  refine (energy_constrained s X hp.pos (fun r _ x _ => constraints_card hp hd hX hs ht x r)).trans ?_
+  rw [Nat.cast_pow]
+  gcongr
+
+theorem rare_bound {P : Finset ℕ} {d s X : ℕ} (hp : ∀ a ∈ P, Nat.Prime a)
+    (hc : P.card = d) (hP : X ≤ ∏ p ∈ P, p) (hX : 0 < X) :
+    energy (rare d (d+s) X P) (many (node d)) ≤
+      (((X:ℝ)^d * (d:ℝ)^(d+s))^d)^2 := by
+  have hb := rare_card P hp hP hX d (d+s)
+  rw [hc] at hb
+  refine (energy_bound _ _).trans (pow_le_pow_left₀ (Nat.cast_nonneg _) ?_ 2)
+  exact_mod_cast hb
+
+end Moment
+
+#print axioms Moment.cluster_cover
+#print axioms Moment.J_bound
+#print axioms Moment.cluster_bound
+#print axioms Moment.rare_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+theorem prime_ladder (n B : ℕ) (hb : 0 < B) :
+    ∃ P : Finset ℕ, P.card = n ∧ ∀ p ∈ P, Nat.Prime p ∧ B < p ∧ p ≤ 2^n * B := by
+  induction n with
+  | zero => exact ⟨∅,by simp⟩
+  | succ n ih =>
+    obtain ⟨P,hc,hP⟩ := ih
+    obtain ⟨p,hp,hp',hp''⟩ := Nat.exists_prime_lt_and_le_two_mul (2^n*B) (by positivity)
+    have hB : B ≤ 2^n * B := Nat.le_mul_of_pos_left _ (by positivity)
+    have h1 : 2^(n+1)*B = 2*(2^n*B) := by rw [pow_succ',mul_assoc]
+    have hn : p ∉ P := fun h => hp'.not_ge (hP p h).2.2
+    refine ⟨insert p P,by rw [card_insert_of_notMem hn,hc],?_⟩
+    intro q hq
+    rw [h1]
+    rcases mem_insert.mp hq with rfl|h
+    · exact ⟨hp,hB.trans_lt hp',hp''⟩
+    obtain ⟨hq1,hq2,hq3⟩ := hP q h
+    exact ⟨hq1,hq2,by omega⟩
+
+theorem root_scale {d X : ℕ} (hd : 1 ≤ d) (hX : 1 ≤ X) :
+    ∃ Y : ℕ, 1 ≤ Y ∧ Y^d ≤ X ∧ X < (2*Y)^d := by
+  have hh : 1 < (2:ℕ)^d := Nat.one_lt_two_pow (by omega)
+  obtain ⟨n,h1,h2⟩ := exists_nat_pow_near hX hh
+  refine ⟨2^n,one_le_pow₀ (by decide),?_,?_⟩
+  · rwa [← pow_mul,Nat.mul_comm n d,pow_mul]
+  · rw [← pow_succ',← pow_mul,Nat.mul_comm (n+1) d,pow_mul]
+    exact h2
+
+theorem scale_primes {d X : ℕ} (hd : 3 ≤ d) (hX : (2*(d+4))^d ≤ X) :
+    ∃ (Y : ℕ) (P : Finset ℕ), 1 ≤ Y ∧ Y^d ≤ X ∧ P.card = d ∧
+      X ≤ (∏ a ∈ P, a) ∧ ∀ p ∈ P, Nat.Prime p ∧ d < p ∧ X ≤ p^d ∧
+        p ≤ 2^(d+1)*Y ∧ p ≤ X := by
+  have hx : 1 ≤ X := le_trans (one_le_pow₀ (by omega)) hX
+  obtain ⟨Y,hy,h1,h2⟩ := root_scale (by omega : 1 ≤ d) hx
+  have hy' : d+4 ≤ Y := by
+    by_contra! hl
+    exact h2.not_ge ((Nat.pow_le_pow_left (by omega : 2*Y ≤ 2*(d+4)) d).trans hX)
+  obtain ⟨P,hc,hP⟩ := prime_ladder d (2*Y) (by omega)
+  have hu : 2^(d+1)*Y ≤ X := by
+    have h3 : 2^(d+1) ≤ Y^(d-1) := by
+      calc
+        _ ≤ (2:ℕ)^(2*(d-1)) := Nat.pow_le_pow_right (by omega) (by omega)
+        _ = 4^(d-1) := by rw [pow_mul];norm_num
+        _ ≤ _ := Nat.pow_le_pow_left (by omega) _
+    refine le_trans (Nat.mul_le_mul_right _ h3) ?_
+    rw [← pow_succ,Nat.sub_add_cancel (by omega : 1 ≤ d)]
+    exact h1
+  refine ⟨Y,P,hy,h1,hc,?_,?_⟩
+  · have h3 : (∏ _a ∈ P, 2*Y) ≤ ∏ a ∈ P, a :=
+      prod_le_prod (by intros; omega) (fun a ha => (hP a ha).2.1.le)
+    rw [prod_const,hc] at h3
+    exact h2.le.trans h3
+  intro p hp
+  obtain ⟨ha,hb,hh⟩ := hP p hp
+  have h3 : p ≤ 2^(d+1)*Y := by rw [pow_succ,mul_assoc];exact hh
+  exact ⟨ha,by omega,h2.le.trans (Nat.pow_le_pow_left hb.le _),h3,h3.trans hu⟩
+
+end Moment
+
+#print axioms Moment.prime_ladder
+#print axioms Moment.root_scale
+#print axioms Moment.scale_primes
 end RoundTwo
 end
