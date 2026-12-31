@@ -1,3 +1,4 @@
+import Mathlib.Analysis.SpecificLimits.Normed
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Data.Real.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
@@ -495,6 +496,7 @@ theorem sparse_bound (q N k : ℕ) (qscale : q = 2^(k+1)) (cut : N = (8*q)*(3*(k
   have hm : 1 ≤ ((8*q:ℕ):ℝ) * (1-R) := by
     have htq := mul_le_mul_of_nonneg_left rle hp.le
     push_cast
+    unfold t at htq
     linarith
   have hstep := one_half_after (8*q) R hR hR' hm
   have hpow : R^N ≤ ((1/2:ℝ)^(k+1))^3 := by
@@ -563,4 +565,74 @@ theorem extend_cut (q N k : ℕ) (qscale : q = 2^(k+1)) (cut : N = (8*q)*(3*(k+1
   rw [sum_range_add]
   linarith
 #print axioms extend_cut
+
+def SparseSigns (a : ℕ → ℝ) : Prop :=
+  ∀ h j : ℕ, 1 ≤ h → 1 ≤ j → j ≤ 24*h → rows h a (j*2^h - 1) ≤ 0
+
+theorem choose_scale (r : ℝ) (hr : 3/4 ≤ r) (hr' : r < 1) :
+    ∃ k : ℕ, 1 ≤ 4 * (2:ℝ)^(k+1) * (1-r) ∧ (2:ℝ)^(k+1) * (1-r) ≤ 1/2 := by
+  classical
+  have big : ∀ n : ℕ, (n:ℝ) ≤ (2:ℝ)^(n+1) := by
+    intro n
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      have hk : (1:ℝ) ≤ (2:ℝ)^(n+1) := one_le_pow₀ (by linarith)
+      rw [Nat.cast_succ, pow_succ (2:ℝ) (n+1)]
+      linarith
+  have ex : ∃ k : ℕ, 1 ≤ 4 * (2:ℝ)^(k+1) * (1-r) := by
+    obtain ⟨n,hn⟩ := exists_nat_gt (1 / (1-r))
+    have hn' := (div_lt_iff₀ (sub_pos.mpr hr')).mp hn
+    have h := mul_le_mul_of_nonneg_right (big n) (sub_nonneg.mpr hr'.le)
+    exact ⟨n, by linarith⟩
+  refine ⟨Nat.find ex, Nat.find_spec ex, ?_⟩
+  cases e : Nat.find ex with
+  | zero => rw [pow_one]; linarith
+  | succ k =>
+    have h : k < Nat.find ex := by omega
+    have hc : ¬ 1 ≤ 4 * (2:ℝ)^(k+1) * (1-r) := Nat.find_min ex h
+    rw [pow_succ (2:ℝ) (k+1)]
+    linarith
+
+theorem abel_bound (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1)
+    (samples : SparseSigns a) (r : ℝ) (hr : 3/4 ≤ r) (hr' : r < 1) :
+    (∑' n : ℕ, r^n * a n) ≤ 28 := by
+  have hr0 : 0 ≤ r := by linarith
+  have ha : Summable (fun n : ℕ => r^n * a n) := by
+    apply Summable.of_norm_bounded (summable_geometric_of_lt_one hr0 hr')
+    intro n
+    rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (pow_nonneg hr0 n)]
+    exact mul_le_of_le_one_right (pow_nonneg hr0 n) (small n)
+  obtain ⟨k,hL,hU⟩ := choose_scale r hr hr'
+  let q : ℕ := 2^(k+1)
+  let N := (8*q)*(3*(k+1))
+  have qr : (q:ℝ) = (2:ℝ)^(k+1) := by simp [q]
+  rw [← qr] at hL hU
+  have hs : ∀ n < N, q ∣ n+1 → rows (k+1) a n ≤ 0 := by
+    intro n hn hd
+    obtain ⟨j,hj⟩ := hd
+    have hj0 : 1 ≤ j := by
+      by_contra! hj0
+      have he : j = 0 := by omega
+      rw [he, mul_zero] at hj
+      omega
+    have hq : 0 < q := Nat.pow_pos (by decide)
+    have hj1 : j ≤ 24*(k+1) := by
+      apply le_of_mul_le_mul_left _ hq
+      rw [← hj]
+      have he : q * (24*(k+1)) = N := by unfold N; ring
+      omega
+    have hh := samples (k+1) j (by omega) hj0 hj1
+    have he : j * 2^(k+1) - 1 = n := by
+      rw [mul_comm]
+      change q * j - 1 = n
+      omega
+    rwa [he] at hh
+  apply le_of_tendsto ha.hasSum.tendsto_sum_nat
+  apply Filter.eventually_atTop.2
+  refine ⟨N, ?_⟩
+  intro m hm
+  obtain ⟨u, rfl⟩ := Nat.exists_eq_add_of_le hm
+  exact extend_cut q N k rfl rfl r hr0 hr' hL hU a small hs u
+#print axioms abel_bound
 end DyadicCheck
