@@ -3483,7 +3483,7 @@ theorem Lright_growth {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
   refine ⟨dirMajor (2*σ) * 3 * C, by positivity, k+1, ?_⟩
   intro s h1 h2
   have hz : ‖riemannZeta (2*s)‖ ≤ dirMajor (2*σ) :=
-    zeta_major (by linarith) (by rw [two_mul, add_re]; linarith)
+    zeta_major (by linarith) (by rw [two_mul s, add_re]; linarith)
   have hs : ‖s-1‖ ≤ 3 * stripBase s.im := by
     have hn := norm_sub_le s (1:ℂ)
     rw [norm_one] at hn
@@ -3590,7 +3590,9 @@ theorem edge_limit {a b C : ℝ} (hab : a ≤ b) {f : ℂ → ℂ}
     Tendsto (fun t => ∫ x in a..b, f (line x (g t))) atTop (𝓝 0) := by
   have hp : Tendsto (fun t : ℝ => 1+t^2) atTop atTop := by
     apply tendsto_atTop_mono' atTop _ tendsto_id
-    exact Eventually.of_forall fun t => by nlinarith [sq_nonneg (t-1)]
+    exact Eventually.of_forall fun t => by
+      change t ≤ 1 + t^2
+      nlinarith [sq_nonneg (t-1/2)]
   have hc : Tendsto (fun t : ℝ => C * (1+t^2)⁻¹ * |b-a|) atTop (𝓝 0) := by
     simpa using ((tendsto_inv_atTop_zero.comp hp).const_mul C).mul_const |b-a|
   rw [tendsto_zero_iff_norm_tendsto_zero]
@@ -3627,5 +3629,213 @@ theorem vertical_shift {a b C : ℝ} (hab : a ≤ b) {f : ℂ → ℂ}
 
 #print axioms line_int
 #print axioms vertical_shift
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Set Complex MeasureTheory Filter
+open scoped Topology
+
+def smoothCut (d : ℕ) (x : ℝ) : ℂ := ((max (1-x) 0 : ℝ) : ℂ)^d
+
+theorem cut_cont (d : ℕ) : Continuous (smoothCut d) := by
+  unfold smoothCut
+  fun_prop
+
+theorem cut_mellin {d : ℕ} (hd : 0 < d) {s : ℂ} (hs : 0 < s.re) :
+    HasMellin (smoothCut d) s (smoothK d s) := by
+  let g := fun x : ℝ => (x:ℂ) ^ (s-1) * (1-(x:ℂ))^((d:ℂ)+1-1)
+  have hi : IntervalIntegrable g volume 0 1 :=
+    betaIntegral_convergent hs (by rw [add_re, natCast_re, one_re]; positivity)
+  have he : EqOn (fun x : ℝ => (x:ℂ) ^ (s-1) • smoothCut d x)
+      ((Ioc (0:ℝ) 1).indicator g) (Ioi 0) := by
+    intro x hx
+    by_cases h : x ≤ 1
+    · rw [indicator_of_mem (show x ∈ Ioc (0:ℝ) 1 from ⟨hx,h⟩), smoothCut,
+        max_eq_left (sub_nonneg.mpr h), ofReal_sub, ofReal_one, smul_eq_mul]
+      simp only [g, add_sub_cancel_right, cpow_natCast]
+    · have hn : x ∉ Ioc (0:ℝ) 1 := fun he => h he.2
+      rw [indicator_of_notMem hn, smoothCut, max_eq_right (sub_nonpos.mpr (le_of_not_ge h)),
+        ofReal_zero, zero_pow hd.ne', smul_zero]
+  constructor
+  · rw [MellinConvergent, integrableOn_congr_fun he measurableSet_Ioi,
+      integrableOn_indicator_iff measurableSet_Ioc, inter_eq_self_of_subset_left Ioc_subset_Ioi_self]
+    exact (intervalIntegrable_iff_integrableOn_Ioc_of_le zero_le_one).mp hi
+  · rw [mellin, setIntegral_congr_fun measurableSet_Ioi he, setIntegral_indicator measurableSet_Ioc,
+      inter_eq_self_of_subset_right Ioc_subset_Ioi_self,
+      ← intervalIntegral.integral_of_le (zero_le_one : (0:ℝ) ≤ 1)]
+    exact betaIntegral_eval_nat_add_one_right hs d
+
+theorem smoothK_int {d : ℕ} (hd : 0 < d) :
+    Integrable (fun t : ℝ => smoothK d (line 2 t)) := by
+  obtain ⟨k,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hd.ne'
+  refine line_int (C := smoothC (k+1) * 1) (fun z h => smoothK_diff _ (by linarith)) ?_
+  intro z h
+  have he : ‖(1:ℂ)‖ ≤ 1 * stripBase z.im ^ k := by
+    rw [norm_one, one_mul]; exact one_le_pow₀ (stripBase_one _)
+  simpa only [mul_one] using strip_major (by linarith : 1/2 ≤ z.re) he
+
+theorem smoothCut_inv {d : ℕ} (hd : 0 < d) {x : ℝ} (hx : 0 < x) :
+    (1 / (2 * Real.pi) : ℝ) • (∫ t : ℝ, (x:ℂ) ^ (-line 2 t) * smoothK d (line 2 t)) =
+    smoothCut d x := by
+  have he (t : ℝ) : mellin (smoothCut d) (line 2 t) = smoothK d (line 2 t) :=
+    (cut_mellin hd (by rw [line_re]; norm_num : 0 < (line 2 t).re)).2
+  have hv : VerticalIntegrable (mellin (smoothCut d)) 2 := by
+    change Integrable (fun t : ℝ => mellin (smoothCut d) (line 2 t))
+    simp_rw [he]
+    exact smoothK_int hd
+  have hr := mellinInv_mellin_eq 2 (smoothCut d) hx
+    (cut_mellin hd (s := ((2:ℝ):ℂ)) (by norm_num)).1 hv (cut_cont d).continuousAt
+  change (1 / (2 * Real.pi) : ℝ) • (∫ t : ℝ, (x:ℂ) ^ (-line 2 t) •
+    mellin (smoothCut d) (line 2 t)) = _ at hr
+  simpa only [smul_eq_mul, he] using hr
+
+#print axioms cut_mellin
+#print axioms smoothCut_inv
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Set Filter Complex MeasureTheory ArithmeticFunction
+
+def risTerm (d : ℕ) (N : ℝ) (n : ℕ) (t : ℝ) : ℂ :=
+  (liouville n : ℂ) * (((((n:ℝ)/N:ℝ):ℂ) ^ (-line 2 t)) * smoothK d (line 2 t))
+
+def risIntegrand (d : ℕ) (N : ℝ) (s : ℂ) :=
+  (N:ℂ)^s * (smoothK d s * Lright s)
+
+def risSum (d : ℕ) (N : ℝ) : ℂ :=
+  ∑' n : ℕ, (liouville n : ℂ) * smoothCut d (n/N)
+
+theorem risTerm_cont (d : ℕ) (N : ℝ) (n : ℕ) : Continuous (risTerm d N n) := by
+  have hl : Continuous (line 2) := by unfold line; fun_prop
+  have he : Continuous (fun t => smoothK d (line 2 t)) :=
+    continuous_iff_continuousAt.mpr fun t =>
+      (smoothK_diff d (by rw [line_re]; norm_num : 0 < (line 2 t).re)).continuousAt.comp hl.continuousAt
+  have hc : Continuous (fun t => ((((n:ℝ)/N:ℝ):ℂ) ^ (-line 2 t))) :=
+    hl.neg.const_cpow (.inr fun t => neg_ne_zero.mpr (ne_zero_of_re_pos
+      (by rw [line_re]; norm_num : 0 < (line 2 t).re)))
+  exact (hc.mul he).const_mul _
+
+theorem risTerm_eq (d : ℕ) {N : ℝ} (hN : 0 < N) (n : ℕ) (t : ℝ) :
+    risTerm d N n t =
+      ((N:ℂ)^(line 2 t) * smoothK d (line 2 t)) *
+        (1/(n:ℂ)^(line 2 t) * (liouville n : ℂ)) := by
+  rw [risTerm, ofReal_div, cpow_neg, div_cpow_ofReal_nonneg (Nat.cast_nonneg _) hN.le,
+    ofReal_natCast, inv_div, div_eq_mul_inv, one_div]
+  ring
+
+theorem line2_term_bound (t : ℝ) (n : ℕ) :
+    ‖1/(n:ℂ)^(line 2 t) * (liouville n : ℂ)‖ ≤ 1 / (n:ℝ)^(2:ℝ) := by
+  rw [norm_mul, norm_div, norm_one, norm_natCast_cpow_of_re_ne_zero n
+    (by rw [line_re]; norm_num : (line 2 t).re ≠ 0), line_re, ← ofReal_intCast,
+    norm_real, Real.norm_eq_abs]
+  exact mul_le_of_le_one_right (by positivity) (liouville_abs _)
+
+theorem risTerm_sum (d : ℕ) {N : ℝ} (hN : 0 < N) (t : ℝ) :
+    HasSum (fun n => risTerm d N n t) (risIntegrand d N (line 2 t)) := by
+  have ht : 1 < (line 2 t).re := by rw [line_re]; norm_num
+  have hs : Summable (fun n : ℕ => 1/(n:ℂ)^(line 2 t) * (liouville n : ℂ)) :=
+    Summable.of_norm_bounded (Real.summable_one_div_nat_rpow.mpr (by norm_num : (1:ℝ) < 2))
+      (line2_term_bound t)
+  simp_rw [risTerm_eq d hN]
+  rw [risIntegrand, Lright_eq ht, ← mul_assoc]
+  exact hs.hasSum.mul_left _
+
+theorem risTerm_bound (d : ℕ) {N : ℝ} (hN : 0 < N) (n : ℕ) (t : ℝ) :
+    ‖risTerm d N n t‖ ≤
+      (1/(n:ℝ)^(2:ℝ)) * (N^(2:ℝ) * ‖smoothK d (line 2 t)‖) := by
+  rw [risTerm_eq d hN, norm_mul, norm_mul, norm_cpow_eq_rpow_re_of_pos hN, line_re, mul_comm]
+  exact mul_le_mul_of_nonneg_right (line2_term_bound t n) (by positivity)
+
+theorem risTerm_int_sum {d : ℕ} (hd : 0 < d) {N : ℝ} (hN : 0 < N) :
+    HasSum (fun n => ∫ t : ℝ, risTerm d N n t) (∫ t : ℝ, risIntegrand d N (line 2 t)) := by
+  refine hasSum_integral_of_dominated_convergence
+    (fun (n : ℕ) (t : ℝ) => (1/(n:ℝ)^(2:ℝ)) * (N^(2:ℝ) * ‖smoothK d (line 2 t)‖))
+    (fun n => (risTerm_cont d N n).aestronglyMeasurable)
+    (fun n => Eventually.of_forall (risTerm_bound d hN n)) ?_ ?_ (Eventually.of_forall (risTerm_sum d hN))
+  · exact Eventually.of_forall fun t =>
+      (Real.summable_one_div_nat_rpow.mpr (by norm_num : (1:ℝ) < 2)).mul_right _
+  · simp_rw [tsum_mul_right]
+    exact ((smoothK_int hd).norm.const_mul _).const_mul _
+
+theorem risSum_integral {d : ℕ} (hd : 0 < d) {N : ℝ} (hN : 0 < N) :
+    risSum d N = (1 / (2 * Real.pi) : ℝ) • (∫ t : ℝ, risIntegrand d N (line 2 t)) := by
+  rw [← (risTerm_int_sum hd hN).tsum_eq, ← tsum_const_smul'']
+  refine tsum_congr fun n => ?_
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp [risTerm]
+  have hx : 0 < (n:ℝ)/N := div_pos (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)) hN
+  simp only [risTerm, integral_const_mul]
+  rw [← smoothCut_inv hd hx]
+  simp only [real_smul]
+  ring
+
+#print axioms risTerm_int_sum
+#print axioms risSum_integral
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Set Complex MeasureTheory
+
+theorem ris_diff {b : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (d : ℕ) {N : ℝ} (hN : 0 < N) {s : ℂ} (hs : b < s.re) :
+    DifferentiableAt ℂ (risIntegrand d N) s := by
+  have hp : 0 < s.re := by linarith
+  exact (differentiableAt_id.const_cpow (.inl (ofReal_ne_zero.mpr hN.ne'))).mul
+    ((smoothK_diff d hp).mul (Lright_diff hb hr hs))
+
+theorem ris_bound {N : ℝ} (hN : 1 ≤ N) {k : ℕ} {C σ : ℝ} {s : ℂ}
+    (hs : 1/2 ≤ s.re) (hu : s.re ≤ σ)
+    (h : ‖Lright s‖ ≤ C * stripBase s.im ^ k) :
+    ‖risIntegrand (k+1) N s‖ ≤
+      (N^σ * (smoothC (k+1) * C)) * (1+s.im^2)⁻¹ := by
+  rw [risIntegrand, norm_mul, norm_cpow_eq_rpow_re_of_pos (zero_lt_one.trans_le hN), mul_assoc]
+  exact mul_le_mul (Real.rpow_le_rpow_of_exponent_le hN hu) (strip_major hs h)
+    (norm_nonneg _) (by positivity)
+
+theorem ris_left_bound {N : ℝ} (hN : 1 ≤ N) {k : ℕ} {C σ : ℝ}
+    (hs : 1/2 ≤ σ) (h : ∀ z : ℂ, z.re = σ → ‖Lright z‖ ≤ C * stripBase z.im ^ k) :
+    ‖∫ t : ℝ, risIntegrand (k+1) N (line σ t)‖ ≤
+      N^σ * (smoothC (k+1) * C) * (∫ t : ℝ, (1+t^2)⁻¹) := by
+  rw [← integral_const_mul]
+  refine norm_integral_le_of_norm_le (integrable_inv_one_add_sq.const_mul _) ?_
+  refine Filter.Eventually.of_forall fun t => ?_
+  have hl := line_re σ t
+  simpa only [line_im] using ris_bound hN (hs.trans hl.ge) hl.le (h (line σ t) hl)
+
+theorem smooth_estimate {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (hl : b < σ) (hu : σ < 2) :
+    ∃ d : ℕ, 0 < d ∧ ∃ A : ℝ, 0 < A ∧ ∀ N : ℝ, 1 ≤ N →
+       ‖risSum d N‖ ≤ A * N^σ := by
+  obtain ⟨C,_hC,k,hk⟩ := Lright_growth hb hr hl hu
+  let A := ‖(1 / (2 * Real.pi) : ℝ)‖ * (smoothC (k+1) * C) * (∫ t : ℝ, (1+t^2)⁻¹)
+  refine ⟨k+1, by omega, |A|+1, by positivity, ?_⟩
+  intro N hN
+  have hp := zero_lt_one.trans_le hN
+  have hv : (∫ t : ℝ, risIntegrand (k+1) N (line 2 t)) =
+      (∫ t : ℝ, risIntegrand (k+1) N (line σ t)) := by
+    refine vertical_shift (C := N^(2:ℝ) * (smoothC (k+1) * C)) hu.le
+      (fun z ha _ => ris_diff hb hr _ hp (hl.trans_le ha)) ?_
+    intro z ha hb'
+    exact ris_bound hN (by linarith) hb' (hk z ha hb')
+  rw [risSum_integral (by omega : 0 < k+1) hp, hv, norm_smul]
+  have hi := ris_left_bound (k := k) (C := C) hN (hb.trans hl.le)
+    (fun z hz => hk z hz.ge (hz.le.trans hu.le))
+  calc
+    _ ≤ ‖(1 / (2 * Real.pi) : ℝ)‖ *
+        (N^σ * (smoothC (k+1) * C) * (∫ t : ℝ, (1+t^2)⁻¹)) :=
+      mul_le_mul_of_nonneg_left hi (norm_nonneg _)
+    _ = A * N^σ := by unfold A; ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right
+      ((le_abs_self A).trans (le_add_of_nonneg_right zero_le_one)) (by positivity)
+
+#check smooth_estimate
+#print axioms ris_left_bound
+#print axioms smooth_estimate
 end RoundTwo
 end
