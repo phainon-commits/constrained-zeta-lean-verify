@@ -7700,6 +7700,7 @@ theorem profile_integral {a b A B : ℝ} (ha : -1 < a) (hb : -1 < b) {z : ℂ}
   rw [he,← Ioc_union_Ioi_eq_Ioi zero_le_one,setIntegral_union hdis measurableSet_Ioi hi0 hi1]
   refine (norm_add_le _ _).trans (add_le_add ?_ (norm_integral_le_of_norm_le hk hy))
   refine (norm_integral_le_of_norm_le (hA.add hB) hx).trans ?_
+  change (∫ t in Ioc (0:ℝ) 1, A*t^a + B*t^b) ≤ _
   rw [integral_add hA hB,integral_const_mul,integral_const_mul,profile_mass ha,profile_mass hb]
   exact le_of_eq (by ring)
 
@@ -7824,5 +7825,41 @@ theorem short_closed {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften 
 #print axioms boundary_witness
 #print axioms closed_boundary
 #print axioms short_closed
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter DyadicCheck
+
+theorem W_fixed_closed {m H : ℕ} (hm : 2 ≤ m) (hw : ∀ h ≥ H, WAt m h)
+    {s : ℂ} (hs : nu m ≤ s.re) : riemannZeta s ≠ 0 := by
+  refine short_closed hm (show 1 ≤ 1 from le_rfl) ?_ hs
+  refine eventually_atTop.2 ⟨H,fun k hk => ⟨k,le_rfl,by omega,fun j hj hj' => ?_⟩⟩
+  rw [Nat.div_one] at hj'
+  exact (WAt_iff hm).mp (hw k hk) j hj (by omega)
+
+theorem short_violations {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
+    {s : ℂ} (hs : nu m ≤ s.re) (hz : riemannZeta s = 0) (M : ℕ) :
+    ∃ k ≥ M, ∀ h ≥ k, h ≤ k+L →
+      ∃ j : ℕ, 1 ≤ j ∧ j ≤ h/L ∧
+        ((2:ℝ)^h)^(-alpha m) * (B h (j*2^h) : ℝ) < (D h (j*2^h) : ℝ) := by
+  by_contra! ht
+  refine short_closed hm hL ?_ hs hz
+  refine eventually_atTop.2 ⟨M,fun k hk => ?_⟩
+  obtain ⟨h,hh,hl,hh'⟩ := ht k hk
+  refine ⟨h,hh,hl,fun j hj hj' => ?_⟩
+  have h1 : 0 < j*2^h := Nat.mul_pos hj (by positivity)
+  obtain ⟨i,hi⟩ := Nat.exists_eq_succ_of_ne_zero h1.ne'
+  have hb := hh' j hj hj'
+  rw [hi,D_cast,B_cast] at hb
+  rw [hi,Nat.succ_sub_one]
+  exact hb
+
+#check W_fixed_closed
+#check short_violations
+
+#print axioms W_fixed_closed
+#print axioms short_violations
 end RoundTwo
 end
