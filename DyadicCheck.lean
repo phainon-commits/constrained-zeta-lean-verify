@@ -3651,6 +3651,7 @@ theorem cut_mellin {d : ℕ} (hd : 0 < d) {s : ℂ} (hs : 0 < s.re) :
   have he : EqOn (fun x : ℝ => (x:ℂ) ^ (s-1) • smoothCut d x)
       ((Ioc (0:ℝ) 1).indicator g) (Ioi 0) := by
     intro x hx
+    change (x:ℂ) ^ (s-1) • smoothCut d x = (Ioc (0:ℝ) 1).indicator g x
     by_cases h : x ≤ 1
     · rw [indicator_of_mem (show x ∈ Ioc (0:ℝ) 1 from ⟨hx,h⟩), smoothCut,
         max_eq_left (sub_nonneg.mpr h), ofReal_sub, ofReal_one, smul_eq_mul]
@@ -3837,5 +3838,315 @@ theorem smooth_estimate {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
 #check smooth_estimate
 #print axioms ris_left_bound
 #print axioms smooth_estimate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset DyadicCheck
+
+theorem rows_rec (a : ℕ → ℝ) (d n : ℕ) :
+    rows (d+1) a (n+1) = rows (d+1) a n + rows d a (n+1) := by
+  rw [rows_step]
+  exact sum_range_succ _ _
+
+theorem rows_kernel (a : ℕ → ℝ) (d n : ℕ) :
+    rows (d+1) a n = ∑ i ∈ range (n+1), a i * baseRow d (n-i) := by
+  induction d generalizing n with
+  | zero => simp [rows, inc, pref, baseRow]
+  | succ d ih =>
+    induction n with
+    | zero =>
+      rw [rows_step]
+      simp [inc, pref, ih, baseZero]
+    | succ n hn =>
+      rw [rows_rec, hn, ih, sum_range_succ (n := n+1), sum_range_succ (n := n+1)]
+      simp only [Nat.sub_self, baseZero, mul_one, ← add_assoc]
+      rw [← sum_add_distrib]
+      congr 1
+      refine sum_congr rfl fun i hi => ?_
+      have hi' := mem_range.mp hi
+      rw [← mul_add, show n+1-i = n-i+1 by omega, baseRec]
+
+theorem base_factorial_step (d k : ℕ) :
+    ((d+1).factorial : ℝ) * baseRow (d+1) k =
+      ((d.factorial : ℝ) * baseRow d k) * ((k:ℝ) + d + 1) := by
+  rw [Nat.factorial_succ, Nat.cast_mul, Nat.cast_succ]
+  linear_combination -(d.factorial:ℝ) * baseRatio d k
+
+theorem base_factorial_bound (d k : ℕ) :
+    (k:ℝ)^d ≤ (d.factorial:ℝ) * baseRow d k ∧
+    (d.factorial:ℝ) * baseRow d k ≤ ((k:ℝ) + d)^d := by
+  induction d with
+  | zero => simp [baseRow, rows]
+  | succ d ih =>
+    rw [base_factorial_step, pow_succ, pow_succ, Nat.cast_succ, ← add_assoc]
+    have hp := baseRow_pos d k
+    constructor
+    · exact mul_le_mul ih.1 (by linarith [Nat.cast_nonneg (α := ℝ) d])
+        (Nat.cast_nonneg _) (by positivity)
+    · exact mul_le_mul_of_nonneg_right
+        (ih.2.trans (pow_le_pow_left₀ (by positivity) (by linarith) _)) (by positivity)
+
+theorem sum_power_shift (d n : ℕ) :
+    ∑ i ∈ range (n+1), ((((n-i:ℕ):ℝ) + d)^d - ((n-i:ℕ):ℝ)^d) ≤
+      (d:ℝ) * ((n:ℝ)+1+d)^d := by
+  let f (k : ℕ) := (k:ℝ)^d
+  have hr := sum_range_reflect (fun k : ℕ => f (k+d) - f k) (n+1)
+  simp only [Nat.add_sub_cancel] at hr
+  have hs := sum_range_add f d (n+1)
+  have ht := sum_range_add f (n+1) d
+  have hu : ∑ i ∈ range d, f (n+1+i) ≤ (d:ℝ)*((n:ℝ)+1+d)^d := by
+    calc
+      _ ≤ ∑ _i ∈ range d, ((n:ℝ)+1+d)^d := by
+        apply sum_le_sum
+        intro i hi
+        unfold f
+        rw [Nat.cast_add, Nat.cast_succ]
+        gcongr
+        exact (mem_range.mp hi).le
+      _ = _ := by simp
+  have hn : 0 ≤ ∑ i ∈ range d, f i := sum_nonneg fun i _ => by unfold f; positivity
+  have h' : ∑ i ∈ range (n+1), (f (n-i+d)-f (n-i)) ≤ (d:ℝ)*((n:ℝ)+1+d)^d := by
+    rw [hr, sum_sub_distrib]
+    rw [Nat.add_comm d (n+1)] at hs
+    simp only [Nat.add_comm d] at hs
+    linarith
+  simpa only [f, Nat.cast_add] using h'
+
+def powerRow (d n : ℕ) : ℝ :=
+  ∑ i ∈ range (n+1), liouvilleSeq i * ((n-i:ℕ):ℝ)^d
+
+theorem rows_power_error (d n : ℕ) :
+    |(d.factorial : ℝ) * rows (d+1) liouvilleSeq n - powerRow d n| ≤
+       (d:ℝ) * ((n:ℝ)+1+d)^d := by
+  rw [rows_kernel, powerRow, mul_sum, ← sum_sub_distrib]
+  refine (abs_sum_le_sum_abs _ _).trans (le_trans ?_ (sum_power_shift d n))
+  apply sum_le_sum
+  intro i _
+  have hh := base_factorial_bound d (n-i)
+  rw [mul_left_comm, ← mul_sub, abs_mul, abs_of_nonneg (sub_nonneg.mpr hh.1)]
+  exact (mul_le_of_le_one_left (sub_nonneg.mpr hh.1) (liouville_size i)).trans
+    (sub_le_sub hh.2 le_rfl)
+
+#print axioms rows_kernel
+#print axioms rows_power_error
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset DyadicCheck ArithmeticFunction
+
+theorem cut_step (d n i : ℕ) (hi : i ≤ n) :
+    smoothCut d (((i+1:ℕ):ℝ)/((n:ℝ)+1)) * (((n:ℝ)+1:ℝ):ℂ)^d =
+      (((n-i:ℕ):ℝ):ℂ)^d := by
+  have hp : 0 < (n:ℝ)+1 := by positivity
+  have ht : ((i+1:ℕ):ℝ)/((n:ℝ)+1) ≤ 1 := by
+    rw [div_le_iff₀ hp, one_mul, Nat.cast_succ]
+    gcongr
+  have he : (1 - ((i+1:ℕ):ℝ)/((n:ℝ)+1)) * ((n:ℝ)+1) = ((n-i:ℕ):ℝ) := by
+    rw [sub_mul, one_mul, div_mul_cancel₀ _ hp.ne', Nat.cast_sub hi, Nat.cast_succ]
+    ring
+  rw [smoothCut, max_eq_left (sub_nonneg.mpr ht), ← mul_pow, ← Complex.ofReal_mul, he]
+
+theorem ris_power {d : ℕ} (hd : 0 < d) (n : ℕ) :
+    risSum d ((n:ℝ)+1) * (((n:ℝ)+1:ℝ):ℂ)^d = (powerRow d n : ℂ) := by
+  have hp : 0 < (n:ℝ)+1 := by positivity
+  have he (i : ℕ) (hi : i ∉ range (n+1+1)) :
+      (liouville i:ℂ) * smoothCut d ((i:ℝ)/((n:ℝ)+1)) = 0 := by
+    have hn : n+1 ≤ i := by rw [mem_range] at hi; omega
+    have ht : 1 ≤ (i:ℝ)/((n:ℝ)+1) := by
+      rw [le_div_iff₀ hp, one_mul]
+      exact_mod_cast hn
+    rw [smoothCut, max_eq_right (sub_nonpos.mpr ht), Complex.ofReal_zero,
+      zero_pow hd.ne', mul_zero]
+  rw [risSum, tsum_eq_sum he, sum_range_succ', ArithmeticFunction.map_zero, Int.cast_zero, zero_mul, add_zero,
+    sum_mul, powerRow, Complex.ofReal_sum]
+  refine sum_congr rfl fun i hi => ?_
+  rw [mul_assoc, cut_step d n i (by rw [mem_range] at hi; omega), Complex.ofReal_mul,
+    Complex.ofReal_pow, ← liouville_succ, Complex.ofReal_intCast]
+
+theorem power_estimate {d : ℕ} (hd : 0 < d) {σ A : ℝ}
+    (he : ∀ N : ℝ, 1 ≤ N → ‖risSum d N‖ ≤ A * N^σ) (n : ℕ) :
+    |powerRow d n| ≤ A * ((n:ℝ)+1)^d * ((n:ℝ)+1)^σ := by
+  have hp : 0 < (n:ℝ)+1 := by positivity
+  rw [← Real.norm_eq_abs, ← Complex.norm_real, ← ris_power hd, norm_mul, norm_pow,
+    Complex.norm_real, Real.norm_of_nonneg hp.le]
+  refine (mul_le_mul_of_nonneg_right (he _ (by linarith)) (by positivity)).trans ?_
+  exact (show A * ((n:ℝ)+1)^σ * ((n:ℝ)+1)^d =
+    A * ((n:ℝ)+1)^d * ((n:ℝ)+1)^σ by ring).le
+
+theorem power_error_bound (d n : ℕ) {σ : ℝ} (hs : 0 ≤ σ) :
+    (d:ℝ) * ((n:ℝ)+1+d)^d ≤
+    ((d:ℝ) * (1+d:ℝ)^d) * ((n:ℝ)+1)^d * ((n:ℝ)+1)^σ := by
+  have h1 : 1 ≤ (n:ℝ)+1 := le_add_of_nonneg_left (Nat.cast_nonneg _)
+  have h2 : (n:ℝ)+1+d ≤ (1+d:ℝ) * ((n:ℝ)+1) := by
+    nlinarith [mul_nonneg (Nat.cast_nonneg (α := ℝ) n) (Nat.cast_nonneg (α := ℝ) d)]
+  refine le_trans ?_ (le_mul_of_one_le_right (by positivity) (Real.one_le_rpow h1 hs))
+  rw [mul_assoc, ← mul_pow]
+  gcongr
+
+theorem fixed_row {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (hl : b < σ) (hu : σ < 2) :
+    ∃ d : ℕ, ∃ C : ℝ, 0 < C ∧ ∀ n : ℕ, |rows (d+1) liouvilleSeq n| ≤
+       C * ((n:ℝ)+1)^d * ((n:ℝ)+1)^σ := by
+  obtain ⟨d,hd,A,hA,he⟩ := smooth_estimate hb hr hl hu
+  refine ⟨d, A + (d:ℝ)*(1+d:ℝ)^d, by positivity, ?_⟩
+  intro n
+  have hf : 1 ≤ (d.factorial:ℝ) := Nat.one_le_cast.mpr (Nat.factorial_pos d)
+  calc
+    _ ≤ (d.factorial:ℝ) * |rows (d+1) liouvilleSeq n| :=
+      le_mul_of_one_le_left (abs_nonneg _) hf
+    _ = |(d.factorial:ℝ) * rows (d+1) liouvilleSeq n| := by
+      rw [abs_mul, abs_of_nonneg (Nat.cast_nonneg _)]
+    _ ≤ |(d.factorial:ℝ) * rows (d+1) liouvilleSeq n - powerRow d n| + |powerRow d n| :=
+      by linarith [abs_sub_abs_le_abs_sub ((d.factorial:ℝ) * rows (d+1) liouvilleSeq n) (powerRow d n)]
+    _ ≤ _ := by
+      have hh := (rows_power_error d n).trans (power_error_bound d n (by linarith : 0 ≤ σ))
+      linarith only [hh, power_estimate hd he n]
+
+#print axioms ris_power
+#print axioms fixed_row
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Filter
+open scoped Topology
+
+theorem base_one_le (i L : ℕ) :
+    ((i:ℝ)+1) * baseRow L i ≤ ((L+1:ℕ):ℝ) * baseRow (L+1) i := by
+  rw [Nat.cast_succ, ← baseRatio L i]
+  exact mul_le_mul_of_nonneg_right (by linarith [Nat.cast_nonneg (α := ℝ) L])
+    (baseRow_pos L i).le
+
+theorem base_gap (i L n : ℕ) :
+    ((i:ℝ)+1)^n * baseRow L i ≤ ((L+n:ℕ):ℝ)^n * baseRow (L+n) i := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    have hb := baseRow_pos (L+n) i
+    have hc := baseRow_pos (L+n+1) i
+    rw [pow_succ, pow_succ, ← Nat.add_assoc]
+    calc
+      _ = ((i:ℝ)+1) * (((i:ℝ)+1)^n * baseRow L i) := by ring
+      _ ≤ ((i:ℝ)+1) * (((L+n:ℕ):ℝ)^n * baseRow (L+n) i) :=
+        mul_le_mul_of_nonneg_left ih (by positivity)
+      _ = ((L+n:ℕ):ℝ)^n * (((i:ℝ)+1) * baseRow (L+n) i) := by ring
+      _ ≤ ((L+n+1:ℕ):ℝ)^n * (((L+n+1:ℕ):ℝ) * baseRow (L+n+1) i) := by
+        refine mul_le_mul ?_ (base_one_le i (L+n)) (by positivity) (by positivity)
+        exact pow_le_pow_left₀ (by positivity) (Nat.cast_le.mpr (by omega)) _
+      _ = _ := by ring
+
+theorem lift_power {σ C : ℝ} (hs : 0 ≤ σ) (hc : 0 < C) {d : ℕ}
+    (hf : ∀ n : ℕ, |rows (d+1) liouvilleSeq n| ≤ C * ((n:ℝ)+1)^d * ((n:ℝ)+1)^σ)
+    (h i : ℕ) (hh : d+1 ≤ h) :
+    |rows h liouvilleSeq i| ≤ C * (h:ℝ)^(d+1) * ((i:ℝ)+1)^(σ-1) * baseRow h i := by
+  obtain ⟨L,rfl⟩ := Nat.exists_eq_add_of_le hh
+  let N := (i:ℝ)+1
+  let H := ((d+1+L:ℕ):ℝ)
+  have hn : 0 < N := by unfold N; positivity
+  have hH : 0 < H := by unfold H; positivity
+  have he (n : ℕ) (hni : n ≤ i) : |rows (d+1) liouvilleSeq n| ≤ C * N^d * N^σ := by
+    refine (hf n).trans ?_
+    unfold N
+    gcongr
+  have hg : N^(d+1) * baseRow L i ≤ H^(d+1) * baseRow (d+1+L) i := by
+    simpa only [Nat.add_comm L (d+1)] using base_gap i L (d+1)
+  refine (bounded_lift liouvilleSeq (d+1) i (C * N^d * N^σ) he L i le_rfl).trans ?_
+  have hpow : N^σ = N^(σ-1)*N := by rw [← Real.rpow_add_one hn.ne', sub_add_cancel]
+  calc
+    _ = (C * N^(σ-1)) * (N^(d+1) * baseRow L i) := by rw [hpow, pow_succ]; ring
+    _ ≤ (C * N^(σ-1)) * (H^(d+1) * baseRow (d+1+L) i) :=
+      mul_le_mul_of_nonneg_left hg (by positivity)
+    _ = _ := by unfold H N; ring
+
+theorem exp_absorb (d : ℕ) (C : ℝ) {δ : ℝ} (hδ : 0 < δ) :
+    ∀ᶠ h : ℕ in atTop, C * (h:ℝ)^d ≤ ((2:ℝ)^h)^δ := by
+  have h2 : 1 < (2:ℝ)^δ := Real.one_lt_rpow (by norm_num) hδ
+  have ht : Tendsto (fun h : ℕ => C*((h:ℝ)^d / ((2:ℝ)^δ)^h)) atTop (𝓝 0) := by
+    simpa using (tendsto_pow_const_div_const_pow_of_one_lt d h2).const_mul C
+  filter_upwards [ht.eventually (gt_mem_nhds (zero_lt_one : (0:ℝ) < 1))] with h hh
+  change C*((h:ℝ)^d / ((2:ℝ)^δ)^h) < 1 at hh
+  rw [← mul_div_assoc, div_lt_iff₀ (by positivity), one_mul] at hh
+  rw [← Real.rpow_natCast_mul (by norm_num : (0:ℝ) ≤ 2), mul_comm (h:ℝ) δ,
+    Real.rpow_mul_natCast (by norm_num : (0:ℝ) ≤ 2)]
+  exact hh.le
+
+#print axioms base_gap
+#print axioms lift_power
+#print axioms exp_absorb
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Filter
+
+def TwoSidedAt (m h : ℕ) : Prop :=
+  ∀ N : ℕ, 2^h ≤ N → |(D h N : ℝ)| ≤ ((2:ℝ)^h)^(-alpha m) * (B h N : ℝ)
+
+theorem free_to_twoSided {b : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    {m : ℕ} (hm : 2 ≤ m) (hn : b < nu m) :
+    ∀ᶠ h : ℕ in atTop, TwoSidedAt m h := by
+  obtain ⟨σ,hl,hu⟩ := exists_between hn
+  have hs := (nu_range hm).2
+  obtain ⟨d,C,hC,hf⟩ := fixed_row hb hr hl (by linarith : σ < 2)
+  have ha := exp_absorb (d+1) C (sub_pos.mpr hu)
+  filter_upwards [ha, eventually_ge_atTop (d+1)] with h he hh
+  intro N hN
+  have hp : 0 < N := lt_of_lt_of_le (by positivity) hN
+  obtain ⟨i,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hp.ne'
+  rw [D_cast, B_cast]
+  have hq : 0 < (2:ℝ)^h := by positivity
+  have hN' : (2:ℝ)^h ≤ (i:ℝ)+1 := by exact_mod_cast hN
+  have hv : ((i:ℝ)+1)^(σ-1) ≤ ((2:ℝ)^h)^(σ-1) :=
+    Real.rpow_le_rpow_of_nonpos hq hN' (by linarith)
+  refine (lift_power (by linarith : 0 ≤ σ) hC hf h i hh).trans
+    (mul_le_mul_of_nonneg_right ?_ (baseRow_pos _ _).le)
+  refine (mul_le_mul he hv (by positivity) (by positivity)).trans ?_
+  rw [← Real.rpow_add hq, show nu m - σ + (σ-1) = -alpha m by unfold nu; ring]
+
+theorem WAt_of_twoSided {h m : ℕ} (hm : 2 ≤ m) (ht : TwoSidedAt m h) : WAt m h := by
+  rw [WAt_iff hm]
+  intro j hj _
+  have hN : 2^h ≤ j*2^h := by simpa using Nat.mul_le_mul_right (2^h) hj
+  have he := ht (j*2^h) hN
+  have hp : 0 < j*2^h := lt_of_lt_of_le (by positivity) hN
+  obtain ⟨i, hi⟩ := Nat.exists_eq_succ_of_ne_zero hp.ne'
+  rw [hi, D_cast, B_cast] at he
+  rw [hi, Nat.succ_sub_one]
+  exact (le_abs_self _).trans he
+
+theorem twoSided_of_RH (hr : RiemannHypothesis) (m : ℕ) (hm : 2 ≤ m) :
+    ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, TwoSidedAt m h := by
+  have he := free_to_twoSided le_rfl (right_of_RH hr) hm (nu_range hm).1
+  obtain ⟨H,hH⟩ := eventually_atTop.1 he
+  exact ⟨max H 1, le_max_right _ _, fun h hh => hH h ((le_max_left _ _).trans hh)⟩
+
+theorem W_of_RH (hr : RiemannHypothesis) : W := by
+  intro m hm
+  obtain ⟨H,hH,hh⟩ := twoSided_of_RH hr m hm
+  exact ⟨H,hH,fun h he => WAt_of_twoSided hm (hh h he)⟩
+
+theorem W_iff_RH : W ↔ RiemannHypothesis := ⟨RH_of_W, W_of_RH⟩
+
+theorem absolute_iff_RH :
+    (∀ m : ℕ, 2 ≤ m → ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, TwoSidedAt m h) ↔ RiemannHypothesis := by
+  refine ⟨fun ht => RH_of_W ?_, twoSided_of_RH⟩
+  intro m hm
+  obtain ⟨H,hH,hh⟩ := ht m hm
+  exact ⟨H,hH,fun h he => WAt_of_twoSided hm (hh h he)⟩
+
+#check free_to_twoSided
+#check W_of_RH
+#check W_iff_RH
+#check absolute_iff_RH
+#print axioms free_to_twoSided
+#print axioms W_of_RH
+#print axioms W_iff_RH
+#print axioms absolute_iff_RH
 end RoundTwo
 end
