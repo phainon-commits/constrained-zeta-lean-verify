@@ -7520,6 +7520,7 @@ theorem profile_gap {w : ℝ → ℝ} (p : UpperProfile w) {t : ℝ} (ht : 0 < t
   rw [Nat.cast_add,Nat.cast_one,mul_assoc]
   refine le_trans ?_ (mul_le_mul_of_nonneg_left h2 (by norm_num : (0:ℝ) ≤ 56))
   field_simp
+  rw [mul_comm t ((n:ℝ)+1)]
   linarith
 
 theorem profile_upper {w : ℝ → ℝ} (p : UpperProfile w) {t : ℝ} (ht : 0 < t) :
@@ -7535,7 +7536,7 @@ theorem profile_upper {w : ℝ → ℝ} (p : UpperProfile w) {t : ℝ} (ht : 0 <
     have hn (i : ℕ) : gap t (2*i+2) ≤ 56*w t * major ((2*i+2:ℕ):ℝ) := by
       apply profile_gap p ht _ (by omega)
       have hb : (2:ℝ) ≤ ((2*i+2:ℕ):ℝ) := by exact_mod_cast (by omega : 2 ≤ 2*i+2)
-      apply ih _ (by positivity)
+      apply ih (by positivity)
       rw [pow_succ,mul_assoc] at hk
       exact hk.trans_le <| mul_le_mul_of_nonneg_left
         (mul_le_mul_of_nonneg_right hb ht.le) (by positivity)
@@ -7681,7 +7682,8 @@ theorem profile_integral {a b A B : ℝ} (ha : -1 < a) (hb : -1 < b) {z : ℂ}
   have hk := integrableOn_Ioi_rpow_of_lt (show -(3/2:ℝ) < -1 by norm_num) zero_lt_one
   have hs : Ioc (0:ℝ) 1 ⊆ Ioi 0 := fun _ h => h.1
   have ht : Ioi (1:ℝ) ⊆ Ioi 0 := Ioi_subset_Ioi zero_le_one
-  have hm := (vIntegrand_cont z).aestronglyMeasurable measurableSet_Ioi
+  have hm : AEStronglyMeasurable (vIntegrand z) (volume.restrict (Ioi 0)) :=
+    (vIntegrand_cont z).aestronglyMeasurable measurableSet_Ioi
   have hx : ∀ᵐ t ∂volume.restrict (Ioc (0:ℝ) 1), ‖vIntegrand z t‖ ≤ A*t^a + B*t^b := by
     filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioc] with t h
     exact hf t h.1 h.2
@@ -7714,7 +7716,8 @@ theorem profile_J {a b e C : ℝ} (hab : a < b) (hC : 1 ≤ C)
     (by linarith : -1 < z.re-2+b) hz' hh).trans ?_
   rw [show z.re-2+a+1=z.re-(1-a) by ring]
   have hC' : 0 ≤ C := by linarith
-  gcongr <;> linarith
+  gcongr
+  linarith
 
 #print axioms profile_integral
 #print axioms profile_J
