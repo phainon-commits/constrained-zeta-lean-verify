@@ -25,6 +25,7 @@ import Mathlib.Tactic.FunProp
 import Mathlib.NumberTheory.LSeries.MellinEqDirichlet
 import Mathlib.Analysis.MellinTransform
 import Mathlib.Analysis.PSeriesComplex
+import Mathlib.Analysis.PSeries
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -1295,7 +1296,8 @@ theorem heat_sum {t : ℝ} (ht : 0 < t) : Summable (fun n => heat n t) := by
 
 theorem term_le_heat (n : ℕ) (t : ℝ) : ‖vterm n t‖ ≤ heat n t := by
   have hp : 0 ≤ heat n t := (Real.exp_pos _).le
-  rw [vterm, Real.norm_eq_abs, abs_mul, abs_of_nonneg hp, abs_div, abs_of_nonneg (Nat.cast_nonneg n)]
+  rw [vterm, Real.norm_eq_abs, abs_mul, abs_of_nonneg hp, abs_div,
+    abs_of_nonneg (show (0:ℝ) ≤ n from Nat.cast_nonneg n)]
   apply mul_le_of_le_one_left hp
   rcases eq_or_ne n 0 with rfl|hn
   · simp
@@ -1344,7 +1346,7 @@ theorem F_series {t : ℝ} (ht : 0 < t) :
     rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg hp]
     exact mul_le_of_le_one_left hp (liouville_abs n)
   rw [hs.tsum_eq_zero_add]
-  simp only [map_zero, Int.cast_zero, zero_mul, zero_add, F, G, ← tsum_mul_left]
+  simp only [ArithmeticFunction.map_zero, Int.cast_zero, zero_mul, zero_add, F, G, ← tsum_mul_left]
   refine tsum_congr fun n => ?_
   rw [liouville_succ, heat_pow, pow_succ]
   ring
@@ -1353,16 +1355,18 @@ theorem hasDerivAt_V {t : ℝ} (ht : 0 < t) : HasDerivAt V (-F t) t := by
   let g' (n : ℕ) (y : ℝ) := -((liouville n : ℝ) * heat n y)
   have hd (n : ℕ) (y : ℝ) : HasDerivAt (vterm n) (g' n y) y := by
     rcases eq_or_ne n 0 with rfl|hn
-    · simp [vterm, g', hasDerivAt_const]
+    · have he0 : vterm 0 = fun _ => 0 := by funext; simp [vterm]
+      rw [he0]
+      simpa [g'] using hasDerivAt_const y (0:ℝ)
     have h := (((hasDerivAt_id' y).const_mul (-(n:ℝ))).exp).const_mul ((liouville n : ℝ)/n)
     convert! h using 1
     unfold g' heat
     have hN : (n:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn
     field_simp
-    ring
   have hbound (n : ℕ) (y : ℝ) (hy : y ∈ Ioi (t/2)) : ‖g' n y‖ ≤ heat n (t/2) := by
     have hp : 0 ≤ heat n y := (Real.exp_pos _).le
-    rw [g', norm_neg, Real.norm_eq_abs, abs_mul, abs_of_nonneg hp]
+    unfold g'
+    rw [norm_neg, Real.norm_eq_abs, abs_mul, abs_of_nonneg hp]
     refine (mul_le_of_le_one_left hp (liouville_abs n)).trans ?_
     exact Real.exp_le_exp.mpr (mul_le_mul_of_nonpos_left (le_of_lt hy)
       (neg_nonpos.mpr (Nat.cast_nonneg n)))
@@ -1398,6 +1402,7 @@ open scoped Topology
 
 def Lsum (s : ℂ) := ∑' n : ℕ, 1 / (n:ℂ)^s * (liouville n : ℂ)
 
+set_option maxHeartbeats 600000 in
 theorem Lsum_mul {s : ℂ} (hs : 1 < s.re) :
     riemannZeta s * Lsum s = riemannZeta (2*s) := by
   let f (n : ℕ) := 1 / (n:ℂ)^s
@@ -1412,8 +1417,9 @@ theorem Lsum_mul {s : ℂ} (hs : 1 < s.re) :
     rw [norm_mul, ← Complex.ofReal_intCast, Complex.norm_real, Real.norm_eq_abs]
     exact mul_le_of_le_one_right (norm_nonneg _) (liouville_abs _)
   have hsum : Summable (fun p : ℕ × ℕ => f (p.1*p.2) * (liouville p.2 : ℂ)) := by
-    simp only [hmul, mul_assoc]
-    exact summable_mul_of_summable_norm hf.norm hg.norm
+    have hh := summable_mul_of_summable_norm (f := f) (g := fun b : ℕ => f b * (liouville b : ℂ))
+      hf.norm hg.norm
+    exact hh.congr (fun p => by rw [hmul, mul_assoc])
   have hs2 : 1 < (2*s).re := by rw [two_mul, add_re]; linarith
   rw [zeta_eq_tsum_one_div_nat_cpow hs, Lsum, zeta_eq_tsum_one_div_nat_cpow hs2]
   calc
@@ -1423,7 +1429,8 @@ theorem Lsum_mul {s : ℂ} (hs : 1 < s.re) :
     _ = ∑' k : ℕ, f (k*k) := square_transfer f h0 hsum
     _ = _ := by
       refine tsum_congr fun k => ?_
-      rw [f, Nat.cast_mul, Complex.natCast_mul_natCast_cpow, two_mul]
+      unfold f
+      rw [Nat.cast_mul, Complex.natCast_mul_natCast_cpow, two_mul]
       rcases eq_or_ne k 0 with rfl|hk
       · simp [Complex.zero_cpow (Complex.ne_zero_of_one_lt_re hs),
               Complex.zero_cpow (Complex.ne_zero_of_one_lt_re (show 1 < (s+s).re by
@@ -1448,11 +1455,12 @@ theorem J_eq {s : ℂ} (hs : 1 < s.re) : J s = Gamma (s-1) * Lsum s := by
       (Real.summable_one_div_nat_rpow.mpr hs)
     intro i
     rcases eq_or_ne i 0 with rfl|hi
-    · simp [a, Real.zero_rpow hpos.ne', Real.zero_rpow (show s.re ≠ 0 by linarith)]
+    · simp [a, Real.zero_rpow (show s.re ≠ 0 by linarith)]
     have hi' : (i:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hi
     have he : (i:ℝ)^s.re = (i:ℝ) * (i:ℝ)^(s-1).re := by
       rw [mul_comm, ← Real.rpow_add_one hi', sub_re, one_re, sub_add_cancel]
-    rw [a, norm_div, Complex.norm_natCast, div_div]
+    unfold a
+    rw [norm_div, Complex.norm_natCast, div_div]
     rw [← Complex.ofReal_intCast, Complex.norm_real, Real.norm_eq_abs, he]
     exact div_le_div_of_nonneg_right (liouville_abs i) (by positivity)
   have hm := hasSum_mellin (p := fun i : ℕ => (i:ℝ)) (a := a) ha hpos hf habs
@@ -1466,7 +1474,8 @@ theorem J_eq {s : ℂ} (hs : 1 < s.re) : J s = Gamma (s-1) * Lsum s := by
     have hb := Complex.cpow_add (s-1) 1 hi'
     rw [sub_add_cancel, Complex.cpow_one, mul_comm] at hb
     exact hb
-  rw [he, a]
+  unfold a
+  rw [he]
   simp only [div_eq_mul_inv, mul_inv]
   ring
 
@@ -1535,5 +1544,276 @@ theorem RH_of_V (hv : ∀ m : ℕ, 2 ≤ m → VEstimate (alpha m)) : RiemannHyp
 #print axioms J_product
 #print axioms J_diff
 #print axioms RH_of_V
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real ArithmeticFunction
+
+def qterm (t : ℝ) (k : ℕ) := heat (k*k) t / ((k:ℝ)*k)
+def Q (t : ℝ) := ∑' k, qterm t k
+def K (t : ℝ) := Q t - Q (2*t)
+def U (t : ℝ) (n : ℕ) := V (n*t) / n
+def auxWeight (t : ℝ) (n : ℕ) := heat n t / n
+
+theorem auxWeight_product_sum {t : ℝ} (ht : 0 < t) :
+    Summable (fun p : ℕ × ℕ => auxWeight t (p.1*p.2) * (liouville p.2 : ℝ)) := by
+  have hh := (heat_sum ht).norm
+  have hd := (summable_mul_of_summable_norm hh hh).mul_left (exp t)
+  apply Summable.of_norm_bounded hd
+  rintro ⟨a,b⟩
+  change ‖auxWeight t (a*b) * (liouville b : ℝ)‖ ≤ exp t * (heat a t * heat b t)
+  rcases eq_or_ne a 0 with rfl|ha
+  · simp only [zero_mul, auxWeight, Nat.cast_zero, div_zero, norm_zero]
+    unfold heat
+    positivity
+  rcases eq_or_ne b 0 with rfl|hb
+  · simp only [mul_zero, auxWeight, Nat.cast_zero, div_zero, zero_mul, norm_zero]
+    unfold heat
+    positivity
+  have h1 : 1 ≤ (a:ℝ) := by exact_mod_cast Nat.pos_of_ne_zero ha
+  have h2 : 1 ≤ (b:ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hb
+  have hp : 1 ≤ ((a*b:ℕ):ℝ) := by rw [Nat.cast_mul]; nlinarith
+  rw [Real.norm_eq_abs, abs_mul]
+  refine (mul_le_of_le_one_right (abs_nonneg _) (liouville_abs b)).trans ?_
+  have hnn : 0 ≤ heat (a*b) t := (exp_pos _).le
+  rw [auxWeight, abs_of_nonneg (div_nonneg hnn (Nat.cast_nonneg _))]
+  refine (div_le_self hnn hp).trans ?_
+  unfold heat
+  rw [← Real.exp_add, ← Real.exp_add, Nat.cast_mul]
+  apply Real.exp_le_exp.mpr
+  nlinarith [mul_nonneg (mul_nonneg (sub_nonneg.mpr h1) (sub_nonneg.mpr h2)) ht.le]
+
+theorem U_row (t : ℝ) (n : ℕ) :
+    U t n = ∑' b : ℕ, auxWeight t (n*b) * (liouville b : ℝ) := by
+  rw [U, V, ← tsum_div_const]
+  refine tsum_congr fun b => ?_
+  rw [vterm, auxWeight, heat, heat, Nat.cast_mul, show -(b:ℝ)*(n*t) = -((n:ℝ)*b)*t by ring]
+  simp only [div_eq_mul_inv, mul_inv]
+  ring
+
+theorem U_sum {t : ℝ} (ht : 0 < t) : Summable (U t) := by
+  rw [show U t = fun n => ∑' b : ℕ, auxWeight t (n*b) * (liouville b : ℝ) by
+        funext n; exact U_row t n]
+  exact (auxWeight_product_sum ht).prod
+
+theorem U_tsum {t : ℝ} (ht : 0 < t) : (∑' n, U t n) = Q t := by
+  simp only [U_row]
+  rw [square_transfer (auxWeight t) (by simp [auxWeight]) (auxWeight_product_sum ht)]
+  simp only [Q, qterm, auxWeight, Nat.cast_mul]
+
+theorem qterm_sum {t : ℝ} (ht : 0 < t) : Summable (qterm t) := by
+  have hs : Summable (fun n : ℕ => 1/(n:ℝ)^(2:ℝ)) :=
+    Real.summable_one_div_nat_rpow.mpr (by norm_num)
+  refine Summable.of_nonneg_of_le (fun i => ?_) (fun i => ?_) hs
+  · unfold qterm heat
+    positivity
+  · rw [qterm, Real.rpow_two, sq]
+    exact div_le_div_of_nonneg_right
+      (Real.exp_le_one_iff.mpr (mul_nonpos_of_nonpos_of_nonneg
+        (neg_nonpos.mpr (Nat.cast_nonneg _)) ht.le)) (by positivity)
+
+theorem K_term {a t : ℝ} (ha : 0 < a) (ha' : a < 1/2) (ht : 0 < t) (k : ℕ) :
+    |qterm t k - qterm (2*t) k| ≤ (1 / (k:ℝ) ^ (2*(1-a))) * t ^ a := by
+  rcases eq_or_ne k 0 with rfl|hk
+  · simp only [qterm, Nat.cast_zero, zero_mul, div_zero, sub_zero, abs_zero]
+    positivity
+  have hk' : 0 < (k:ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hk)
+  let u := (k:ℝ)*k*t
+  have hu : 0 < u := by unfold u; positivity
+  have ed : heat (k*k) t = exp (-u) := by rw [heat, Nat.cast_mul]; unfold u; ring_nf
+  have ed2 : heat (k*k) (2*t) = exp (-u) * exp (-u) := by
+    rw [← Real.exp_add, heat, Nat.cast_mul]; unfold u; ring_nf
+  have hle : exp (-u) ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
+  have h0 : 0 ≤ 1 - exp (-u) := by linarith
+  have h1 : 1 - exp (-u) ≤ u ^ a := by
+    by_cases h : u ≤ 1
+    · have hr := Real.rpow_le_rpow_of_exponent_ge hu h (show a ≤ 1 by linarith)
+      rw [Real.rpow_one] at hr
+      linarith [Real.add_one_le_exp (-u)]
+    · linarith [Real.one_le_rpow (le_of_not_ge h) ha.le, Real.exp_pos (-u)]
+  rw [qterm, qterm, ed, ed2, ← sub_div, ← mul_one_sub, abs_of_nonneg
+    (div_nonneg (mul_nonneg (Real.exp_pos _).le h0) (by positivity))]
+  refine (div_le_div_of_nonneg_right ((mul_le_of_le_one_left h0 hle).trans h1)
+    (by positivity : 0 ≤ (k:ℝ)*k)).trans ?_
+  have he : (k:ℝ) ^ (2*(1-a)) = ((k:ℝ)*k) / ((k:ℝ)*k) ^ a := by
+    rw [Real.rpow_mul hk'.le, Real.rpow_two, sq, Real.rpow_sub (by positivity), Real.rpow_one]
+  unfold u
+  rw [Real.mul_rpow (by positivity : 0 ≤ (k:ℝ)*k) ht.le, he, div_div_eq_mul_div]
+  exact le_of_eq (by ring)
+
+theorem K_bound {a : ℝ} (ha : 0 < a) (ha' : a < 1/2) :
+    ∃ D : ℝ, 0 ≤ D ∧ ∀ t : ℝ, 0 < t → |K t| ≤ D * t ^ a := by
+  let f (k : ℕ) := 1 / (k:ℝ) ^ (2*(1-a))
+  have hs : Summable f := Real.summable_one_div_nat_rpow.mpr (by linarith)
+  refine ⟨∑' k, f k, tsum_nonneg (fun k => by unfold f; positivity),?_⟩
+  intro t ht
+  have ht' : 0 < 2*t := by positivity
+  rw [K, Q, Q, ← (qterm_sum ht).tsum_sub (qterm_sum ht'), ← Real.norm_eq_abs,
+      ← tsum_mul_right]
+  have hh := ((qterm_sum ht).sub (qterm_sum ht')).norm
+  exact (norm_tsum_le_tsum_norm hh).trans <| hh.tsum_le_tsum
+    (fun k => by rw [Real.norm_eq_abs]; exact K_term ha ha' ht k) (hs.mul_right _)
+
+def gap (t : ℝ) (n : ℕ) := U t n - U t (n+1)
+
+theorem gap_sums {t : ℝ} (ht : 0 < t) :
+    HasSum (fun j : ℕ => gap t (2*j+1)) (K t) ∧
+    HasSum (fun j : ℕ => gap t (2*j+2)) (V t - K t) := by
+  have hs := U_sum ht
+  have he : Summable (fun j : ℕ => U t (2*j)) :=
+    hs.comp_injective (by intro i j hij; dsimp at hij; omega)
+  have ho : Summable (fun j : ℕ => U t (2*j+1)) :=
+    hs.comp_injective (by intro i j hij; dsimp at hij; omega)
+  have hE : (∑' j : ℕ, U t (2*j)) = Q (2*t)/2 := by
+    rw [← U_tsum (show 0 < 2*t by positivity), ← tsum_div_const]
+    refine tsum_congr fun j => ?_
+    rw [U, U, Nat.cast_mul, Nat.cast_ofNat, show 2*(j:ℝ)*t = (j:ℝ)*(2*t) by ring,
+        div_div, mul_comm (j:ℝ) 2]
+  have hO := tsum_even_add_odd (f := U t) he ho
+  rw [hE, U_tsum ht] at hO
+  have he' : HasSum (fun j : ℕ => U t (2*j+2)) (Q (2*t)/2) := by
+    have hzero : U t (2*0) = 0 := by simp [U]
+    rw [he.tsum_eq_zero_add, hzero, zero_add] at hE
+    simpa only [mul_add, mul_one] using ((summable_nat_add_iff 1).mpr he).hasSum_iff.mpr hE
+  have ho' : HasSum (fun j : ℕ => U t (2*j+1)) (Q t-Q (2*t)/2) :=
+    ho.hasSum_iff.mpr (by linarith)
+  have ho'' : HasSum (fun j : ℕ => U t (2*j+2+1)) (Q t-Q (2*t)/2-V t) := by
+    have hfirst : U t (2*0+1) = V t := by simp [U]
+    have hO' := ho'.tsum_eq
+    rw [ho.tsum_eq_zero_add, hfirst] at hO'
+    have hh := ((summable_nat_add_iff 1).mpr ho).hasSum_iff.mpr (show
+      (∑' j : ℕ, U t (2*(j+1)+1)) = Q t-Q (2*t)/2-V t by linarith)
+    simpa only [mul_add, mul_one] using hh
+  constructor
+  · have h := ho'.sub he'
+    rw [show Q t-Q (2*t)/2-Q (2*t)/2 = K t by unfold K; ring] at h
+    simpa only [gap, Nat.add_assoc, show (1:ℕ)+1=2 by rfl] using h
+  · have h := he'.sub ho''
+    rw [show Q (2*t)/2-(Q t-Q (2*t)/2-V t) = V t-K t by unfold K; ring] at h
+    exact h
+
+#print axioms U_tsum
+#print axioms K_bound
+#print axioms gap_sums
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset
+
+def major (x : ℝ) := 1 / (√x * (x+1))
+def jump (i : ℕ) := 1 / √(2*(i:ℝ)+2)
+
+theorem major_mono {x y : ℝ} (hx : 0 < x) (hxy : x ≤ y) : major y ≤ major x := by
+  unfold major
+  apply one_div_le_one_div_of_le (by positivity)
+  exact mul_le_mul (Real.sqrt_le_sqrt hxy) (by linarith) (by linarith) (by positivity)
+
+theorem major_pow {a x : ℝ} (ha : a ≤ 1/2) (hx : 1 ≤ x) :
+    x ^ a / (x*(x+1)) ≤ major x := by
+  have hp : 0 < x := by linarith
+  have hu := Real.rpow_le_rpow_of_exponent_le hx ha
+  rw [← Real.sqrt_eq_rpow] at hu
+  refine (div_le_div_of_nonneg_right hu (by positivity : 0 ≤ x*(x+1))).trans ?_
+  unfold major
+  rw [div_le_div_iff₀ (by positivity) (by positivity)]
+  rw [← mul_assoc, Real.mul_self_sqrt hp.le, one_mul]
+
+theorem major_drop {x : ℝ} (hx : 2 < x) :
+    major x ≤ 1 / √(x-2) - 1 / √x := by
+  have h0 : 0 < x := by linarith
+  have h2 : 0 < x-2 := by linarith
+  have hp := Real.sqrt_pos.2 h0
+  have hq := Real.sqrt_pos.2 h2
+  have hh : √(x-2) * √x ≤ x := by
+    refine (mul_le_mul_of_nonneg_right (Real.sqrt_le_sqrt (by linarith : x-2 ≤ x)) hp.le).trans ?_
+    rw [Real.mul_self_sqrt h0.le]
+  have hdiff : (√x + √(x-2)) * (√x - √(x-2)) = 2 := by
+    nlinarith [Real.sq_sqrt h0.le, Real.sq_sqrt h2.le]
+  have hc : √(x-2) ≤ (√x - √(x-2)) * (x+1) := by
+    apply le_of_mul_le_mul_left _ (add_pos hp hq)
+    rw [← mul_assoc, hdiff]
+    nlinarith [Real.sq_sqrt h2.le]
+  unfold major
+  field_simp
+  nlinarith
+
+theorem major_sum (N : ℕ) :
+    (∑ j ∈ range N, major ((2*j+2:ℕ) : ℝ)) ≤ 27/28 := by
+  have h1 : major 2 ≤ 1/4 := by
+    unfold major
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    nlinarith [Real.sq_sqrt (by norm_num : 0 ≤ (2:ℝ)), Real.sqrt_nonneg 2]
+  have h2 : jump 0 ≤ 5/7 := by
+    norm_num [jump]
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    nlinarith [Real.sq_sqrt (by norm_num : 0 ≤ (2:ℝ)), Real.sqrt_nonneg 2]
+  have hs (i : ℕ) : major ((2*(i+1)+2:ℕ) : ℝ) ≤ jump i - jump (i+1) := by
+    unfold jump
+    push_cast
+    have h := major_drop (show (2:ℝ) < 2*((i:ℝ)+1)+2 by linarith [Nat.cast_nonneg (α := ℝ) i])
+    rwa [show (2:ℝ)*((i:ℝ)+1)+2-2=2*(i:ℝ)+2 by ring] at h
+  cases N with
+  | zero => norm_num
+  | succ N =>
+    rw [sum_range_succ']
+    refine (add_le_add (sum_le_sum (s := range N) (fun i _ => hs i)) (le_refl _)).trans ?_
+    rw [sum_range_sub']
+    have hn : 0 ≤ jump N := by unfold jump; positivity
+    norm_num only [mul_zero, zero_add, Nat.cast_ofNat]
+    linarith
+
+theorem major_HasSum {A r : ℝ} (hA : 0 ≤ A) {f : ℕ → ℝ} (hf : HasSum f r)
+    (hu : ∀ i, f i ≤ A * major ((2*i+2:ℕ) : ℝ)) : r ≤ A * (27/28) := by
+  apply le_of_tendsto hf.tendsto_sum_nat
+  apply Filter.Eventually.of_forall
+  intro n
+  refine (sum_le_sum (s := range n) (fun i _ => hu i)).trans ?_
+  rw [← mul_sum]
+  exact mul_le_mul_of_nonneg_left (major_sum n) hA
+
+theorem pow_rise {a x : ℝ} (ha : a ≤ 1) (hx : 0 < x) :
+    (x+1) ^ a - x ^ a ≤ x ^ a / x := by
+  have hd : 1 ≤ (x+1)/x := (one_le_div hx).mpr (by linarith)
+  have he := Real.rpow_le_rpow_of_exponent_le hd ha
+  rw [Real.rpow_one, Real.div_rpow (by linarith) hx.le,
+    div_le_div_iff₀ (Real.rpow_pos_of_pos hx _) hx] at he
+  rw [le_div_iff₀ hx]
+  linarith
+
+theorem V_rise {a A : ℝ} (ha : a ≤ 1) (hA : 0 ≤ A)
+    (hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi 0))
+    {x t : ℝ} (hx : 0 < x) (ht : 0 < t) :
+    V (x*t) - V ((x+1)*t) ≤ A * (x^a/x) * t^a := by
+  have he := hm (show x*t ∈ Set.Ioi (0:ℝ) from mul_pos hx ht)
+    (show (x+1)*t ∈ Set.Ioi (0:ℝ) from mul_pos (by linarith) ht)
+    (show x*t ≤ (x+1)*t by linarith)
+  simp only [Real.mul_rpow hx.le ht.le, Real.mul_rpow (by positivity : 0 ≤ x+1) ht.le] at he
+  have h := mul_le_mul_of_nonneg_left (pow_rise ha hx) (mul_nonneg hA (Real.rpow_nonneg ht.le a))
+  linarith
+
+theorem gap_le {a A R t : ℝ} (ha : a ≤ 1/2) (hA : 0 ≤ A) (hR : 0 ≤ R)
+    (hm : MonotoneOn (fun x : ℝ => V x + A*x^a) (Set.Ioi 0))
+    (ht : 0 < t) (n : ℕ) (hn : 1 ≤ n) (hV : V (n*t) ≤ R * (n*t)^a) :
+    gap t n ≤ (R+A)*t^a * major n := by
+  have hn' : (1:ℝ) ≤ n := by exact_mod_cast hn
+  have hn0 : 0 < (n:ℝ) := by linarith
+  have hd := V_rise (show a ≤ 1 by linarith) hA hm hn0 ht
+  rw [Real.mul_rpow hn0.le ht.le] at hV
+  unfold gap U
+  rw [Nat.cast_add, Nat.cast_one]
+  refine le_trans ?_ (mul_le_mul_of_nonneg_left (major_pow ha hn') (by positivity :
+    0 ≤ (R+A)*t^a))
+  have hr : (n:ℝ) * (V (n*t) - V (((n:ℝ)+1)*t)) ≤ A*(n:ℝ)^a*t^a := by
+    refine (mul_le_mul_of_nonneg_left hd hn0.le).trans ?_
+    exact le_of_eq (by field_simp)
+  field_simp
+  linarith
+
+#print axioms major_sum
+#print axioms gap_le
 end RoundTwo
 end
