@@ -14943,7 +14943,7 @@ theorem wave_value {s : ℂ} (hs : 1/2 ≤ s.re) (N : ℕ) :
       ((N:ℂ)^(s+1)-1)/(s+1) + ((N:ℂ)-1)*(1/(s-1)) := by
   have hl : -1 < s.re := by linarith
   have hi : IntervalIntegrable (fun x : ℝ => (x:ℂ)^s) volume 1 N :=
-    intervalIntegral.intervalIntegrable_cpow (Or.inl hl)
+    intervalIntegral.intervalIntegrable_cpow (Or.inl (by linarith))
   unfold wave
   rw [intervalIntegral.integral_add hi intervalIntegrable_const,integral_cpow (Or.inl hl),
     intervalIntegral.integral_const,Complex.real_smul,ofReal_sub,ofReal_natCast,
