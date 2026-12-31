@@ -6919,21 +6919,28 @@ noncomputable section
 namespace RoundTwo
 open DyadicCheck Finset
 
-theorem mesh_weighted {q N k : ℕ} {r M b : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
+def movedKernel (q u : ℕ) (r : ℝ) (k n : ℕ) := kernel q r k (u+n)
+
+theorem moved_eq (q u : ℕ) (r : ℝ) (ne : 1-r^q ≠ 0) (k n : ℕ) :
+    movedKernel q u r (k+1) n - r * movedKernel q u r (k+1) (n+1) =
+      (1-r) * movedKernel q u r k n := by
+  simpa only [movedKernel,Nat.add_assoc] using kernel_eq q r ne k (u+n)
+
+theorem mesh_weighted (u : ℕ) {q N k : ℕ} {r M b : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
     (hq : 0 < q) (a : ℕ → ℝ) (hM : 0 ≤ M) (hb : 0 ≤ b)
     (size : ∀ n < N, |a n| ≤ M)
-    (small : ∀ n, |1 - kernel q r k n| ≤ b)
-    (test : ∀ n < N, q ∣ n+1 → rows k a n ≤ 0) :
-    (∑ n ∈ range N, r^n * a n) ≤ b * M * (1-r)⁻¹ + |edge r (kernel q r) N k a| := by
-  have h0 : weighted r (rows k a) (grid q) N ≤ 0 := by
+    (small : ∀ n, |1 - movedKernel q u r k n| ≤ b)
+    (test : ∀ n < N, q ∣ u+n+1 → rows k a n ≤ 0) :
+    (∑ n ∈ range N, r^n * a n) ≤ b * M * (1-r)⁻¹ + |edge r (movedKernel q u r) N k a| := by
+  have h0 : weighted r (rows k a) (movedKernel q u r 0) N ≤ 0 := by
     apply sum_nonpos
     intro n hn
-    by_cases hd : q ∣ n+1
-    · rw [grid, if_pos hd]
+    by_cases hd : q ∣ u+n+1
+    · rw [movedKernel,kernel,grid, if_pos hd]
       exact mul_nonpos_of_nonneg_of_nonpos (by positivity) (test n (mem_range.mp hn) hd)
-    · simp [grid,hd]
-  have h1 : weighted r a (kernel q r k) N ≤ |edge r (kernel q r) N k a| := by
-    rw [grid_transfer q r (sub_ne_zero.mpr (pow_lt_one₀ hr hr' hq.ne').ne')]
+    · simp [movedKernel,kernel,grid,hd]
+  have h1 : weighted r a (movedKernel q u r k) N ≤ |edge r (movedKernel q u r) N k a| := by
+    rw [exact_transfer r (movedKernel q u r) (moved_eq q u r (sub_ne_zero.mpr (pow_lt_one₀ hr hr' hq.ne').ne'))]
     exact (add_le_of_nonpos_left (mul_nonpos_of_nonneg_of_nonpos
       (pow_nonneg (sub_nonneg.mpr hr'.le) k) h0)).trans (le_abs_self _)
   have h2 : den N r ≤ (1-r)⁻¹ :=
@@ -6943,18 +6950,18 @@ theorem mesh_weighted {q N k : ℕ} {r M b : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
   unfold den weighted
   rw [mul_sum,← sum_add_distrib]
   refine sum_le_sum fun n hn => ?_
-  have ht : (1-kernel q r k n) * a n ≤ b*M := by
+  have ht : (1-movedKernel q u r k n) * a n ≤ b*M := by
     refine (le_abs_self _).trans ?_
     rw [abs_mul]
     exact mul_le_mul (small n) (size n (mem_range.mp hn)) (abs_nonneg _) hb
   linarith [mul_le_mul_of_nonneg_left ht (pow_nonneg hr n)]
 
-theorem mesh_transfer {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
+theorem mesh_transfer (u : ℕ) {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
     {r t R l M : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
     (ht : 0 ≤ t) (ht' : t < 1) (hR : 0 ≤ R) (hprod : r = R*t)
     (hgap : 1-r = 2*(1-t)) (hl : 0 < l) (lo : l ≤ r^q)
     (hM : 0 ≤ M) (a : ℕ → ℝ) (size : ∀ n < N, |rows D a n| ≤ M)
-    (test : ∀ n < N, q ∣ n+1 → rows h a n ≤ 0) :
+    (test : ∀ n < N, q ∣ u+n+1 → rows h a n ≤ 0) :
     (∑ n ∈ range N, r^n * a n) ≤
       (l⁻¹ * (1-l)^k * ((1-r)^D*M)) * (1-r)⁻¹ +
        4*l⁻¹*2^h * R^N * cost t a N := by
@@ -6973,10 +6980,10 @@ theorem mesh_transfer {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
     (fun _ _ => 1) (fun _ _ => by rw [abs_one]; linarith) N 0 D a
   rw [zero_add,pow_zero,one_mul,rows] at h1
   have h2 := mesh_edge hr hr' ht ht' hR hprod hgap (inv_pos.mpr hl)
-    _ hw N D (k+1) a
+    (movedKernel q u r) (fun i n => hw i (u+n)) N D (k+1) a
   rw [hdk] at h2
-  have h3 := mesh_weighted hr hr' hq (rows D a) hM
-    (show 0 ≤ l⁻¹ * (1-l)^k by positivity) size (hb k)
+  have h3 := mesh_weighted u hr hr' hq (rows D a) hM
+    (show 0 ≤ l⁻¹ * (1-l)^k by positivity) size (fun n => hb k (u+n))
     (by rw [rows_add,hdk];exact test)
   have h4 := exact_transfer r (fun _ _ => 1) (by intro i n; ring) N D a
   simp only [weighted,mul_one] at h4
@@ -6988,6 +6995,8 @@ theorem mesh_transfer {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
   have hh := mul_le_mul_of_nonneg_left h3 (pow_nonneg (sub_nonneg.mpr hr'.le) D)
   linarith only [hh,h2,h6,le_abs_self (edge r (fun _ _ => 1) N D a)]
 
+#print axioms moved_eq
+#print axioms mesh_weighted
 #print axioms mesh_transfer
 end RoundTwo
 end
@@ -6996,12 +7005,12 @@ noncomputable section
 namespace RoundTwo
 open DyadicCheck Finset
 
-theorem mesh_truncate {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
+theorem mesh_truncate (u : ℕ) {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
     {r l M : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
     (hl : 0 < l) (lo : l ≤ r^q) (cut : (r / ((1+r)/2))^N ≤ (1/2:ℝ)^(2*h))
     (hM : 0 ≤ M) (a : ℕ → ℝ) (small : ∀ n, |a n| ≤ 1)
     (size : ∀ n < N, |rows D a n| ≤ M)
-    (test : ∀ n < N, q ∣ n+1 → rows h a n ≤ 0) (m : ℕ) :
+    (test : ∀ n < N, q ∣ u+n+1 → rows h a n ≤ 0) (m : ℕ) :
     (1-r) * (∑ n ∈ range (N+m), r^n * a n) ≤
       l⁻¹ * (1-l)^k * ((1-r)^D*M) + 9*l⁻¹*(1/2:ℝ)^h := by
   let t := (1+r)/2
@@ -7022,7 +7031,7 @@ theorem mesh_truncate {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
     rw [geometric] at hp
     rw [hgap]
     linarith [pow_nonneg ht.le N]
-  have h1 := mesh_transfer hq hdk hr hr' ht.le ht' hR hprod hgap hl lo hM a size test
+  have h1 := mesh_transfer u hq hdk hr hr' ht.le ht' hR hprod hgap hl lo hM a size test
   have h2 := mul_le_mul_of_nonneg_left h1 hd.le
   rw [mul_add, mul_left_comm (1-r) _ (1-r)⁻¹,mul_inv_cancel₀ hd.ne',mul_one] at h2
   have h3 := mul_le_mul_of_nonneg_left (mul_le_mul hu hc
@@ -7049,18 +7058,18 @@ theorem mesh_truncate {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
 
 def excessSeq (e : ℝ) := fun n => (liouvilleSeq n - e * 1) / 2
 
-theorem mesh_G {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
+theorem mesh_G (u : ℕ) {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
     {r l M e : ℝ} (hr : 0 ≤ r) (hr' : r < 1)
     (hl : 0 < l) (lo : l ≤ r^q) (cut : (r / ((1+r)/2))^N ≤ (1/2:ℝ)^(2*h))
     (hM : 0 ≤ M) (he : 0 ≤ e) (he' : e ≤ 1)
     (size : ∀ n < N, |rows D (excessSeq e) n| ≤ M)
-    (test : ∀ n < N, q ∣ n+1 → rows h liouvilleSeq n ≤ e * baseRow h n) :
+    (test : ∀ n < N, q ∣ u+n+1 → rows h liouvilleSeq n ≤ e * baseRow h n) :
     (1-r) * G r ≤ e + 2 * (l⁻¹ * (1-l)^k * ((1-r)^D*M) + 9*l⁻¹*(1/2:ℝ)^h) := by
   have hb (n : ℕ) : |excessSeq e n| ≤ 1 := by
     have hh := abs_le.mp (liouville_size n)
     rw [excessSeq,abs_le]
     constructor <;> linarith
-  have hs : ∀ n < N, q ∣ n+1 → rows h (excessSeq e) n ≤ 0 := by
+  have hs : ∀ n < N, q ∣ u+n+1 → rows h (excessSeq e) n ≤ 0 := by
     intro n hn hd
     unfold excessSeq
     rw [shift_rows h liouvilleSeq (fun _ => 1) e]
@@ -7068,7 +7077,7 @@ theorem mesh_G {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
   apply le_of_tendsto ((geometric_liouville hr hr').hasSum.tendsto_sum_nat.const_mul (1-r))
   refine Filter.eventually_atTop.2 ⟨N,fun m hm => ?_⟩
   obtain ⟨v, rfl⟩ := Nat.exists_eq_add_of_le hm
-  have hi := mesh_truncate hq hdk hr hr' hl lo cut hM _ hb size hs v
+  have hi := mesh_truncate u hq hdk hr hr' hl lo cut hM _ hb size hs v
   have hd := mul_le_mul_of_nonneg_left (sub_le_self 1 (pow_nonneg hr (N+v))) he
   rw [← geometric] at hd
   have eq : (∑ n ∈ range (N+v), r^n * liouvilleSeq n) =
@@ -7099,10 +7108,18 @@ def ShortAt (m L h : ℕ) : Prop :=
 def ShortOften (m L : ℕ) : Prop :=
   ∀ᶠ k : ℕ in atTop, ∃ h ≥ k, h ≤ k+L ∧ ShortAt m L h
 
-theorem mesh_choice {m L : ℕ} (hw : ShortOften m L)
+def GridAt (m L h : ℕ) : Prop :=
+  ∃ q u : ℕ, 0 < q ∧ q ≤ L*2^h ∧
+    ∀ n < 2^h*(h/L), q ∣ u+n+1 →
+      rows h liouvilleSeq n ≤ ((2:ℝ)^h)^(-alpha m) * baseRow h n
+
+def GridOften (m L : ℕ) : Prop :=
+  ∀ᶠ k : ℕ in atTop, ∃ h ≥ k, h ≤ k+L ∧ GridAt m L h
+
+theorem mesh_choice {m L : ℕ} (hw : GridOften m L)
     {A : ℝ} (hA : 0 < A) (M : ℕ) :
     ∃ d : ℝ, 0 < d ∧ ∀ x : ℝ, 0 < x → x < d →
-      ∃ h ≥ M, ShortAt m L h ∧ A ≤ (2:ℝ)^h * x ∧ (2:ℝ)^h * x ≤ 2^(L+1)*A := by
+      ∃ h ≥ M, GridAt m L h ∧ A ≤ (2:ℝ)^h * x ∧ (2:ℝ)^h * x ≤ 2^(L+1)*A := by
   classical
   obtain ⟨K,hK⟩ := eventually_atTop.1 hw
   refine ⟨A / (2:ℝ)^(K+M),by positivity,?_⟩
@@ -7148,6 +7165,13 @@ theorem mesh_samples {m L h : ℕ} (hs : ShortAt m L h) :
   have he : j*2^h-1 = n := by rw [mul_comm]; omega
   simpa only [he] using hs j hj0 hj1
 
+theorem ShortOften.grid {m L : ℕ} (hw : ShortOften m L) (hl : 1 ≤ L) :
+    GridOften m L := by
+  filter_upwards [hw] with k hk
+  obtain ⟨h,hh,hle,hs⟩ := hk
+  refine ⟨h,hh,hle,2^h,0,by positivity, Nat.le_mul_of_pos_left _ hl,?_⟩
+  simpa only [zero_add] using mesh_samples hs
+
 theorem mesh_cutoff {x : ℝ} {h L : ℕ} (hL : 1 ≤ L) (hh : 2*L ≤ h)
     (hA : 8*(L:ℝ) ≤ (2:ℝ)^h * x) :
     (Real.exp (-x) / ((1+Real.exp (-x))/2))^(2^h*(h/L)) ≤ (1/2:ℝ)^(2*h) := by
@@ -7176,6 +7200,7 @@ theorem mesh_cutoff {x : ℝ} {h L : ℕ} (hL : 1 ≤ L) (hh : 2*L ≤ h)
   linarith [mul_le_mul_of_nonneg_right hA (Nat.cast_nonneg (α := ℝ) (h/L)),
     mul_le_mul_of_nonneg_right hlog (Nat.cast_nonneg (α := ℝ) h)]
 
+#print axioms ShortOften.grid
 #print axioms mesh_choice
 #print axioms mesh_cutoff
 end RoundTwo
@@ -7311,16 +7336,16 @@ open Filter DyadicCheck
 
 theorem mesh_level {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
     {U u σ τ : ℝ} (hU : 0 < U)
-    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-U) ≤ (2:ℝ)^(-(2*u)))
+    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-(U*L)) ≤ (2:ℝ)^(-(2*u)))
     (hs : nu m ≤ σ) (hs' : σ ≤ 1) (hτ : σ ≤ τ+u) (hp : SmoothPrior σ) :
-    ∀ᶠ h : ℕ in atTop, ShortAt m L h → ∀ x : ℝ, 0 < x →
+    ∀ᶠ h : ℕ in atTop, GridAt m L h → ∀ x : ℝ, 0 < x →
       8*(L:ℝ) ≤ (2:ℝ)^h*x → (2:ℝ)^h*x ≤ U →
       (1-Real.exp (-x))*G (Real.exp (-x)) ≤
         ((2:ℝ)^h)^(-alpha m) + ((2:ℝ)^h)^(τ-1) := by
   obtain ⟨d,C,hC,hf⟩ := hp
-  let l := Real.exp (-U)
+  let l := Real.exp (-(U*L))
   have hl : 0 < l := Real.exp_pos _
-  have hl' : l ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
+  have hl' : l ≤ 1 := Real.exp_le_one_iff.mpr (neg_nonpos.mpr (by positivity))
   have hs0 : 1/2 ≤ σ := (nu_range hm).1.le.trans hs
   have hg := mesh_gain hl hl' hu hu' hz hs0 hτ
     (show 0 < (C+1) * U^(d+1) by positivity) (d+1)
@@ -7339,11 +7364,13 @@ theorem mesh_level {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
   have hr : 0 < r := Real.exp_pos _
   have hr' : r < 1 := Real.exp_lt_one_iff.mpr (by linarith)
   have h0 : 0 ≤ 1-r := sub_nonneg.mpr hr'.le
-  have hlo : l ≤ r^(2^h) := by
+  obtain ⟨Q,v,hQ,hQ',hsamp⟩ := htest
+  have hlo : l ≤ r^Q := by
     unfold l r
     rw [← Real.exp_nat_mul, Real.exp_le_exp]
-    push_cast
-    linarith
+    have hQx : (Q:ℝ) ≤ L*(2:ℝ)^h := by exact_mod_cast hQ'
+    linarith only [mul_le_mul_of_nonneg_right hQx hx.le,
+      mul_le_mul_of_nonneg_left hB (Nat.cast_nonneg (α := ℝ) L)]
   have hsize (n : ℕ) (hn : n < 2^h*(h/L)) :
       |rows (d+1) (excessSeq (q^(-alpha m))) n| ≤ M := by
     apply mesh_excess d hC hf (by linarith) hs' (by positivity) he hq0 hH
@@ -7365,8 +7392,8 @@ theorem mesh_level {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
   let k := h-(d+1)-1
   have hdk : d+1+(k+1)=h := by unfold k;omega
   have hm' : 0 ≤ M := by unfold M; positivity
-  have hb := mesh_G (by positivity : 0 < 2^h) hdk hr.le hr' hl hlo
-    (mesh_cutoff hL (by omega) hA) hm' (by positivity) he' hsize (mesh_samples htest)
+  have hb := mesh_G v hQ hdk hr.le hr' hl hlo
+    (mesh_cutoff hL (by omega) hA) hm' (by positivity) he' hsize hsamp
   refine hb.trans (add_le_add (le_refl _) (le_trans ?_ (hgain k hdk)))
   have hz0 : 0 ≤ 1-l := sub_nonneg.mpr hl'
   gcongr
@@ -7379,9 +7406,9 @@ noncomputable section
 namespace RoundTwo
 open Filter
 
-theorem mesh_near {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+theorem mesh_near {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : GridOften m L)
     {A u σ τ : ℝ} (hA : 8*(L:ℝ) ≤ A)
-    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-(2^(L+1)*A)) ≤ (2:ℝ)^(-(2*u)))
+    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-(2^(L+1)*A*L)) ≤ (2:ℝ)^(-(2*u)))
     (hs : nu m ≤ σ) (hs' : σ ≤ 1) (hτ : σ ≤ τ+u) (ht : nu m ≤ τ) (ht' : τ < 1)
     (hp : SmoothPrior σ) :
     ∃ d : ℝ, 0 < d ∧ ∀ x : ℝ, 0 < x → x < d → F x ≤ 4*A^(τ-1)*x^(-τ) := by
@@ -7422,9 +7449,9 @@ theorem mesh_near {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L
       (show 0 ≤ A^(τ-1)*x^(-τ) by positivity)]
   exact (mul_le_mul_of_nonneg_left h7 hr.le).trans (mul_le_of_le_one_left (by positivity) hr'.le)
 
-theorem mesh_free {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+theorem mesh_free {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : GridOften m L)
     {A u σ τ : ℝ} (hA : 8*(L:ℝ) ≤ A)
-    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-(2^(L+1)*A)) ≤ (2:ℝ)^(-(2*u)))
+    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-(2^(L+1)*A*L)) ≤ (2:ℝ)^(-(2*u)))
     (hs : nu m ≤ σ) (hs' : σ ≤ 1) (hτ : σ ≤ τ+u) (ht : nu m ≤ τ) (ht' : τ < 1)
     (hp : SmoothPrior σ) : RightFree τ := by
   have hL' : (1:ℝ) ≤ L := by exact_mod_cast hL
@@ -7465,10 +7492,10 @@ theorem prior_advance {b u : ℝ} (hb : 1/2 ≤ b) (hb' : b ≤ 1)
   exact ⟨b+u/2,by linarith,by linarith,le_rfl,
     fixed_row hb hf (by linarith) (by linarith)⟩
 
-theorem short_right {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L) :
+theorem grid_right {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : GridOften m L) :
     RightFree (nu m) := by
   obtain ⟨u,hu,hu',hz⟩ :=
-    mesh_gain_exists (Real.exp_pos (-((2:ℝ)^(L+1)*(8*(L:ℝ)))))
+    mesh_gain_exists (Real.exp_pos (-((2:ℝ)^(L+1)*(8*(L:ℝ))*L)))
   have hm' := nu_range hm
   have step : ∀ n : ℕ, RightFree (max (nu m) (1-(n:ℝ)*u/2)) := by
     intro n
@@ -7499,7 +7526,7 @@ theorem short_right {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m
   have he : 1-(n:ℝ)*u/2 ≤ nu m := by linarith
   simpa only [max_eq_left he] using step n
 
-theorem short_small {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+theorem grid_small {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : GridOften m L)
     {c : ℝ} (hc : 0 < c) :
     ∃ d : ℝ, 0 < d ∧ ∀ x : ℝ, 0 < x → x < d → F x ≤ c*x^(-nu m) := by
   have hm' := nu_range hm
@@ -7507,12 +7534,20 @@ theorem short_small {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m
     simpa [neg_sub] using (tendsto_rpow_neg_atTop (by linarith : 0 < 1-nu m)).const_mul (4:ℝ)
   obtain ⟨A,hA,hc'⟩ := ((eventually_ge_atTop (8*(L:ℝ))).and
     (ht.eventually (gt_mem_nhds hc))).exists
-  obtain ⟨u,hu,hu',hz⟩ := mesh_gain_exists (Real.exp_pos (-((2:ℝ)^(L+1)*A)))
-  obtain ⟨σ,hs,hs',hδ,hp⟩ := prior_advance hm'.1.le hm'.2.le hu (short_right hm hL hw)
+  obtain ⟨u,hu,hu',hz⟩ := mesh_gain_exists (Real.exp_pos (-((2:ℝ)^(L+1)*A*L)))
+  obtain ⟨σ,hs,hs',hδ,hp⟩ := prior_advance hm'.1.le hm'.2.le hu (grid_right hm hL hw)
   obtain ⟨d,hd,hf⟩ := mesh_near hm hL hw hA hu hu' hz hs hs' (by linarith)
     le_rfl hm'.2 hp
   exact ⟨d,hd,fun x hx he => (hf x hx he).trans
     (mul_le_mul_of_nonneg_right hc'.le (by positivity))⟩
+
+theorem short_right {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L) :
+    RightFree (nu m) := grid_right hm hL (hw.grid hL)
+
+theorem short_small {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+    {c : ℝ} (hc : 0 < c) :
+    ∃ d : ℝ, 0 < d ∧ ∀ x : ℝ, 0 < x → x < d → F x ≤ c*x^(-nu m) :=
+  grid_small hm hL (hw.grid hL) hc
 
 def SparseWindows : Prop :=
   ∀ m : ℕ, 2 ≤ m → ∃ L : ℕ, 1 ≤ L ∧ ShortOften m L
@@ -7543,6 +7578,8 @@ theorem sparse_windows_iff_RH : SparseWindows ↔ RiemannHypothesis := by
 #check W_of_sparse_windows
 #check sparse_windows_iff_RH
 
+#print axioms grid_right
+#print axioms grid_small
 #print axioms short_right
 #print axioms short_small
 #print axioms W_of_sparse_windows
@@ -7863,16 +7900,22 @@ theorem closed_boundary {a : ℝ} (ha : 0 < a) (ha' : a < 1/2)
   rw [lt_div_iff₀ hR] at hx4
   linarith
 
-theorem short_closed {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+theorem grid_closed {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : GridOften m L)
     {s : ℂ} (hs : nu m ≤ s.re) : riemannZeta s ≠ 0 := by
   rcases hs.eq_or_lt with he|ht
   · refine closed_boundary (alpha_range hm).1 (alpha_range hm).2 ?_ he.symm
     intro c hc
     rw [show alpha m-1 = -nu m by unfold nu;ring]
-    exact short_small hm hL hw hc
-  exact short_right hm hL hw s ht
+    exact grid_small hm hL hw hc
+  exact grid_right hm hL hw s ht
 
+theorem short_closed {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+    {s : ℂ} (hs : nu m ≤ s.re) : riemannZeta s ≠ 0 :=
+  grid_closed hm hL (hw.grid hL) hs
+
+#check grid_closed
 #check short_closed
+#print axioms grid_closed
 
 #print axioms boundary_witness
 #print axioms closed_boundary
@@ -9828,7 +9871,7 @@ theorem integer_order_lower {h r : ℕ} (hl : 1 ≤ Real.log h) (hh : 1 ≤ Real
       (Nat.cast_nonneg r)]
   · linarith [mul_le_mul_of_nonneg_left hh (Nat.cast_nonneg r)]
 
-theorem integer_exponent {k : ℝ} (hk : 0 < k) {C h r : ℕ} (hC : 2*Real.log 2 ≤ k*C)
+theorem integer_exponent {k : ℝ} {C h r : ℕ} (hC : 2*Real.log 2 ≤ k*C)
     (hl : 1 ≤ Real.log h) (hh : 1 ≤ Real.log (Real.log h))
     (hr : 1 ≤ r) (hu : h ≤ r^r) :
     (2:ℝ)^h * Real.exp (-(k*Real.log (Real.log h)*h/(1+Real.log h)))^(C*r) ≤ 1 := by
@@ -9875,7 +9918,7 @@ theorem dyadic_integer_rate :
     rw [B_cast]
     exact baseRow_pos _ _
   obtain ⟨hl,hll⟩ := hM h (by omega)
-  have he := integer_exponent hk ((div_lt_iff₀ hk).mp hC |>.le.trans_eq (mul_comm _ _))
+  have he := integer_exponent ((div_lt_iff₀ hk).mp hC |>.le.trans_eq (mul_comm _ _))
     hl hll hr' hu
   have hd := (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (abs_nonneg _) h' (C*r))
     (by positivity : (0:ℝ) ≤ 2^h)).trans he
@@ -9885,5 +9928,138 @@ theorem dyadic_integer_rate :
 #check dyadic_integer_rate
 
 #print axioms dyadic_integer_rate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset
+
+def rejected (m L h : ℕ) : Finset ℕ :=
+  (Icc 1 (h/L)).filter fun j =>
+    (B h (j*2^h))^(2*m) < ((2:ℤ)^h)^(m-1) * (max (D h (j*2^h)) 0)^(2*m)
+
+theorem residue_grid {m L h d a : ℕ} (hm : 2 ≤ m) (hd : 1 ≤ d) (hd' : d ≤ L)
+    (ha : a < d) (hmiss : a ∉ (rejected m L h).image (fun j => j % d)) :
+    GridAt m L h := by
+  refine ⟨d*2^h,(d-a)*2^h,Nat.mul_pos hd (by positivity),
+    Nat.mul_le_mul_right _ hd',?_⟩
+  intro n hn hn'
+  obtain ⟨k,hk⟩ := hn'
+  have he : 2^h ∣ n+1 := by
+    apply (Nat.dvd_add_iff_right (dvd_mul_left (2^h) (d-a))).mpr
+    rw [← Nat.add_assoc,hk]
+    exact dvd_mul_of_dvd_left (dvd_mul_left _ _) _
+  obtain ⟨j,hj⟩ := he
+  have hj0 : 1 ≤ j := by
+    by_contra! hx
+    rw [show j=0 by omega,mul_zero] at hj
+    omega
+  have hj1 : j ≤ h/L := by
+    apply le_of_mul_le_mul_left _ (by positivity : 0 < 2^h)
+    rw [← hj]
+    omega
+  have hid : (d-a)+j=d*k := by
+    apply Nat.mul_left_cancel (by positivity : 0 < 2^h)
+    rw [Nat.add_assoc,hj] at hk
+    rw [mul_add,mul_comm (2^h) (d-a),hk]
+    ring
+  have hr : j % d = a := by
+    rw [← Nat.add_mod_right j d,show j+d=a+d*k by omega,Nat.add_mul_mod_self_left,
+      Nat.mod_eq_of_lt ha]
+  have hh : (2^h:ℤ)^(m-1) * (max (D h (j*2^h)) 0)^(2*m) ≤ (B h (j*2^h))^(2*m) := by
+    by_contra! hbad
+    exact hmiss (mem_image.mpr ⟨j,mem_filter.mpr ⟨mem_Icc.mpr ⟨hj0,hj1⟩,hbad⟩,hr⟩)
+  rw [Nat.mul_comm j,← hj] at hh
+  have hb : 0 ≤ (B h (n+1):ℝ) := by unfold B; positivity
+  rw [← D_cast,← B_cast,← exponent_bridge hm (by positivity) hb]
+  exact_mod_cast hh
+
+theorem fewer_grid {m L h : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
+    (he : (rejected m L h).card < L) : GridAt m L h := by
+  by_cases hx : ∃ a ∈ range L, a ∉ (rejected m L h).image (fun j => j % L)
+  · obtain ⟨a,ha,hmiss⟩ := hx
+    exact residue_grid hm hL le_rfl (mem_range.mp ha) hmiss
+  push Not at hx
+  have hs : range L ⊆ (rejected m L h).image (fun j => j % L) := fun _ h => hx _ h
+  have hle := (card_le_card hs).trans card_image_le
+  rw [card_range] at hle
+  exact False.elim (he.not_ge hle)
+
+#print axioms residue_grid
+#print axioms fewer_grid
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Filter
+
+def MovingGrids : Prop :=
+  ∀ m : ℕ, 2 ≤ m → ∃ L : ℕ, 1 ≤ L ∧ GridOften m L
+
+def BoundedErrors : Prop :=
+  ∀ m : ℕ, 2 ≤ m → ∃ L : ℕ, 1 ≤ L ∧
+    ∀ᶠ k : ℕ in atTop, ∃ h ≥ k, h ≤ k+L ∧ (rejected m L h).card < L
+
+theorem W_of_moving_grids (hw : MovingGrids) : W := by
+  intro m hm
+  obtain ⟨L,hL,ht⟩ := hw (2*m) (by omega)
+  have hf := grid_right (show 2 ≤ 2*m by omega) hL ht
+  have hn : nu (2*m) < nu m := by
+    have hh := nu_double (show 1 ≤ m by omega)
+    linarith [show (0:ℝ) < 1/(2*((2*m:ℕ):ℝ)) by positivity]
+  obtain ⟨H,hH⟩ := eventually_atTop.1 (free_to_twoSided
+    (nu_range (show 2 ≤ 2*m by omega)).1.le hf hm hn)
+  exact ⟨max H 1,le_max_right _ _,fun h hh => WAt_of_twoSided hm (hH h
+    ((le_max_left _ _).trans hh))⟩
+
+theorem BoundedErrors.grids (hw : BoundedErrors) : MovingGrids := by
+  intro m hm
+  obtain ⟨L,hL,h⟩ := hw m hm
+  refine ⟨L,hL,?_⟩
+  filter_upwards [h] with k hk
+  obtain ⟨v,hv,hle,he⟩ := hk
+  exact ⟨v,hv,hle,fewer_grid hm hL he⟩
+
+theorem W.boundedErrors (hw : W) : BoundedErrors := by
+  intro m hm
+  obtain ⟨H,_,hH⟩ := hw m hm
+  refine ⟨1,le_rfl,eventually_atTop.2 ⟨H,fun k hk => ⟨k,le_rfl,by omega,?_⟩⟩⟩
+  have he : rejected m 1 k = ∅ := by
+    apply eq_empty_iff_forall_notMem.mpr
+    intro j hj
+    obtain ⟨hin,hbad⟩ := mem_filter.mp hj
+    obtain ⟨hj0,hj1⟩ := mem_Icc.mp hin
+    rw [Nat.div_one] at hj1
+    exact hbad.not_ge (hH k hk j hj0 (by omega))
+  simp [he]
+
+theorem moving_grids_iff_RH : MovingGrids ↔ RiemannHypothesis :=
+  ⟨fun h => RH_of_W (W_of_moving_grids h),fun h => (W_of_RH h).boundedErrors.grids⟩
+
+theorem bounded_errors_iff_RH : BoundedErrors ↔ RiemannHypothesis :=
+  ⟨fun h => moving_grids_iff_RH.mp h.grids,fun h => (W_of_RH h).boundedErrors⟩
+
+theorem forced_residues {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
+    {s : ℂ} (hs : nu m ≤ s.re) (hz : riemannZeta s = 0) (M : ℕ) :
+    ∃ k ≥ M, ∀ h ≥ k, h ≤ k+L → ∀ d : ℕ, 1 ≤ d → d ≤ L →
+      ∀ a < d, a ∈ (rejected m L h).image (fun j => j % d) := by
+  by_contra! ht
+  refine grid_closed hm hL ?_ hs hz
+  refine eventually_atTop.2 ⟨M,fun k hk => ?_⟩
+  obtain ⟨h,hh,hle,d,hd,hd',a,ha,hmiss⟩ := ht k hk
+  exact ⟨h,hh,hle,residue_grid hm hd hd' ha hmiss⟩
+
+#check moving_grids_iff_RH
+#check bounded_errors_iff_RH
+#check forced_residues
+
+#print axioms W_of_moving_grids
+#print axioms BoundedErrors.grids
+#print axioms W.boundedErrors
+#print axioms moving_grids_iff_RH
+#print axioms bounded_errors_iff_RH
+#print axioms forced_residues
 end RoundTwo
 end
