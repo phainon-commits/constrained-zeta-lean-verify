@@ -12324,8 +12324,8 @@ theorem poly_bound (hm : 2 ≤ m) (hz : |z| * m^2 ≤ 1) (hT : |T| ≤ m^d) :
     |T*(polyLog d z + Real.log (1-z))| ≤ 1/m := by
   have hm0 : 0 < m := by linarith
   have hm1 : 1 ≤ m := by linarith
-  have hz1 : |z| ≤ 1/2 := by nlinarith [mul_le_mul_of_nonneg_left
-    (show (2:ℝ) ≤ m^2 by nlinarith) (abs_nonneg z)]
+  have hzs := mul_le_mul_of_nonneg_left (show (2:ℝ) ≤ m^2 by nlinarith) (abs_nonneg z)
+  have hz1 : |z| ≤ 1/2 := by linarith
   have hz2 : |z| ≤ 1/m^2 := (le_div_iff₀ (by positivity)).mpr hz
   have he := Real.abs_log_sub_add_sum_range_le (by linarith : |z| < 1) d
   rw [abs_mul]
@@ -12334,7 +12334,8 @@ theorem poly_bound (hm : 2 ≤ m) (hz : |z| * m^2 ≤ 1) (hT : |T| ≤ m^d) :
   calc
     _ ≤ m^d * (1/m^2)^(d+1)*m := by gcongr
     _ = 1 / m^(d+1) := by
-      rw [one_div,inv_pow,← pow_mul,show 2*(d+1)=(d+1)+(d+1) by omega,pow_add,pow_succ]
+      rw [div_pow,one_pow,← pow_mul,show 2*(d+1)=(d+1)+(d+1) by omega,
+        pow_add m (d+1) (d+1),pow_succ m d]
       field_simp
     _ ≤ 1/2 := one_div_le_one_div_of_le (by norm_num)
       (hm.trans (le_self_pow₀ hm1 (by omega)))
