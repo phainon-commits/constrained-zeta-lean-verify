@@ -4787,3 +4787,314 @@ theorem logSize_linear {T : ℝ} (hT : 0 ≤ T) :
 #print axioms logSize_upper
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Complex ArithmeticFunction
+open scoped LSeries.notation ArithmeticFunction.Moebius
+
+theorem dirMajor_eq {x : ℝ} (hx : 1 < x) :
+    dirMajor x = 1 + ‖riemannZeta x‖ := by
+  have he : ((∑' n : ℕ, ‖LSeries.term 1 (x:ℂ) n‖ : ℝ) : ℂ) = riemannZeta x := by
+    rw [Complex.ofReal_tsum, ← LSeries_one_eq_riemannZeta (by simpa using hx : 1 < (x:ℂ).re)]
+    unfold LSeries
+    refine tsum_congr fun n => ?_
+    by_cases hn : n = 0
+    · simp [hn]
+    rw [LSeries.norm_term_eq, if_neg hn, Pi.one_apply, norm_one, ofReal_re,
+      ofReal_div, ofReal_one, Complex.ofReal_cpow (Nat.cast_nonneg n),
+      Complex.ofReal_natCast, LSeries.term_of_ne_zero hn, Pi.one_apply]
+  rw [dirMajor, ← he, norm_real, Real.norm_eq_abs, abs_of_nonneg (tsum_nonneg (fun _ => norm_nonneg _))]
+
+theorem dirMajor_near_one {a : ℝ} (ha : 0 < a) (ha' : a ≤ 1) :
+    dirMajor (1+a) * a ≤ 28 := by
+  have h : 1 < ((1+a:ℝ):ℂ).re := by rw [ofReal_re]; linarith
+  have h1 : ((1+a:ℝ):ℂ) ≠ 1 := by intro he; rw [he, one_re] at h; exact lt_irrefl _ h
+  have he : ((1+a:ℝ):ℂ) - 1 = a := by push_cast; ring
+  have hu := regularZeta_bound (by linarith : 1/2 ≤ ((1+a:ℝ):ℂ).re)
+  rw [regularZeta_eq (ne_zero_of_one_lt_re h) h1, norm_mul, he, norm_real, Real.norm_eq_abs,
+    abs_of_pos ha, norm_real, Real.norm_eq_abs, abs_of_pos (by positivity : 0 < 1+a)] at hu
+  rw [dirMajor_eq (by linarith)]
+  nlinarith [sq_nonneg a, mul_le_mul_of_nonneg_left ha' ha.le]
+
+theorem near_center_lower {w : ℂ} {a U : ℝ} (ha : 0 < a) (ha' : a ≤ 1)
+    (hw : w.re = 1+a) (hU : 0 < U) (hu : 28 ≤ U * a^2) :
+    1 ≤ U * ‖regularZeta w‖ := by
+  have hs : 1 < w.re := by linarith
+  have he := LSeries_one_mul_Lseries_moebius hs
+  rw [LSeries_one_eq_riemannZeta hs] at he
+  have hm : ‖LSeries ↗μ w‖ ≤ dirMajor (1+a) := by
+    apply bounded_dir_series (by linarith) hw.ge
+    intro n
+    norm_cast
+    exact abs_moebius_le_one
+  have h1 : w ≠ 1 := by intro he'; rw [he', one_re] at hs; exact lt_irrefl _ hs
+  have h2 : a ≤ ‖w-1‖ := by
+    have h := re_le_norm (w-1)
+    rw [sub_re, one_re, hw] at h
+    linarith
+  have hh : dirMajor (1+a) ≤ U * a := by
+    apply le_of_mul_le_mul_right _ ha
+    rw [mul_assoc, ← sq]
+    exact (dirMajor_near_one ha ha').trans hu
+  rw [regularZeta_eq (ne_zero_of_one_lt_re hs) h1, norm_mul, ← mul_assoc]
+  calc
+    1 = ‖LSeries ↗μ w‖ * ‖riemannZeta w‖ := by rw [mul_comm, ← norm_mul, he, norm_one]
+    _ ≤ _ := mul_le_mul_of_nonneg_right (hm.trans (hh.trans
+      (mul_le_mul_of_nonneg_left h2 hU.le))) (norm_nonneg _)
+
+theorem Lright_far_major {s : ℂ} {a : ℝ} (ha : 0 < a) (hs : 1+a ≤ s.re) :
+    ‖Lright s‖ ≤ dirMajor (1+a) := by
+  let f (n : ℕ) : ℂ := (liouville n : ℂ)
+  have hc0 : f 0 = 0 := by simp [f]
+  have hc (n : ℕ) : ‖f n‖ ≤ 1 := by
+    unfold f
+    rw [← Complex.ofReal_intCast, Complex.norm_real, Real.norm_eq_abs]
+    exact liouville_abs _
+  have he : Lsum s = LSeries f s := by
+    unfold Lsum LSeries
+    refine tsum_congr fun i => ?_
+    rw [LSeries.term_def₀ hc0, Complex.cpow_neg, one_div, mul_comm]
+  rw [Lright_eq (by linarith), he]
+  exact bounded_dir_series (by linarith) hs f hc
+
+def zoneConst (c : ℝ) := 100 + 28 * (sizeConst / c)^2
+def zoneU (c T : ℝ) := zoneConst c * (1+T)^2
+
+theorem zoneConst_large (c : ℝ) : 100 ≤ zoneConst c := by
+  unfold zoneConst
+  linarith [sq_nonneg (sizeConst / c)]
+
+theorem zoneU_large (c : ℝ) {T : ℝ} (hT : 0 ≤ T) : 1 < zoneU c T := by
+  unfold zoneU
+  have h1 := zoneConst_large c
+  have h2 : 1 ≤ (1+T)^2 := one_le_pow₀ (by linarith)
+  linarith [le_mul_of_one_le_right (by linarith : 0 ≤ zoneConst c) h2]
+
+theorem zoneU_lower {c T : ℝ} (hc : 0 < c) (hT : 0 ≤ T) :
+    28 ≤ zoneU c T * width c T ^ 2 := by
+  have hw := width_pos hT hc
+  have h0 := zero_lt_one.trans_le (logSize_one hT)
+  have h : 1 ≤ (sizeConst/c) * (1+T) * width c T := by
+    rw [width, ← mul_div_assoc, le_div_iff₀ h0, one_mul]
+    convert logSize_linear hT using 1
+    field_simp
+  calc
+    (28:ℝ) ≤ 28 * ((sizeConst/c) * (1+T) * width c T)^2 :=
+      le_mul_of_one_le_right (by norm_num) (one_le_pow₀ h)
+    _ = (28 * (sizeConst/c)^2) * (1+T)^2 * width c T^2 := by ring
+    _ ≤ _ := by unfold zoneU zoneConst; gcongr; linarith
+
+#print axioms dirMajor_near_one
+#print axioms near_center_lower
+#print axioms zoneU_lower
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric Set
+
+def leftEdge (c T : ℝ) := 1 - width c T/20
+
+theorem edge_lt {c T : ℝ} (hc : 0 < c) (hT : 0 ≤ T) : leftEdge c T < 1 := by
+  unfold leftEdge
+  linarith [width_pos hT hc]
+
+theorem edge_gt {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hT : 0 ≤ T) :
+    3/4 < leftEdge c T := by
+  unfold leftEdge
+  linarith [width_le hT hc]
+
+theorem zone_inv {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hT : 0 ≤ T) {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re)
+    (hr : s.re ≤ 1 + width c T) :
+    ‖(regularZeta s)⁻¹‖ ≤ zoneConst c ^ 85 * (1+T)^170 := by
+  let a := width c T
+  have ha : 0 < a := width_pos hT hc
+  have ha' : a < 1/8 := (width_le hT hc).trans_lt hc'
+  let R := 11*a/10
+  have hR : 0 < R := by unfold R; positivity
+  let w : ℂ := ⟨1+a, s.im⟩
+  let z := s-w
+  have hw : w.re = 1+a := rfl
+  have ht : w.im = s.im := rfl
+  have hze : z = ((s.re - (1+a) : ℝ) : ℂ) := by
+    apply Complex.ext <;> simp [z, w]
+  have hz : ‖z‖ ≤ 21*a/20 := by
+    change 1-a/20 ≤ s.re at hl
+    rw [hze, norm_real, Real.norm_eq_abs, abs_of_nonpos (sub_nonpos.mpr hr)]
+    linarith
+  have hlow (u : ℂ) (h : u ∈ ball (0:ℂ) R) : 1-a/8 ≤ (w+u).re := by
+    have hn := mem_ball_zero_iff.mp h
+    unfold R at hn
+    rw [add_re, hw]
+    linarith [(abs_le.mp (abs_re_le_norm u)).1]
+  have hup (u : ℂ) (h : u ∈ ball (0:ℂ) R) : |(w+u).im| ≤ T+1 := by
+    have hn := mem_ball_zero_iff.mp h
+    unfold R at hn
+    rw [add_im, ht]
+    exact (abs_add_le _ _).trans (by linarith [abs_im_le_norm u])
+  let f := fun u : ℂ => regularZeta (w+u)
+  have hdif : DifferentiableOn ℂ f (ball 0 R) := by
+    intro u h
+    have h0 : 0 < (w+u).re := by linarith [hlow u h]
+    exact ((regularZeta_diff (ne_zero_of_re_pos h0)).comp u
+      (differentiableAt_const w |>.add differentiableAt_id)).differentiableWithinAt
+  have hbound (u : ℂ) (h : u ∈ ball (0:ℂ) R) : ‖f u‖ ≤ zoneU c T := by
+    have hn := mem_ball_zero_iff.mp h
+    unfold R at hn
+    have hw' := strip_norm (s := w) (by linarith) (by linarith)
+    unfold stripBase at hw'
+    rw [ht] at hw'
+    have hg : 1 + ‖w+u‖ ≤ 5 * (1+T) := by linarith [norm_add_le w u]
+    calc
+      _ ≤ 3 * (1 + ‖w+u‖)^2 := regularZeta_bound (by linarith [hlow u h] : 1/2 ≤ (w+u).re)
+      _ ≤ 3 * (5 * (1+T))^2 := by gcongr
+      _ = 75 * (1+T)^2 := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_right (by linarith [zoneConst_large c] : 75 ≤ zoneConst c)
+        (sq_nonneg _)
+  have hU := zoneU_large c hT
+  have hcen : 1 ≤ zoneU c T * ‖f 0‖ := by
+    unfold f
+    rw [add_zero]
+    exact near_center_lower ha (by linarith) hw (zero_lt_one.trans hU) (zoneU_lower hc hT)
+  have he := disk_inv_bound hR hU hdif
+    (fun u h => hf T hT _ (hup u h) (hlow u h)) hbound hcen
+    (z := z) (by unfold R; linarith) 84 (by norm_num; unfold R; linarith)
+  unfold f zoneU at he
+  rw [show w+z = s by unfold z; ring, mul_pow, ← pow_mul] at he
+  exact he
+
+theorem Lright_diff_at {s : ℂ} (hs : 1/2 < s.re) (hnz : regularZeta s ≠ 0) :
+    DifferentiableAt ℂ Lright s := by
+  have hn : 2*s ≠ 1 := by
+    intro h
+    have hh := congrArg Complex.re h
+    rw [two_mul, add_re, one_re] at hh
+    linarith
+  have h0 := ne_zero_of_re_pos (by linarith : 0 < s.re)
+  exact (((differentiableAt_riemannZeta hn).comp s (differentiableAt_id.const_mul 2)).mul
+    (differentiableAt_id.sub_const 1)).div (regularZeta_diff h0) hnz
+
+theorem zone_diff {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hT : 0 ≤ T) {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re) :
+    DifferentiableAt ℂ Lright s := by
+  apply Lright_diff_at (by linarith [edge_gt hc hc' hT])
+  unfold leftEdge at hl
+  exact hf T hT s (by linarith) (by linarith [width_pos hT hc])
+
+def zoneL (c : ℝ) := dirMajor (3/2) * 3 * zoneConst c ^ 85 + zoneConst c
+
+theorem zoneL_pos (c : ℝ) : 0 < zoneL c := by
+  have hh : 0 < zoneConst c := by linarith [zoneConst_large c]
+  have hh' := dirMajor_pos (3/2)
+  unfold zoneL
+  positivity
+
+theorem zone_bound {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+    (hT : 0 ≤ T) {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re) (hr : s.re ≤ 2) :
+    ‖Lright s‖ ≤ zoneL c * (1+T)^171 := by
+  have hp : 0 < zoneConst c := by linarith [zoneConst_large c]
+  have hu := dirMajor_pos (3/2)
+  have he := edge_gt hc hc' hT
+  rcases le_total s.re (1 + width c T) with h|h
+  · have hz : ‖riemannZeta (2*s)‖ ≤ dirMajor (3/2) :=
+      zeta_major (by linarith) (by rw [two_mul s, add_re]; linarith)
+    have hs' : ‖s-1‖ ≤ 3 * (1+T) := by
+      have hn := norm_sub_le s (1:ℂ)
+      rw [norm_one] at hn
+      have hm := strip_norm (by linarith : 0 ≤ s.re) hr
+      unfold stripBase at hm
+      linarith
+    rw [Lright, div_eq_mul_inv, norm_mul, norm_mul]
+    calc
+      _ ≤ dirMajor (3/2) * (3 * (1+T)) * (zoneConst c ^ 85 * (1+T)^170) := by
+        gcongr
+        exact zone_inv hc hc' hf hT hs hl h
+      _ = (dirMajor (3/2) * 3 * zoneConst c ^ 85) * (1+T)^171 := by
+        rw [show (171:ℕ) = 170+1 by rfl, pow_succ (1+T) 170]
+        ac_rfl
+      _ ≤ _ := mul_le_mul_of_nonneg_right (le_add_of_nonneg_right hp.le) (by positivity)
+  · have ha := width_pos hT hc
+    have ha' : width c T ≤ 1 := by linarith [width_le hT hc]
+    have hh : dirMajor (1+width c T) ≤ zoneU c T := by
+      apply le_of_mul_le_mul_right _ ha
+      exact (dirMajor_near_one ha ha').trans ((zoneU_lower hc hT).trans
+        (mul_le_mul_of_nonneg_left (by nlinarith) (zero_lt_one.trans (zoneU_large c hT)).le))
+    refine (Lright_far_major ha h).trans (hh.trans ?_)
+    unfold zoneU zoneL
+    exact mul_le_mul (le_add_of_nonneg_left (by positivity))
+      (pow_le_pow_right₀ (by linarith : 1 ≤ 1+T) (by norm_num : 2 ≤ 171))
+      (by positivity) (by positivity)
+
+#print axioms zone_inv
+#print axioms zone_diff
+#print axioms zone_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset
+
+theorem smoothK_step (d : ℕ) (s : ℂ) :
+    ‖smoothK (d+1) s‖ = ((d:ℝ)+1) / ‖s + ((d:ℂ)+1)‖ * ‖smoothK d s‖ := by
+  rw [smoothK, smoothK, smoothDen, smoothDen, prod_range_succ, Nat.factorial_succ,
+    Nat.cast_mul, Nat.cast_add_one, norm_div, norm_div, norm_mul, norm_mul,
+    show (d:ℂ)+1 = ((d+1:ℕ):ℂ) by simp, norm_natCast (d+1)]
+  simp only [Nat.cast_add_one]
+  ring
+
+theorem smoothK_anti {s : ℂ} (hs : 0 < s.re) : Antitone (fun d => ‖smoothK d s‖) := by
+  apply antitone_nat_of_succ_le
+  intro d
+  rw [smoothK_step]
+  apply mul_le_of_le_one_left (norm_nonneg _)
+  have hp := re_le_norm (s + ((d:ℂ)+1))
+  rw [add_re, add_re, natCast_re, one_re] at hp
+  exact (div_le_one (by linarith [Nat.cast_nonneg (α := ℝ) d])).mpr (by linarith)
+
+theorem smoothK_two {s : ℂ} (hs : 1/2 ≤ s.re) (d : ℕ) : ‖smoothK d s‖ ≤ 2 := by
+  refine (smoothK_anti (by linarith : 0 < s.re) (Nat.zero_le d)).trans ?_
+  have h := hs.trans (re_le_norm s)
+  simp only [smoothK, smoothDen, zero_add, prod_range_one, Nat.cast_zero, add_zero,
+    Nat.factorial_zero, Nat.cast_one, norm_div, norm_one]
+  rw [div_le_iff₀ (by linarith : 0 < ‖s‖)]
+  linarith
+
+theorem smoothK_gain {s : ℂ} (k l : ℕ)
+    (ht : 2*((k:ℝ)+l) ≤ |s.im|) :
+    ‖smoothK (k+l) s‖ ≤ (1/2:ℝ)^l * ‖smoothK k s‖ := by
+  induction l with
+  | zero => simp
+  | succ l ih =>
+    rw [Nat.cast_succ] at ht
+    have hn := abs_im_le_norm (s + (((k+l:ℕ):ℂ)+1))
+    rw [add_im, add_im, natCast_im, one_im, add_zero, add_zero] at hn
+    have hp : 0 < ‖s + (((k+l:ℕ):ℂ)+1)‖ := by
+      linarith [Nat.cast_nonneg (α := ℝ) k, Nat.cast_nonneg (α := ℝ) l]
+    have hh : (((k+l:ℕ):ℝ)+1) / ‖s + (((k+l:ℕ):ℂ)+1)‖ ≤ 1/2 := by
+      rw [div_le_iff₀ hp, Nat.cast_add]
+      linarith
+    rw [← Nat.add_assoc, smoothK_step, pow_succ', mul_assoc]
+    exact mul_le_mul hh (ih (by linarith)) (norm_nonneg _) (by norm_num)
+
+theorem smoothK_tail {s : ℂ} (hs : 0 < s.re) {k l d : ℕ}
+    (hd : k+l ≤ d) (ht : 2*((k:ℝ)+l) ≤ |s.im|) :
+    ‖smoothK d s‖ ≤ (1/2:ℝ)^l * ‖smoothK k s‖ :=
+  (smoothK_anti hs hd).trans (smoothK_gain k l ht)
+
+theorem ris_gain {s : ℂ} {k l d : ℕ} (N : ℝ)
+    (h : ‖smoothK d s‖ ≤ (1/2:ℝ)^l * ‖smoothK k s‖) :
+    ‖risIntegrand d N s‖ ≤ (1/2:ℝ)^l * ‖risIntegrand k N s‖ := by
+  simp only [risIntegrand, norm_mul]
+  calc
+    _ ≤ ‖(N:ℂ)^s‖ * ((1/2:ℝ)^l * ‖smoothK k s‖ * ‖Lright s‖) := by gcongr
+    _ = _ := by ring
+
+#print axioms smoothK_two
+#print axioms smoothK_tail
+#print axioms ris_gain
+end RoundTwo
+end
