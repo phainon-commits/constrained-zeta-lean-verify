@@ -36,6 +36,7 @@ import Mathlib.Analysis.Fourier.RiemannLebesgueLemma
 import Mathlib.Analysis.Fourier.Inversion
 import Mathlib.NumberTheory.LSeries.SumCoeff
 import Mathlib.Algebra.BigOperators.Intervals
+import Mathlib.NumberTheory.LSeries.Dirichlet
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -3113,5 +3114,207 @@ theorem dyadic_decay_ratio :
 #print axioms D_lift_linear
 #print axioms dyadic_decay
 #print axioms dyadic_decay_ratio
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set Filter Asymptotics MeasureTheory
+open scoped Topology
+
+def RightFree (b : ℝ) := ∀ s : ℂ, b < s.re → riemannZeta s ≠ 0
+
+theorem right_of_RH (h : RiemannHypothesis) : RightFree (1/2) := by
+  intro s hs hz
+  have ht : ¬∃ n : ℕ, s = -2 * (n + 1) := by
+    rintro ⟨n, rfl⟩
+    norm_num [mul_re] at hs
+    linarith [Nat.cast_nonneg (α := ℝ) n]
+  have h1 : s ≠ 1 := by
+    rintro rfl
+    exact riemannZeta_ne_zero_of_one_le_re (by simp) hz
+  exact hs.ne' (h s hz ht h1)
+
+theorem regularZeta_free {b : ℝ} (hb : 0 ≤ b) (hr : RightFree b)
+    {s : ℂ} (hs : b < s.re) : regularZeta s ≠ 0 := by
+  rcases eq_or_ne s 1 with rfl|h
+  · exact regularZeta_ne_line (by simp)
+  rw [regularZeta_eq (ne_zero_of_re_pos (hb.trans_lt hs)) h]
+  exact mul_ne_zero (sub_ne_zero.mpr h) (hr s hs)
+
+def fracWeight (x : ℝ) : ℂ :=
+  (Ioi (1:ℝ)).indicator (fun t => (t:ℂ) - (⌊t⌋₊:ℂ)) x
+
+theorem fracWeight_meas : Measurable fracWeight := by
+  exact Measurable.indicator (by fun_prop : Measurable (fun t : ℝ => (t:ℂ) - (⌊t⌋₊:ℂ)))
+    measurableSet_Ioi
+
+theorem fracWeight_le (x : ℝ) : ‖fracWeight x‖ ≤ 1 := by
+  by_cases h : x ∈ Ioi (1:ℝ)
+  · have hx : 1 < x := h
+    rw [fracWeight, indicator_of_mem h, ← ofReal_natCast, ← ofReal_sub, norm_real,
+        Real.norm_eq_abs, abs_of_nonneg (sub_nonneg.mpr (Nat.floor_le (by linarith : 0 ≤ x)))]
+    linarith [Nat.lt_floor_add_one x]
+  · simp [fracWeight, indicator_of_notMem h]
+
+def fracMellin (s : ℂ) := mellin fracWeight (-s)
+
+theorem fracMellin_diff {s : ℂ} (hs : 0 < s.re) :
+    DifferentiableAt ℂ fracMellin s := by
+  have hd : DifferentiableAt ℂ (mellin fracWeight) (-s) := by
+    refine mellin_differentiableAt_of_isBigO_rpow (a := 0) (b := (-s).re-1) ?_ ?_ ?_ ?_ ?_
+    · refine (locallyIntegrableOn_const (1:ℂ)).mono fracWeight_meas.aestronglyMeasurable ?_
+      exact Eventually.of_forall fun x => by simpa using fracWeight_le x
+    · apply isBigO_of_le
+      intro x
+      simpa using fracWeight_le x
+    · rw [neg_re]; linarith
+    · refine IsBigO.of_bound 1 ?_
+      filter_upwards [mem_nhdsWithin_of_mem_nhds (gt_mem_nhds (zero_lt_one : (0:ℝ) < 1))]
+        with x hx
+      have hn : x ∉ Ioi (1:ℝ) := not_lt.mpr (le_of_lt hx)
+      simp [fracWeight, indicator_of_notMem hn]
+    · linarith
+  exact hd.comp s differentiableAt_id.neg
+
+theorem fracMellin_eq (s : ℂ) :
+    fracMellin s = ∫ x in Ioi (1:ℝ), fracWeight x * (x:ℂ)^(-(s+1)) := by
+  unfold fracMellin mellin
+  let g (x : ℝ) := fracWeight x * (x:ℂ)^(-(s+1))
+  have he : (fun x : ℝ => (x:ℂ)^(-s-1) • fracWeight x) = (Ioi (1:ℝ)).indicator g := by
+    funext x
+    by_cases h : x ∈ Ioi (1:ℝ)
+    · rw [indicator_of_mem h, smul_eq_mul, show -s-1 = -(s+1) by ring, mul_comm]
+    · simp [fracWeight, indicator_of_notMem h]
+  rw [he, setIntegral_indicator measurableSet_Ioi, inter_eq_self_of_subset_right
+    (Ioi_subset_Ioi (zero_le_one : (0:ℝ) ≤ 1))]
+
+theorem fracMellin_bound {s : ℂ} (hs : 1/2 ≤ s.re) : ‖fracMellin s‖ ≤ 2 := by
+  rw [fracMellin_eq]
+  have hlt : (-3/2:ℝ) < -1 := by norm_num
+  refine (norm_integral_le_of_norm_le (integrableOn_Ioi_rpow_of_lt hlt zero_lt_one) ?_).trans ?_
+  · filter_upwards [ae_restrict_mem (measurableSet_Ioi (a := (1:ℝ)))] with x hx
+    have hx1 : 1 < x := hx
+    rw [norm_mul, norm_cpow_eq_rpow_re_of_pos (by linarith : 0 < x), neg_re, add_re, one_re]
+    refine (mul_le_of_le_one_left (by positivity) (fracWeight_le x)).trans ?_
+    exact Real.rpow_le_rpow_of_exponent_le hx1.le (by linarith)
+  · rw [integral_Ioi_rpow_of_lt hlt zero_lt_one, Real.one_rpow]
+    norm_num
+
+theorem regularZeta_formula_right {s : ℂ} (hs : 1 < s.re) :
+    regularZeta s = s - s*(s-1)*fracMellin s := by
+  have h1 : s ≠ 1 := by rintro rfl; simp at hs
+  have ho : (fun n => ∑ k ∈ Finset.Icc 1 n, ‖(1:ℕ → ℂ) k‖) =O[atTop]
+      fun n => (n:ℝ)^(1:ℝ) := by
+    apply isBigO_of_le
+    intro n
+    simp [Nat.card_Icc]
+  have he (x : ℝ) (hx : x ∈ Ioi (1:ℝ)) :
+      (∑ k ∈ Finset.Icc 1 ⌊x⌋₊, (1:ℕ → ℂ) k) * (x:ℂ)^(-(s+1)) =
+      (x:ℂ)^(-s) - fracWeight x * (x:ℂ)^(-(s+1)) := by
+    have hn : (x:ℂ) ≠ 0 := ofReal_ne_zero.mpr (lt_trans zero_lt_one hx).ne'
+    have hx' : (x:ℂ)^(-s) = (x:ℂ) * (x:ℂ)^(-(s+1)) := by
+      rw [show -s = 1 + -(s+1) by ring, cpow_add _ _ hn, cpow_one]
+    rw [hx', fracWeight, indicator_of_mem hx]
+    simp only [Pi.one_apply, Finset.sum_const, nsmul_eq_mul, mul_one, Nat.card_Icc,
+      Nat.add_sub_cancel]
+    ring
+  have hlt : (-s).re < -1 := by rw [neg_re]; linarith
+  have hlt' : (-(s+1)).re < -1 := by rw [neg_re, add_re, one_re]; linarith
+  have hi : IntegrableOn (fun x : ℝ => fracWeight x * (x:ℂ)^(-(s+1))) (Ioi 1) :=
+    (integrableOn_Ioi_cpow_of_lt hlt' zero_lt_one).bdd_mul fracWeight_meas.aestronglyMeasurable
+      (Eventually.of_forall fracWeight_le)
+  rw [regularZeta_eq (ne_zero_of_one_lt_re hs) h1, ← LSeries_one_eq_riemannZeta hs,
+    LSeries_eq_mul_integral' _ zero_le_one hs ho, setIntegral_congr_fun measurableSet_Ioi he,
+    integral_sub (integrableOn_Ioi_cpow_of_lt hlt zero_lt_one) hi, integral_Ioi_cpow_of_lt hlt
+      zero_lt_one, ofReal_one, one_cpow, ← fracMellin_eq, show -s+1 = -(s-1) by ring]
+  have hn := sub_ne_zero.mpr h1
+  field_simp
+  ring
+
+theorem regularZeta_formula {s : ℂ} (hs : 0 < s.re) :
+    regularZeta s = s - s*(s-1)*fracMellin s := by
+  have ho : IsOpen {z : ℂ | 0 < z.re} := isOpen_lt continuous_const continuous_re
+  have hm : (2:ℂ) ∈ {z : ℂ | 0 < z.re} := by norm_num
+  refine AnalyticOnNhd.eqOn_of_preconnected_of_eventuallyEq (𝕜 := ℂ) (f := regularZeta)
+    (g := fun z => z - z*(z-1)*fracMellin z) ?_ ?_ (convex_halfSpace_re_gt 0).isPreconnected
+    hm ?_ (show s ∈ {z : ℂ | 0 < z.re} from hs)
+  · exact DifferentiableOn.analyticOnNhd (fun z hz =>
+      (regularZeta_diff (ne_zero_of_re_pos hz)).differentiableWithinAt) ho
+  · refine DifferentiableOn.analyticOnNhd (fun z hz => ?_) ho
+    exact (differentiableAt_id.sub ((differentiableAt_id.mul (differentiableAt_id.sub_const 1)).mul
+      (fracMellin_diff hz))).differentiableWithinAt
+  · have ha : ∀ᶠ z : ℂ in 𝓝 (2:ℂ), 1 < z.re :=
+      (isOpen_lt continuous_const continuous_re).mem_nhds (by norm_num)
+    exact ha.mono fun _ hz => regularZeta_formula_right hz
+
+theorem regularZeta_bound {s : ℂ} (hs : 1/2 ≤ s.re) :
+    ‖regularZeta s‖ ≤ 3 * (1 + ‖s‖)^2 := by
+  rw [regularZeta_formula (by linarith : 0 < s.re)]
+  refine (norm_sub_le _ _).trans ?_
+  rw [norm_mul, norm_mul]
+  have ht : ‖s-1‖ ≤ ‖s‖ + 1 := by simpa using norm_sub_le s (1:ℂ)
+  calc
+    _ ≤ ‖s‖ + ‖s‖ * (‖s‖+1) * 2 := by gcongr; exact fracMellin_bound hs
+    _ ≤ _ := by nlinarith [norm_nonneg s]
+
+#print axioms right_of_RH
+#print axioms regularZeta_formula
+#print axioms regularZeta_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex ArithmeticFunction
+open scoped LSeries.notation ArithmeticFunction.Moebius
+
+def dirMajor (a : ℝ) := 1 + ∑' n : ℕ, ‖LSeries.term 1 (a:ℂ) n‖
+
+theorem dirMajor_one (a : ℝ) : 1 ≤ dirMajor a :=
+  le_add_of_nonneg_right (tsum_nonneg (fun _ => norm_nonneg _))
+
+theorem dirMajor_pos (a : ℝ) : 0 < dirMajor a := zero_lt_one.trans_le (dirMajor_one a)
+
+theorem bounded_dir_series {a : ℝ} (ha : 1 < a) {s : ℂ} (hs : a ≤ s.re)
+    (f : ℕ → ℂ) (hf : ∀ n, ‖f n‖ ≤ 1) :
+    ‖LSeries f s‖ ≤ dirMajor a := by
+  have hp : Summable (LSeries.term 1 (a:ℂ)) := LSeriesSummable_one_iff.mpr ha
+  have ht (n : ℕ) : ‖LSeries.term f s n‖ ≤ ‖LSeries.term 1 (a:ℂ) n‖ := by
+    refine (LSeries.norm_term_le s (g := 1) ?_).trans
+      (LSeries.norm_term_le_of_re_le_re 1 (show (a:ℂ).re ≤ s.re from hs) n)
+    simpa using hf n
+  have hh : Summable (LSeries.term f s) := Summable.of_norm_bounded hp.norm ht
+  exact (norm_tsum_le_tsum_norm hh.norm).trans <|
+    (hh.norm.tsum_le_tsum ht hp.norm).trans (le_add_of_nonneg_left zero_le_one)
+
+theorem zeta_major {a : ℝ} (ha : 1 < a) {s : ℂ} (hs : a ≤ s.re) :
+    ‖riemannZeta s‖ ≤ dirMajor a := by
+  rw [← LSeries_one_eq_riemannZeta (ha.trans_le hs)]
+  exact bounded_dir_series ha hs 1 (by simp)
+
+theorem regularZeta_center {w : ℂ} (hw : w.re = 2) :
+    1 ≤ dirMajor 2 * ‖regularZeta w‖ := by
+  have hs : 1 < w.re := by linarith
+  have he := LSeries_one_mul_Lseries_moebius hs
+  rw [LSeries_one_eq_riemannZeta hs] at he
+  have hu : ‖LSeries ↗μ w‖ ≤ dirMajor 2 := by
+    apply bounded_dir_series (by norm_num) hw.ge
+    intro n
+    norm_cast
+    exact abs_moebius_le_one
+  have h1 : w ≠ 1 := by rintro rfl; norm_num at hw
+  have hm : 1 ≤ ‖w-1‖ := by
+    have h := re_le_norm (w-1)
+    rw [sub_re, one_re, hw] at h
+    linarith
+  rw [regularZeta_eq (ne_zero_of_one_lt_re hs) h1, norm_mul]
+  calc
+    1 = ‖LSeries ↗μ w‖ * ‖riemannZeta w‖ := by rw [mul_comm, ← norm_mul, he, norm_one]
+    _ ≤ dirMajor 2 * (‖w-1‖ * ‖riemannZeta w‖) :=
+      mul_le_mul hu (le_mul_of_one_le_left (norm_nonneg _) hm) (norm_nonneg _) (dirMajor_pos _).le
+
+#print axioms bounded_dir_series
+#print axioms regularZeta_center
 end RoundTwo
 end
