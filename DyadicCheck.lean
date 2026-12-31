@@ -4904,18 +4904,47 @@ theorem edge_lt {c T : ℝ} (hc : 0 < c) (hT : 0 ≤ T) : leftEdge c T < 1 := by
   unfold leftEdge
   linarith [width_pos hT hc]
 
-theorem edge_gt {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hT : 0 ≤ T) :
-    3/4 < leftEdge c T := by
-  unfold leftEdge
-  linarith [width_le hT hc]
+structure WideAt (c T : ℝ) : Prop where
+  small : width c T < 1/8
+  free : ∀ s : ℂ, |s.im| ≤ T+1 → 1-width c T/8 ≤ s.re → regularZeta s ≠ 0
 
-theorem zone_inv {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+structure Band (c : ℝ) where
+  L : ℝ
+  hL : 0 ≤ L
+  valid : ∀ T : ℝ, L ≤ T → WideAt c T
+
+variable {c : ℝ}
+
+def Band.cut (W : Band c) (T : ℝ) := max W.L T
+def Band.edge (W : Band c) (T : ℝ) := leftEdge c (W.cut T)
+
+theorem Band.nonneg (W : Band c) (T : ℝ) : 0 ≤ W.cut T :=
+  W.hL.trans (le_max_left _ _)
+
+theorem Band.wide (W : Band c) (T : ℝ) : WideAt c (W.cut T) :=
+  W.valid _ (le_max_left _ _)
+
+theorem Band.edge_eq (W : Band c) {T : ℝ} (hl : W.L ≤ T) :
+    W.edge T = leftEdge c T := by
+  rw [Band.edge,Band.cut,max_eq_right hl]
+
+theorem edge_gt {T : ℝ} (hw : WideAt c T) : 3/4 < leftEdge c T := by
+  unfold leftEdge
+  linarith [hw.small]
+
+theorem Band.edge_gt (W : Band c) (T : ℝ) : 3/4 < W.edge T :=
+  RoundTwo.edge_gt (W.wide T)
+
+theorem Band.edge_lt (W : Band c) (hc : 0 < c) (T : ℝ) : W.edge T < 1 :=
+  RoundTwo.edge_lt hc (W.nonneg T)
+
+theorem zone_inv {c T : ℝ} (hc : 0 < c) (hwz : WideAt c T)
     (hT : 0 ≤ T) {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re)
     (hr : s.re ≤ 1 + width c T) :
     ‖(regularZeta s)⁻¹‖ ≤ zoneConst c ^ 85 * (1+T)^170 := by
   let a := width c T
   have ha : 0 < a := width_pos hT hc
-  have ha' : a < 1/8 := (width_le hT hc).trans_lt hc'
+  have ha' : a < 1/8 := hwz.small
   let R := 11*a/10
   have hR : 0 < R := by unfold R; positivity
   let w : ℂ := ⟨1+a, s.im⟩
@@ -4963,7 +4992,7 @@ theorem zone_inv {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
     rw [add_zero]
     exact near_center_lower ha (by linarith) hw (zero_lt_one.trans hU) (zoneU_lower hc hT)
   have he := disk_inv_bound hR hU hdif
-    (fun u h => hf T hT _ (hup u h) (hlow u h)) hbound hcen
+    (fun u h => hwz.free _ (hup u h) (hlow u h)) hbound hcen
     (z := z) (by unfold R; linarith) 84 (by norm_num; unfold R; linarith)
   unfold f zoneU at he
   rw [show w+z = s by unfold z; ring, mul_pow, ← pow_mul] at he
@@ -4980,12 +5009,12 @@ theorem Lright_diff_at {s : ℂ} (hs : 1/2 < s.re) (hnz : regularZeta s ≠ 0) :
   exact (((differentiableAt_riemannZeta hn).comp s (differentiableAt_id.const_mul 2)).mul
     (differentiableAt_id.sub_const 1)).div (regularZeta_diff h0) hnz
 
-theorem zone_diff {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+theorem zone_diff {c T : ℝ} (hc : 0 < c) (hwz : WideAt c T)
     (hT : 0 ≤ T) {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re) :
     DifferentiableAt ℂ Lright s := by
-  apply Lright_diff_at (by linarith [edge_gt hc hc' hT])
+  apply Lright_diff_at (by linarith [edge_gt hwz])
   unfold leftEdge at hl
-  exact hf T hT s (by linarith) (by linarith [width_pos hT hc])
+  exact hwz.free s (by linarith) (by linarith [width_pos hT hc])
 
 def zoneL (c : ℝ) := dirMajor (3/2) * 3 * zoneConst c ^ 85 + zoneConst c
 
@@ -4995,12 +5024,12 @@ theorem zoneL_pos (c : ℝ) : 0 < zoneL c := by
   unfold zoneL
   positivity
 
-theorem zone_bound {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+theorem zone_bound {c T : ℝ} (hc : 0 < c) (hwz : WideAt c T)
     (hT : 0 ≤ T) {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re) (hr : s.re ≤ 2) :
     ‖Lright s‖ ≤ zoneL c * (1+T)^171 := by
   have hp : 0 < zoneConst c := by linarith [zoneConst_large c]
   have hu := dirMajor_pos (3/2)
-  have he := edge_gt hc hc' hT
+  have he := edge_gt hwz
   rcases le_total s.re (1 + width c T) with h|h
   · have hz : ‖riemannZeta (2*s)‖ ≤ dirMajor (3/2) :=
       zeta_major (by linarith) (by rw [two_mul s, add_re]; linarith)
@@ -5014,13 +5043,13 @@ theorem zone_bound {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
     calc
       _ ≤ dirMajor (3/2) * (3 * (1+T)) * (zoneConst c ^ 85 * (1+T)^170) := by
         gcongr
-        exact zone_inv hc hc' hf hT hs hl h
+        exact zone_inv hc hwz hT hs hl h
       _ = (dirMajor (3/2) * 3 * zoneConst c ^ 85) * (1+T)^171 := by
         rw [show (171:ℕ) = 170+1 by rfl, pow_succ (1+T) 170]
         ac_rfl
       _ ≤ _ := mul_le_mul_of_nonneg_right (le_add_of_nonneg_right hp.le) (by positivity)
   · have ha := width_pos hT hc
-    have ha' : width c T ≤ 1 := by linarith [width_le hT hc]
+    have ha' : width c T ≤ 1 := by linarith [hwz.small]
     have hh : dirMajor (1+width c T) ≤ zoneU c T := by
       apply le_of_mul_le_mul_right _ ha
       exact (dirMajor_near_one ha ha').trans ((zoneU_lower hc hT).trans
@@ -5189,31 +5218,46 @@ theorem edge_mono {c t T : ℝ} (hc : 0 < c) (ht : 0 ≤ t) (hT : t ≤ T) :
   unfold leftEdge
   linarith
 
-theorem zone_point {c T : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
-    {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re) (hr : s.re ≤ 2) :
-    ‖Lright s‖ ≤ zoneL c * stripBase s.im ^ 171 :=
-  zone_bound hc hc' hf (abs_nonneg s.im) le_rfl
-    ((edge_mono hc (abs_nonneg _) hs).trans hl) hr
+def bandL {c : ℝ} (W : Band c) := zoneL c*(1+W.L)^171
 
-theorem zone_ris_diff {c T N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
-    (hN : 0 < N) (d : ℕ) {s : ℂ} (hs : |s.im| ≤ T) (hl : leftEdge c T ≤ s.re) :
+theorem bandL_pos {c : ℝ} (W : Band c) : 0 < bandL W :=
+  mul_pos (zoneL_pos _) (pow_pos (by linarith [W.hL]) _)
+
+theorem zone_point {c T : ℝ} (hc : 0 < c) (W : Band c)
+    {s : ℂ} (hs : |s.im| ≤ T) (hl : W.edge T ≤ s.re) (hr : s.re ≤ 2) :
+    ‖Lright s‖ ≤ bandL W * stripBase s.im ^ 171 := by
+  have he : leftEdge c (W.cut |s.im|) ≤ s.re :=
+    (edge_mono hc (W.nonneg _) (max_le_max le_rfl hs)).trans hl
+  have h0 := W.hL
+  have h1 : 1+W.cut |s.im| ≤ (1+W.L)*(1+|s.im|) := by
+    have hh : W.cut |s.im| ≤ W.L+|s.im| :=
+      max_le (le_add_of_nonneg_right (abs_nonneg _)) (le_add_of_nonneg_left h0)
+    linarith [mul_nonneg h0 (abs_nonneg s.im)]
+  refine (zone_bound hc (W.wide |s.im|) (W.nonneg |s.im|) (le_max_right _ _) he hr).trans ?_
+  unfold bandL stripBase
+  rw [mul_assoc,← mul_pow]
+  exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by linarith [W.nonneg |s.im|]) h1 171)
+    (zoneL_pos c).le
+
+theorem zone_ris_diff {c T N : ℝ} (hc : 0 < c) (W : Band c)
+    (hN : 0 < N) (d : ℕ) {s : ℂ} (hs : |s.im| ≤ T) (hl : W.edge T ≤ s.re) :
     DifferentiableAt ℂ (risIntegrand d N) s := by
-  have hT := (abs_nonneg _).trans hs
-  have hp : 0 < s.re := by linarith [edge_gt hc hc' hT]
+  have hp : 0 < s.re := by linarith [W.edge_gt T]
   exact (differentiableAt_id.const_cpow (.inl (ofReal_ne_zero.mpr hN.ne'))).mul
-    ((smoothK_diff d hp).mul (zone_diff hc hc' hf hT hs hl))
+    ((smoothK_diff d hp).mul (zone_diff hc (W.wide T) (W.nonneg T)
+      (hs.trans (le_max_right _ _)) hl))
 
-def zoneScale (c : ℝ) := smoothC 172 * zoneL c
+def zoneScale {c : ℝ} (W : Band c) := smoothC 172 * bandL W
 
-theorem zoneScale_pos (c : ℝ) : 0 < zoneScale c :=
-  mul_pos (smoothC_pos _) (zoneL_pos _)
+theorem zoneScale_pos {c : ℝ} (W : Band c) : 0 < zoneScale W :=
+  mul_pos (smoothC_pos _) (bandL_pos _)
 
-theorem zone_ris_bound {c T σ N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+theorem zone_ris_bound {c T σ N : ℝ} (hc : 0 < c) (W : Band c)
     (hN : 1 ≤ N) {d l : ℕ} (hd : 172+l ≤ d) {s : ℂ} (hs : |s.im| ≤ T)
-    (hl : leftEdge c T ≤ s.re) (hr : s.re ≤ σ) (hu : σ ≤ 2)
+    (hl : W.edge T ≤ s.re) (hr : s.re ≤ σ) (hu : σ ≤ 2)
     (ht : l = 0 ∨ 2*(172+(l:ℝ)) ≤ |s.im|) :
-    ‖risIntegrand d N s‖ ≤ ((1/2:ℝ)^l * N^σ * zoneScale c) * (1+s.im^2)⁻¹ := by
-  have hp : 1/2 ≤ s.re := by linarith [edge_gt hc hc' ((abs_nonneg _).trans hs)]
+    ‖risIntegrand d N s‖ ≤ ((1/2:ℝ)^l * N^σ * zoneScale W) * (1+s.im^2)⁻¹ := by
+  have hp : 1/2 ≤ s.re := by linarith [W.edge_gt T]
   have hp' : 0 < s.re := by linarith
   have hg : ‖smoothK d s‖ ≤ (1/2:ℝ)^l * ‖smoothK 172 s‖ := by
     rcases ht with h|h
@@ -5221,38 +5265,38 @@ theorem zone_ris_bound {c T σ N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZon
       rw [pow_zero, one_mul]
       exact smoothK_anti hp' hd
     · exact smoothK_tail hp' hd (by simpa using h)
-  have h := ris_bound hN hp hr (zone_point hc hc' hf hs hl (hr.trans hu))
+  have h := ris_bound hN hp hr (zone_point hc W hs hl (hr.trans hu))
   refine (ris_gain N hg).trans ?_
   unfold zoneScale
   simp only [mul_assoc] at h ⊢
   exact mul_le_mul_of_nonneg_left h (by positivity)
 
-theorem zone_right_line {c σ N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+theorem zone_right_line {c σ N : ℝ} (hc : 0 < c) (W : Band c)
     (hN : 1 ≤ N) {d : ℕ} (hd : 172 ≤ d)
     {s : ℂ} (hl : 1 ≤ s.re) (hr : s.re ≤ σ) (hu : σ ≤ 2) :
-    ‖risIntegrand d N s‖ ≤ (N^σ * zoneScale c) * (1+s.im^2)⁻¹ := by
+    ‖risIntegrand d N s‖ ≤ (N^σ * zoneScale W) * (1+s.im^2)⁻¹ := by
   simpa only [pow_zero, one_mul] using
-    zone_ris_bound hc hc' hf hN (d := d) (l := 0) hd (s := s) (T := |s.im|) le_rfl
-      ((edge_lt hc (abs_nonneg s.im)).le.trans hl) hr hu (.inl rfl)
+    zone_ris_bound hc W hN (d := d) (l := 0) hd (s := s) (T := |s.im|) le_rfl
+      ((W.edge_lt hc |s.im|).le.trans hl) hr hu (.inl rfl)
 
-theorem zone_line_int {c N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+theorem zone_line_int {c N : ℝ} (hc : 0 < c) (W : Band c)
     (hN : 1 ≤ N) {d : ℕ} (hd : 172 ≤ d) :
     Integrable (fun t : ℝ => risIntegrand d N (line 1 t)) := by
-  refine line_int (C := N^(1:ℝ) * zoneScale c) (fun z h => ?_) (fun z h => ?_)
-  · exact zone_ris_diff hc hc' hf (zero_lt_one.trans_le hN) d (s := z) le_rfl
-      ((edge_lt hc (abs_nonneg z.im)).le.trans h.ge)
-  · exact zone_right_line hc hc' hf hN hd h.ge h.le (by norm_num)
+  refine line_int (C := N^(1:ℝ) * zoneScale W) (fun z h => ?_) (fun z h => ?_)
+  · exact zone_ris_diff hc W (zero_lt_one.trans_le hN) d (s := z) le_rfl
+      ((W.edge_lt hc |z.im|).le.trans h.ge)
+  · exact zone_right_line hc W hN hd h.ge h.le (by norm_num)
 
-theorem zone_line {c N : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+theorem zone_line {c N : ℝ} (hc : 0 < c) (W : Band c)
     (hN : 1 ≤ N) {d : ℕ} (hd : 172 ≤ d) :
     risSum d N = (1 / (2 * Real.pi) : ℝ) •
       (∫ t : ℝ, risIntegrand d N (line 1 t)) := by
   have hv : (∫ t : ℝ, risIntegrand d N (line 2 t)) =
       (∫ t : ℝ, risIntegrand d N (line 1 t)) := by
-    refine vertical_shift (C := N^(2:ℝ) * zoneScale c) (by norm_num : (1:ℝ) ≤ 2)
-      (fun z ha _ => ?_) (fun z ha hb => zone_right_line hc hc' hf hN hd ha hb le_rfl)
-    exact zone_ris_diff hc hc' hf (zero_lt_one.trans_le hN) d (s := z) le_rfl
-      ((edge_lt hc (abs_nonneg z.im)).le.trans ha)
+    refine vertical_shift (C := N^(2:ℝ) * zoneScale W) (by norm_num : (1:ℝ) ≤ 2)
+      (fun z ha _ => ?_) (fun z ha hb => zone_right_line hc W hN hd ha hb le_rfl)
+    exact zone_ris_diff hc W (zero_lt_one.trans_le hN) d (s := z) le_rfl
+      ((W.edge_lt hc |z.im|).le.trans ha)
   rw [risSum_integral (by omega : 0 < d) (zero_lt_one.trans_le hN), hv]
 
 #print axioms zone_ris_bound
@@ -5264,56 +5308,56 @@ noncomputable section
 namespace RoundTwo
 open Complex MeasureTheory
 
-def zoneFactor (c : ℝ) := ‖(1 / (2 * Real.pi) : ℝ)‖ * (2*tailMass + 2) * zoneScale c
+def zoneFactor {c : ℝ} (W : Band c) := ‖(1 / (2 * Real.pi) : ℝ)‖ * (2*tailMass + 2) * zoneScale W
 
-theorem zoneFactor_pos (c : ℝ) : 0 < zoneFactor c := by
+theorem zoneFactor_pos {c : ℝ} (W : Band c) : 0 < zoneFactor W := by
   have h := tailMass_nonneg
   have hp : 0 < (1 / (2 * Real.pi) : ℝ) := one_div_pos.mpr (mul_pos (by norm_num) Real.pi_pos)
-  exact mul_pos (mul_pos (norm_pos_iff.mpr hp.ne') (by linarith)) (zoneScale_pos c)
+  exact mul_pos (mul_pos (norm_pos_iff.mpr hp.ne') (by linarith)) (zoneScale_pos W)
 
-theorem zone_tail {c N T X : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+theorem zone_tail {c N T X : ℝ} (hc : 0 < c) (W : Band c)
     (hN : 1 ≤ N) {d l : ℕ} (hd : 172+l ≤ d) (hT : 2*(172+(l:ℝ)) ≤ T)
     (hX : (1/2:ℝ)^l * N ≤ X) {s : ℂ} (ht : T ≤ |s.im|)
-    (hs : leftEdge c |s.im| ≤ s.re) (hr : s.re ≤ 1) :
-    ‖risIntegrand d N s‖ ≤ X * zoneScale c * (1+s.im^2)⁻¹ := by
-  have h := zone_ris_bound hc hc' hf hN hd le_rfl hs hr (by norm_num) (Or.inr (hT.trans ht))
+    (hs : W.edge |s.im| ≤ s.re) (hr : s.re ≤ 1) :
+    ‖risIntegrand d N s‖ ≤ X * zoneScale W * (1+s.im^2)⁻¹ := by
+  have h := zone_ris_bound hc W hN hd le_rfl hs hr (by norm_num) (Or.inr (hT.trans ht))
   rw [Real.rpow_one] at h
   exact h.trans (mul_le_mul_of_nonneg_right
-    (mul_le_mul_of_nonneg_right hX (zoneScale_pos _).le) (by positivity))
+    (mul_le_mul_of_nonneg_right hX (zoneScale_pos W).le) (by positivity))
 
-theorem zone_sum {c N T X : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
+theorem zone_sum {c N T X : ℝ} (hc : 0 < c) (W : Band c)
     (hN : 1 ≤ N) {d l : ℕ} (hd : 172+l ≤ d) (hT : 2*(172+(l:ℝ)) ≤ T)
-    (hP : N ^ leftEdge c T ≤ X) (hQ : (1/2:ℝ)^l * N ≤ X) :
-    ‖risSum d N‖ ≤ zoneFactor c * X := by
+    (hP : N ^ W.edge T ≤ X) (hQ : (1/2:ℝ)^l * N ≤ X) :
+    ‖risSum d N‖ ≤ zoneFactor W * X := by
   have hT' : 0 ≤ T := by linarith [Nat.cast_nonneg (α := ℝ) l]
   have hN' := zero_lt_one.trans_le hN
-  have hX : 0 ≤ X := (by positivity : 0 ≤ N ^ leftEdge c T).trans hP
-  have hA := (edge_lt hc hT').le
-  have hC := mul_nonneg hX (zoneScale_pos c).le
+  have hX : 0 ≤ X := (by positivity : 0 ≤ N ^ W.edge T).trans hP
+  have hA := (W.edge_lt hc T).le
+  have hC := mul_nonneg hX (zoneScale_pos W).le
   have hL : 172 ≤ d := by omega
   have hv (t : ℝ) (ht : |t| ≤ T) :
-      ‖risIntegrand d N (line (leftEdge c T) t)‖ ≤ X * zoneScale c * (1+t^2)⁻¹ := by
-    have he := line_re (leftEdge c T) t
-    have h := zone_ris_bound hc hc' hf hN (l := 0) (d := d) hL
-      (T := T) (s := line (leftEdge c T) t) (by rwa [line_im]) he.ge he.le
+      ‖risIntegrand d N (line (W.edge T) t)‖ ≤ X * zoneScale W * (1+t^2)⁻¹ := by
+    have he := line_re (W.edge T) t
+    have h := zone_ris_bound hc W hN (l := 0) (d := d) hL
+      (T := T) (s := line (W.edge T) t) (by rwa [line_im]) he.ge he.le
       (by linarith) (.inl rfl)
     rw [line_im, pow_zero, one_mul] at h
     exact h.trans (mul_le_mul_of_nonneg_right
-      (mul_le_mul_of_nonneg_right hP (zoneScale_pos _).le) (by positivity))
-  have hh (z : ℂ) (hl : leftEdge c T ≤ z.re) (hr : z.re ≤ 1) (ht : |z.im| = T) :
-      ‖risIntegrand d N z‖ ≤ X * zoneScale c := by
-    have h := zone_tail hc hc' hf hN hd hT hQ ht.ge (by rwa [ht]) hr
+      (mul_le_mul_of_nonneg_right hP (zoneScale_pos W).le) (by positivity))
+  have hh (z : ℂ) (hl : W.edge T ≤ z.re) (hr : z.re ≤ 1) (ht : |z.im| = T) :
+      ‖risIntegrand d N z‖ ≤ X * zoneScale W := by
+    have h := zone_tail hc W hN hd hT hQ ht.ge (by rwa [ht]) hr
     exact h.trans (mul_le_of_le_one_right hC
       (inv_le_one_of_one_le₀ (by linarith [sq_nonneg z.im])))
   have ht (t : ℝ) (h : T ≤ |t|) :
-      ‖risIntegrand d N (line 1 t)‖ ≤ X * zoneScale c * (1+t^2)⁻¹ := by
+      ‖risIntegrand d N (line 1 t)‖ ≤ X * zoneScale W * (1+t^2)⁻¹ := by
     have he := line_re 1 t
-    simpa only [line_im] using zone_tail hc hc' hf hN hd hT hQ (s := line 1 t)
-      (by rwa [line_im]) ((edge_lt hc (abs_nonneg _)).le.trans he.ge) he.le
-  have hb := rect_bound (by linarith [edge_gt hc hc' hT'] : 0 ≤ leftEdge c T)
-    hA hT' hC (zone_line_int hc hc' hf hN hL)
-    (fun z ha _ hb => zone_ris_diff hc hc' hf hN' _ hb ha) hv hh ht
-  rw [zone_line hc hc' hf hN hL, norm_smul]
+    simpa only [line_im] using zone_tail hc W hN hd hT hQ (s := line 1 t)
+      (by rwa [line_im]) ((W.edge_lt hc |(line 1 t).im|).le.trans he.ge) he.le
+  have hb := rect_bound (by linarith [W.edge_gt T] : 0 ≤ W.edge T)
+    hA hT' hC (zone_line_int hc W hN hL)
+    (fun z ha _ hb => zone_ris_diff hc W hN' _ hb ha) hv hh ht
+  rw [zone_line hc W hN hL, norm_smul]
   refine (mul_le_mul_of_nonneg_left hb (norm_nonneg _)).trans_eq ?_
   unfold zoneFactor
   ac_rfl
@@ -5343,19 +5387,17 @@ theorem zoneRate_edge {c : ℝ} (hc : 0 < c) {h : ℕ} {N : ℝ} (hN : (2:ℝ)^h
     Real.log_mul hp.ne' hq.ne', zoneRate, Real.log_exp, leftEdge]
   linarith
 
-theorem zoneRate_lower {c : ℝ} (hc : 0 < c) (hc' : c < 1/8)
-    {h : ℕ} {N : ℝ} (hN : (2:ℝ)^h ≤ N) :
+theorem zoneRate_lower {c : ℝ} (hc : 0 < c) {h : ℕ} (hw : WideAt c h)
+    {N : ℝ} (hN : (2:ℝ)^h ≤ N) :
     1 ≤ N * zoneRate c h := by
-  have hn := Nat.cast_nonneg (α := ℝ) h
   have h1 : 1 ≤ N := (one_le_pow₀ (by norm_num : (1:ℝ) ≤ 2)).trans hN
-  exact (Real.one_le_rpow h1 (by linarith [edge_gt hc hc' hn] : 0 ≤ leftEdge c h)).trans
+  exact (Real.one_le_rpow h1 (by linarith [edge_gt hw] : 0 ≤ leftEdge c h)).trans
     (zoneRate_edge hc hN)
 
-theorem zoneRate_tail {c : ℝ} (hc : 0 < c) (hc' : c < 1/8)
-    {h l : ℕ} (hl : h ≤ 20*l) :
+theorem zoneRate_tail {c : ℝ} {h l : ℕ} (hw : WideAt c h) (hl : h ≤ 20*l) :
     (1/2:ℝ)^l ≤ zoneRate c h := by
   have hn := Nat.cast_nonneg (α := ℝ) h
-  have he := (width_le hn hc).trans (by linarith : c ≤ 1)
+  have he := show width c h ≤ 1 by linarith [hw.small]
   have hh : (h:ℝ) ≤ 20*(l:ℝ) := by exact_mod_cast hl
   have h' := mul_le_of_le_one_right hn he
   have hm := mul_le_mul_of_nonneg_right (h'.trans hh) (Real.log_nonneg (by norm_num : (1:ℝ) ≤ 2))
@@ -5363,16 +5405,18 @@ theorem zoneRate_tail {c : ℝ} (hc : 0 < c) (hc' : c < 1/8)
     Real.log_inv, zoneRate, Real.log_exp]
   linarith
 
-theorem zone_ris_dyadic {c : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
-    {d : ℕ} (hd : 688 ≤ d+1) {N : ℝ} (hN : (2:ℝ)^(d+1) ≤ N) :
-    ‖risSum d N‖ ≤ zoneFactor c * (N * zoneRate c (d+1:ℕ)) := by
+theorem zone_ris_dyadic {c : ℝ} (hc : 0 < c) (W : Band c)
+    {d : ℕ} (hL : W.L ≤ ((d+1:ℕ):ℝ)) (hd : 688 ≤ d+1) {N : ℝ} (hN : (2:ℝ)^(d+1) ≤ N) :
+    ‖risSum d N‖ ≤ zoneFactor W * (N * zoneRate c (d+1:ℕ)) := by
   let l := (d+1)/4
   have h1 : 1 ≤ N := (one_le_pow₀ (by norm_num : (1:ℝ) ≤ 2)).trans hN
   have h2 : 2*(172+l) ≤ d+1 := by unfold l; omega
   have h3 : 2*(172+(l:ℝ)) ≤ ((d+1:ℕ):ℝ) := by exact_mod_cast h2
-  refine zone_sum hc hc' hf h1 (by unfold l; omega) h3 (zoneRate_edge hc hN) ?_
+  refine zone_sum hc W h1 (by unfold l; omega) h3 ?_ ?_
+  · rw [W.edge_eq hL]
+    exact zoneRate_edge hc hN
   rw [mul_comm N]
-  exact mul_le_mul_of_nonneg_right (zoneRate_tail hc hc' (by unfold l; omega)) (by linarith)
+  exact mul_le_mul_of_nonneg_right (zoneRate_tail (W.valid _ hL) (by unfold l; omega)) (by linarith)
 
 #print axioms zoneRate_edge
 #print axioms zone_ris_dyadic
@@ -5440,14 +5484,14 @@ theorem row_via_ris {d n : ℕ} (hd : 0 < d) (hD : (d:ℝ)^2 ≤ (n:ℝ)+1)
   apply le_of_mul_le_mul_left _ (Nat.cast_pos.mpr (Nat.factorial_pos d) : 0 < (d.factorial:ℝ))
   exact hbound.trans_eq (by ring)
 
-def zoneOuter (c : ℝ) := Real.exp 1 + zoneFactor c
+def zoneOuter {c : ℝ} (W : Band c) := Real.exp 1 + zoneFactor W
 
-theorem zoneOuter_pos (c : ℝ) : 0 < zoneOuter c :=
-  add_pos (Real.exp_pos _) (zoneFactor_pos _)
+theorem zoneOuter_pos {c : ℝ} (W : Band c) : 0 < zoneOuter W :=
+  add_pos (Real.exp_pos _) (zoneFactor_pos W)
 
-theorem zone_rows {c : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
-    {h N : ℕ} (hh : 688 ≤ h) (hN : 2^h ≤ N) :
-    |(D h N : ℝ) / (B h N : ℝ)| ≤ zoneOuter c * (h:ℝ)^2 * zoneRate c h := by
+theorem zone_rows {c : ℝ} (hc : 0 < c) (W : Band c)
+    {h N : ℕ} (hL : W.L ≤ h) (hh : 688 ≤ h) (hN : 2^h ≤ N) :
+    |(D h N : ℝ) / (B h N : ℝ)| ≤ zoneOuter W * (h:ℝ)^2 * zoneRate c h := by
   have hp : 0 < N := lt_of_lt_of_le (by positivity) hN
   obtain ⟨d,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (show h ≠ 0 by omega)
   obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hp.ne'
@@ -5458,7 +5502,7 @@ theorem zone_rows {c : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
       (h1.trans hN')
   rw [D_cast, B_cast, abs_div, abs_of_pos (baseRow_pos _ _), div_le_iff₀ (baseRow_pos _ _)]
   have hb := row_via_ris (d := d) (n := n) (by omega) hD
-    (zoneFactor_pos c) (zoneRate_lower hc hc' hN') (zone_ris_dyadic hc hc' hf hh hN')
+    (zoneFactor_pos W) (zoneRate_lower hc (W.valid _ hL) hN') (zone_ris_dyadic hc W hL hh hN')
   simpa only [zoneOuter, Nat.cast_succ] using hb
 
 #print axioms row_via_ris
@@ -5520,10 +5564,10 @@ theorem poly_log_absorb {k A : ℝ} (hk : 0 < k) (hA : 0 < A) :
   rw [le_div_iff₀ (by linarith : 0 < 1+Real.log x)]
   nlinarith [mul_le_mul_of_nonneg_right hl (by linarith : 0 ≤ Real.log x)]
 
-theorem zone_absorb {c : ℝ} (hc : 0 < c) :
-    ∀ᶠ h : ℕ in atTop, zoneOuter c * (h:ℝ)^2 * zoneRate c h ≤
+theorem zone_absorb {c : ℝ} (hc : 0 < c) (W : Band c) :
+    ∀ᶠ h : ℕ in atTop, zoneOuter W * (h:ℝ)^2 * zoneRate c h ≤
       Real.exp (-(logRateConst c * h / (1+Real.log h))) := by
-  have ha := zoneOuter_pos c
+  have ha := zoneOuter_pos W
   have he := tendsto_natCast_atTop_atTop.eventually (poly_log_absorb (logRateConst_pos hc) ha)
   filter_upwards [he, eventually_ge_atTop 1] with h hh hl
   have hp : (1:ℝ) ≤ h := by exact_mod_cast hl
@@ -5533,14 +5577,22 @@ theorem zone_absorb {c : ℝ} (hc : 0 < c) :
     zoneRate, Real.log_exp, Real.log_exp]
   linarith only [hh,logRate_lower hc hp]
 
+theorem band_rows {c : ℝ} (hc : 0 < c) (W : Band c) :
+    ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, ∀ N : ℕ, 2^h ≤ N →
+      |(D h N : ℝ) / (B h N : ℝ)| ≤ Real.exp (-(logRateConst c*h/(1+Real.log h))) := by
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (zone_absorb hc W)
+  obtain ⟨L,hL⟩ := exists_nat_ge W.L
+  refine ⟨max (max 688 M) L,by omega,?_⟩
+  intro h hh N hN
+  exact (zone_rows hc W (hL.trans (Nat.cast_le.mpr (by omega : L ≤ h))) (by omega : 688 ≤ h)
+    hN).trans (hM h (by omega))
+
 theorem dyadic_log_rate :
     ∃ k : ℝ, 0 < k ∧ ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, ∀ N : ℕ, 2^h ≤ N →
       |(D h N : ℝ) / (B h N : ℝ)| ≤ Real.exp (-(k*h/(1+Real.log h))) := by
   obtain ⟨c,hc,hc',hf⟩ := exists_log_zone
-  obtain ⟨M,hM⟩ := eventually_atTop.1 (zone_absorb hc)
-  refine ⟨logRateConst c,logRateConst_pos hc,max 688 M,by omega,?_⟩
-  intro h hh N hN
-  exact (zone_rows hc hc' hf (by omega : 688 ≤ h) hN).trans (hM h (by omega))
+  exact ⟨logRateConst c,logRateConst_pos hc,band_rows hc ⟨0,le_rfl,fun T hT =>
+    ⟨(width_le hT hc).trans_lt hc',hf T hT⟩⟩⟩
 
 #check dyadic_log_rate
 #print axioms zone_absorb
@@ -8929,12 +8981,11 @@ theorem thin_strip {K : ℕ} (hk : 1 ≤ K) : Nonempty (ThinStrip K) := by
   have hu1 : 1 ≤ U := Real.one_le_rpow ht1 (by positivity)
   have hg (j : ℕ) (hj : j ∈ range (J+1)) :
       ‖zetaBlock s (2^j)‖ ≤ U*v^j := by
-    have h2 : (((2:ℕ)^j):ℝ) ≤ |s.im|^4 := by
-      push_cast
+    have h2 : (2:ℝ)^j ≤ |s.im|^4 := by
       exact (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (Nat.le_of_lt_succ
         (mem_range.mp hj))).trans (hJ.trans (pow_le_pow_right₀ ht1 (by decide)))
     have he := unified_envelope hk hδ hd hN₀ hs ht1 ht'
-      (show 1 ≤ (2:ℕ)^j from one_le_pow₀ (by decide)) h2
+      (show 1 ≤ (2:ℕ)^j from one_le_pow₀ (by decide)) (by simpa using h2)
     push_cast at he
     unfold v U
     rw [← Real.rpow_mul_natCast (by norm_num : (0:ℝ) ≤ 2),mul_comm (-δ),
@@ -9135,7 +9186,7 @@ theorem ThinStrip.margin {t T a β : ℝ} (ht : G.B+1 ≤ |t|) (hT : |t| ≤ T+1
   have hk : 0 < (K:ℝ) := by exact_mod_cast (show 0 < K from G.hk)
   unfold ThinStrip.fixedCost
   field_simp
-  <;> ring
+  ring
 
 theorem width_vanish (c : ℝ) : Tendsto (width c) atTop (𝓝 0) := by
   have hg : Tendsto logSize atTop atTop := by
@@ -9155,10 +9206,6 @@ end
 noncomputable section
 namespace RoundTwo
 open Complex Filter Topology
-
-structure WideAt (c T : ℝ) : Prop where
-  small : width c T < 1/8
-  free : ∀ s : ℂ, |s.im| ≤ T+1 → 1-width c T/8 ≤ s.re → regularZeta s ≠ 0
 
 theorem wide_log_zone {c : ℝ} (hc : 0 < c) : ∀ᶠ T : ℝ in atTop, WideAt c T := by
   obtain ⟨K,hK⟩ := exists_nat_gt (1500*c/gapMargin)
@@ -9203,5 +9250,36 @@ theorem wide_log_zone {c : ℝ} (hc : 0 < c) : ∀ᶠ T : ℝ in atTop, WideAt c
   exact (not_lt.mpr hma) hu
 
 #print axioms wide_log_zone
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem arbitrary_band {c : ℝ} (hc : 0 < c) : Nonempty (Band c) := by
+  obtain ⟨T,hT⟩ := eventually_atTop.1 (wide_log_zone hc)
+  exact ⟨⟨max 0 T,le_max_left _ _,fun t ht => hT t ((le_max_right _ _).trans ht)⟩⟩
+
+theorem all_log_rates (k : ℝ) (hk : 0 < k) :
+    ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, ∀ N : ℕ, 2^h ≤ N →
+      |(D h N : ℝ) / (B h N : ℝ)| ≤ Real.exp (-(k*h/(1+Real.log h))) := by
+  let c := k*(80*sizeConst)/Real.log 2
+  have h2 := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  have hS : 0 < sizeConst := by linarith [sizeConst_ge]
+  have hc : 0 < c := by unfold c;positivity
+  have he : logRateConst c = k := by
+    unfold logRateConst c
+    rw [div_mul_cancel₀ _ h2.ne',mul_div_cancel_right₀ _ (by positivity)]
+  obtain ⟨W⟩ := arbitrary_band hc
+  simpa only [he] using band_rows hc W
+
+#check osc_power
+#check thin_strip
+#check wide_log_zone
+#check all_log_rates
+
+#print axioms arbitrary_band
+#print axioms all_log_rates
 end RoundTwo
 end
