@@ -6,6 +6,18 @@ import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Data.Nat.Choose.Basic
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.GCongr
+import Mathlib.NumberTheory.ArithmeticFunction.Liouville
+import Mathlib.NumberTheory.ArithmeticFunction.Zeta
+import Mathlib.NumberTheory.LSeries.Convolution
+import Mathlib.NumberTheory.LSeries.Nonvanishing
+import Mathlib.Analysis.Complex.Convex
+import Mathlib.Analysis.SpecialFunctions.Gamma.Beta
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -836,3 +848,410 @@ theorem liouville_slack (r : ℝ) (hr : 3/4 ≤ r) (hr' : r < 1) :
 #print axioms liouville_abel
 #print axioms liouville_slack
 end DyadicCheck
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+def coeff (n : ℕ) : ℤ :=
+  if n = 0 then 0 else if n.primeFactorsList.length % 2 = 0 then 1 else -1
+
+def D : ℕ → ℕ → ℤ
+  | 0, n => coeff n
+  | h+1, n => ∑ i ∈ range n, D h (i+1)
+
+def B (h N : ℕ) : ℤ := ((N+h-1).choose h : ℤ)
+
+def WAt (m h : ℕ) : Prop :=
+  ∀ j : ℕ, 1 ≤ j → j ≤ 24*h →
+    ((2:ℤ)^h)^(m-1) * (max (D h (j*2^h)) 0)^(2*m) ≤
+      (B h (j*2^h))^(2*m)
+
+def W : Prop :=
+  ∀ m : ℕ, 2 ≤ m → ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H, WAt m h
+
+def alpha (m : ℕ) : ℝ := ((m:ℝ)-1) / (2*m)
+def nu (m : ℕ) : ℝ := 1 - alpha m
+
+theorem D_cast (h i : ℕ) : (D h (i+1) : ℝ) = rows h liouvilleSeq i := by
+  induction h generalizing i with
+  | zero =>
+    simp only [D, coeff, Nat.succ_ne_zero, ↓reduceIte, rows, liouvilleSeq]
+    split <;> simp
+  | succ h ih =>
+    rw [D, rows_step]
+    simp only [Int.cast_sum, ih, inc, pref]
+
+theorem base_choose (h i : ℕ) : baseRow h i = ((i+h).choose h : ℝ) := by
+  induction h generalizing i with
+  | zero => simp [baseRow, rows]
+  | succ h ih =>
+    induction i with
+    | zero => simp [baseZero]
+    | succ i hi =>
+      rw [baseRec, hi, ih, show i + 1 + (h + 1) = (i + 1 + h) + 1 by omega,
+        Nat.choose_succ_succ', Nat.cast_add, show i + 1 + h = i + (h+1) by omega]
+      exact add_comm _ _
+
+theorem B_cast (h i : ℕ) : (B h (i+1) : ℝ) = baseRow h i := by
+  rw [base_choose, B, show i+1+h-1=i+h by omega, Int.cast_natCast]
+
+theorem alpha_range {m : ℕ} (hm : 2 ≤ m) : 0 < alpha m ∧ alpha m < 1/2 := by
+  have hm' : (2:ℝ) ≤ m := by exact_mod_cast hm
+  have hp : 0 < (2:ℝ)*m := by linarith
+  unfold alpha
+  exact ⟨div_pos (by linarith) hp, (div_lt_iff₀ hp).mpr (by linarith)⟩
+
+theorem nu_range {m : ℕ} (hm : 2 ≤ m) : 1/2 < nu m ∧ nu m < 1 := by
+  obtain ⟨a,b⟩ := alpha_range hm
+  unfold nu
+  constructor <;> linarith
+
+theorem exponent_bridge {m : ℕ} (hm : 2 ≤ m) {q d b : ℝ} (hq : 0 < q) (hb : 0 ≤ b) :
+    q^(m-1) * (max d 0)^(2*m) ≤ b^(2*m) ↔ d ≤ q ^ (-alpha m) * b := by
+  have hm' : (2:ℝ) ≤ m := by exact_mod_cast hm
+  have he : alpha m * ((2*m:ℕ) : ℝ) = ((m-1:ℕ) : ℝ) := by
+    rw [Nat.cast_sub (by omega : 1 ≤ m)]
+    push_cast
+    unfold alpha
+    exact div_mul_cancel₀ _ (by linarith)
+  have hq' := Real.rpow_pos_of_pos hq (alpha m)
+  have hp : q^(m-1) = (q ^ alpha m)^(2*m) := by
+    rw [← Real.rpow_mul_natCast hq.le, he, Real.rpow_natCast]
+  rw [hp, ← mul_pow, pow_le_pow_iff_left₀
+    (mul_nonneg hq'.le (le_max_right _ _)) hb (by omega : 2*m ≠ 0),
+    Real.rpow_neg hq.le, ← le_inv_mul_iff₀ hq', max_le_iff]
+  exact and_iff_left (mul_nonneg (inv_nonneg.mpr hq'.le) hb)
+
+theorem WAt_iff {m h : ℕ} (hm : 2 ≤ m) :
+    WAt m h ↔ InputAt h (((2:ℝ)^h) ^ (-alpha m)) := by
+  unfold WAt InputAt
+  refine forall_congr' fun j => forall_congr' fun hj => forall_congr' fun _ => ?_
+  have hjp : 0 < j := by omega
+  have hN : 0 < j * 2^h := by positivity
+  obtain ⟨i, e⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  rw [e, Nat.succ_sub_one]
+  have hb : 0 ≤ (B h (i+1) : ℝ) := by unfold B; positivity
+  rw [← D_cast, ← B_cast, ← exponent_bridge hm (by positivity) hb]
+  norm_cast
+
+def G (r : ℝ) := ∑' n : ℕ, r^n * liouvilleSeq n
+def F (x : ℝ) := Real.exp (-x) * G (Real.exp (-x))
+
+theorem geometric_liouville {r : ℝ} (h0 : 0 ≤ r) (h1 : r < 1) :
+    Summable (fun n : ℕ => r^n * liouvilleSeq n) := by
+  refine Summable.of_norm_bounded (summable_geometric_of_lt_one h0 h1) fun i => ?_
+  rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (pow_nonneg h0 _)]
+  exact mul_le_of_le_one_right (pow_nonneg h0 _) (liouville_size _)
+
+theorem G_envelope {r : ℝ} (h0 : 0 ≤ r) (h1 : r < 1) : |G r| ≤ (1-r)⁻¹ := by
+  have ha := geometric_liouville h0 h1
+  rw [G, ← Real.norm_eq_abs, ← tsum_geometric_of_lt_one h0 h1]
+  exact (norm_tsum_le_tsum_norm ha.norm).trans <| ha.norm.tsum_le_tsum
+    (fun n => by
+      rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (pow_nonneg h0 n)]
+      exact mul_le_of_le_one_right (pow_nonneg h0 _) (liouville_size _))
+    (summable_geometric_of_lt_one h0 h1)
+
+theorem F_envelope {x : ℝ} (hx : 0 < x) : |F x| ≤ 1 / x := by
+  have hr := Real.exp_pos (-x)
+  have hr' := Real.exp_lt_one_iff.mpr (neg_neg_of_pos hx)
+  rw [F, abs_mul, abs_of_pos hr]
+  refine (mul_le_mul_of_nonneg_left (G_envelope hr.le hr') hr.le).trans ?_
+  rw [← div_eq_mul_inv, div_le_div_iff₀ (sub_pos.mpr hr') hx]
+  have he := mul_le_mul_of_nonneg_left (Real.add_one_le_exp x) hr.le
+  rw [← Real.exp_add, neg_add_cancel, Real.exp_zero] at he
+  linarith
+
+theorem W_scale {m H : ℕ} (hm : 2 ≤ m) (hw : ∀ h ≥ H, WAt m h)
+    {r : ℝ} (hr : 3/4 ≤ r) (hr' : r < 1) :
+    ∃ h : ℕ, (2:ℝ)^h * (1-r) ≤ 1/2 ∧
+      G r ≤ 56 + 4 * (2:ℝ)^H + 4 * ((2:ℝ)^h) ^ nu m := by
+  obtain ⟨h,_,_,hu,hs⟩ := liouville_slack r hr hr'
+  refine ⟨h,hu,?_⟩
+  have hh : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
+  have hq : 0 < (2:ℝ)^h := by positivity
+  by_cases hi : H ≤ h
+  · have input := (WAt_iff hm).mp (hw h hi)
+    have he := Real.rpow_le_one_of_one_le_of_nonpos hh (neg_nonpos.mpr (alpha_range hm).1.le)
+    have hbound := hs _ (Real.rpow_pos_of_pos hq _).le he input
+    have e : (((2:ℝ)^h) ^ nu m) = (2:ℝ)^h * ((2:ℝ)^h) ^ (-alpha m) := by
+      rw [nu, sub_eq_add_neg, Real.rpow_add hq, Real.rpow_one]
+    unfold G
+    rw [e]
+    linarith [show 0 ≤ (2:ℝ)^H by positivity]
+  · have input : InputAt h 1 := by
+      intro j _ _
+      rw [one_mul]
+      exact rows_order _ (fun _ => 1) (fun i => (le_abs_self _).trans (liouville_size i)) h _
+    have hbound := hs 1 zero_le_one le_rfl input
+    have hh' := pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (le_of_not_ge hi : h ≤ H)
+    unfold G
+    linarith [Real.rpow_pos_of_pos hq (nu m)]
+
+theorem W_fixed_F {m H : ℕ} (hm : 2 ≤ m) (hw : ∀ h ≥ H, WAt m h) :
+    ∃ C : ℝ, 0 < C ∧ ∀ x : ℝ, 0 < x → F x ≤ C * x ^ (-nu m) := by
+  let C : ℝ := 60 + 4 * 2^H
+  have hC : 60 ≤ C := by unfold C; linarith [show 0 ≤ (2:ℝ)^H by positivity]
+  have hν := nu_range hm
+  have hν0 : 0 < nu m := by linarith
+  refine ⟨C,by linarith,?_⟩
+  intro x hx
+  by_cases h : x ≤ 1/4
+  · have hr := Real.exp_pos (-x)
+    have hr' := Real.exp_lt_one_iff.mpr (neg_neg_of_pos hx)
+    have hl : 3/4 ≤ Real.exp (-x) := by linarith [Real.add_one_le_exp (-x)]
+    obtain ⟨k,hu,hg⟩ := W_scale hm hw hl hr'
+    have gap : x / 2 ≤ 1 - Real.exp (-x) := by
+      have he := mul_le_mul_of_nonneg_left (Real.add_one_le_exp x) hr.le
+      rw [← Real.exp_add, neg_add_cancel, Real.exp_zero] at he
+      nlinarith [mul_le_mul_of_nonneg_right hl hx.le]
+    have hk : (2:ℝ)^k ≤ x⁻¹ := by
+      rw [← one_div, le_div_iff₀ hx]
+      linarith [mul_le_mul_of_nonneg_left gap (by positivity : 0 ≤ (2:ℝ)^k)]
+    have hp := Real.rpow_le_rpow (by positivity) hk hν0.le
+    rw [← Real.rpow_neg_eq_inv_rpow] at hp
+    have h1 := Real.one_le_rpow_of_pos_of_le_one_of_nonpos hx (by linarith) (neg_nonpos.mpr hν0.le)
+    rw [F]
+    refine (mul_le_mul_of_nonneg_left hg hr.le).trans ?_
+    refine (mul_le_of_le_one_left (by positivity) hr'.le).trans ?_
+    have ht := mul_le_mul_of_nonneg_left h1 (show 0 ≤ 56 + 4 * (2:ℝ)^H by positivity)
+    unfold C
+    linarith
+  · refine ((le_abs_self _).trans (F_envelope hx)).trans ?_
+    have hl : x⁻¹ ≤ 4 := by rw [← one_div, div_le_iff₀ hx]; linarith
+    by_cases hx1 : x ≤ 1
+    · have h1 := Real.one_le_rpow_of_pos_of_le_one_of_nonpos hx hx1 (neg_nonpos.mpr hν0.le)
+      rw [one_div]
+      nlinarith
+    · have hr := Real.rpow_le_rpow_of_exponent_le (le_of_not_ge hx1 : 1 ≤ x)
+          (show (-1:ℝ) ≤ -nu m by linarith)
+      rw [Real.rpow_neg_one] at hr
+      rw [one_div]
+      exact hr.trans (le_mul_of_one_le_left (by positivity) (by linarith))
+
+#print axioms WAt_iff
+#print axioms W_fixed_F
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction Set
+open scoped ArithmeticFunction.zeta
+
+def squareCoeff : ArithmeticFunction ℤ := liouville * ζ
+
+theorem squareCoeff_mult : squareCoeff.IsMultiplicative :=
+  isMultiplicative_liouville.mul isMultiplicative_zeta.natCast
+
+theorem squareCoeff_pp {p : ℕ} (hp : p.Prime) (k : ℕ) :
+    squareCoeff (p^(2*k)) = 1 ∧ squareCoeff (p^(2*k+1)) = 0 := by
+  have e (m : ℕ) :
+      squareCoeff (p^m) = ∑ i ∈ range (m+1), (-1:ℤ)^i := by
+    rw [squareCoeff, coe_mul_zeta_apply, Nat.sum_divisors_prime_pow hp]
+    exact sum_congr rfl fun i _ => by
+      rw [liouville_apply (pow_ne_zero _ hp.ne_zero), cardFactors_apply_prime_pow hp]
+  simp only [e]
+  induction k with
+  | zero => norm_num [sum_range_succ]
+  | succ k ih =>
+    rw [show 2*(k+1) = 2*k+1+1 by omega]
+    have a : (-1:ℤ)^(2*k+1+1) = 1 := by
+      rw [show 2*k+1+1 = 2*(k+1) by omega, pow_mul]
+      norm_num
+    have b : (-1:ℤ)^(2*k+1+1+1) = -1 := by rw [pow_succ, a, one_mul]
+    constructor
+    · rw [sum_range_succ, ih.2, a, zero_add]
+    · rw [sum_range_succ, b, sum_range_succ, ih.2, a]
+      norm_num
+
+theorem squareCoeff_support (n : ℕ) : squareCoeff n ≠ 0 → ∃ k : ℕ, k*k = n := by
+  induction n using Nat.recOnPrimeCoprime with
+  | zero => exact fun _ => ⟨0, rfl⟩
+  | prime_pow p k hp =>
+    intro hn
+    by_cases he : k % 2 = 0
+    · exact ⟨p^(k/2), by rw [← pow_add, show k/2+k/2=k by omega]⟩
+    · exact False.elim <| hn (by
+        rw [show k=2*(k/2)+1 by omega]
+        exact (squareCoeff_pp hp _).2)
+  | coprime a b _ _ h ha hb =>
+    rw [squareCoeff_mult.map_mul_of_coprime h]
+    intro hn
+    obtain ⟨i,hi⟩ := ha (left_ne_zero_of_mul hn)
+    obtain ⟨j,hj⟩ := hb (right_ne_zero_of_mul hn)
+    exact ⟨i*j, by rw [← hi, ← hj]; ring⟩
+
+theorem squareCoeff_on_squares (n : ℕ) (hn : n ≠ 0) : squareCoeff (n*n) = 1 := by
+  induction n using Nat.recOnPrimeCoprime with
+  | zero => contradiction
+  | prime_pow p k hp =>
+    rw [← pow_add, ← two_mul]
+    exact (squareCoeff_pp hp _).1
+  | coprime a b ha hb h ia ib =>
+    rw [show a*b*(a*b)=a^2*b^2 by ring,
+        squareCoeff_mult.map_mul_of_coprime ((h.pow_left 2).pow_right 2), sq, sq,
+        ia (by omega), ib (by omega), one_mul]
+
+theorem liouville_divisors (n : ℕ) :
+    ∑ d ∈ n.divisors, liouville d = squareCoeff n :=
+  coe_mul_zeta_apply.symm
+
+theorem squares_tsum {K : Type*} [RCLike K] (f : ℕ → K) (h0 : f 0 = 0) :
+    (∑' n, f n * (squareCoeff n : K)) = ∑' k, f (k*k) := by
+  have hin : Function.Injective (fun k : ℕ => k*k) := by
+    intro i j hij
+    change i*i = j*j at hij
+    nlinarith
+  have hs : Function.support (fun n : ℕ => f n * (squareCoeff n : K)) ⊆
+      Set.range (fun k : ℕ => k*k) := by
+    intro n hn
+    apply squareCoeff_support
+    intro he
+    exact hn (by simp [he])
+  rw [← hin.tsum_eq hs]
+  refine tsum_congr fun n => ?_
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp [h0]
+  · simp [squareCoeff_on_squares n hn]
+
+theorem square_transfer {K : Type*} [RCLike K] (f : ℕ → K) (h0 : f 0 = 0)
+    (hs : Summable fun p : ℕ × ℕ => f (p.1*p.2) * (liouville p.2 : K)) :
+    (∑' a : ℕ, ∑' b : ℕ, f (a*b) * (liouville b : K)) = ∑' k, f (k*k) := by
+  let g : ℕ × ℕ → ℕ := fun p => p.1*p.2
+  rw [← hs.tsum_prod, ← (hs.hasSum.tsum_fiberwise g).tsum_eq, ← squares_tsum f h0]
+  refine tsum_congr fun n => ?_
+  by_cases hn : n = 0
+  · subst n
+    have hz : ∀ p : g ⁻¹' {0}, f (p.val.1*p.val.2) * (liouville p.val.2 : K) = 0 := by
+      intro p
+      have he : p.val.1*p.val.2 = 0 := p.property
+      rw [he, h0, zero_mul]
+    simp only [hz, tsum_zero, h0, zero_mul]
+  · have ha : g ⁻¹' {n} = (n.divisorsAntidiagonal : Set (ℕ × ℕ)) := by
+      ext p
+      simp [g, Nat.mem_divisorsAntidiagonal, hn]
+    rw [ha, Finset.tsum_subtype' n.divisorsAntidiagonal
+      (fun p => f (p.1*p.2) * (liouville p.2 : K))]
+    calc
+      _ = ∑ p ∈ n.divisorsAntidiagonal, f n * (liouville p.2 : K) :=
+        sum_congr rfl fun p hp => by rw [(Nat.mem_divisorsAntidiagonal.mp hp).1]
+      _ = f n * (squareCoeff n : K) := by
+        rw [← mul_sum, ← Nat.map_div_left_divisors, sum_map, ← liouville_divisors, Int.cast_sum]
+        rfl
+
+#print axioms squareCoeff_pp
+#print axioms square_transfer
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set
+open scoped Topology
+
+theorem RH_of_right (hr : ∀ s : ℂ, 1/2 < s.re → riemannZeta s ≠ 0) :
+    RiemannHypothesis := by
+  intro s hz htriv hone
+  have hs : s ≠ 0 := by
+    rintro rfl
+    rw [riemannZeta_zero] at hz
+    norm_num at hz
+  have hΓ : Gammaℝ s ≠ 0 := by
+    intro h
+    obtain ⟨n, rfl⟩ := Gammaℝ_eq_zero_iff.mp h
+    cases n with
+    | zero => simp at hs
+    | succ n =>
+      apply htriv
+      exact ⟨n, by push_cast; ring⟩
+  refine le_antisymm (le_of_not_gt fun hh => hr s hh hz) ?_
+  by_contra! hh
+  have hr' : 1/2 < (1-s).re := by rw [sub_re, one_re]; linarith
+  apply hr (1-s) hr'
+  rw [riemannZeta_def_of_ne_zero (sub_ne_zero.mpr hone.symm), completedRiemannZeta_one_sub]
+  rw [riemannZeta_def_of_ne_zero hs] at hz
+  rw [(div_eq_zero_iff.mp hz).resolve_right hΓ, zero_div]
+
+def regularZeta (s : ℂ) :=
+  ((s-1)*completedRiemannZeta₀ s + 1/s) * (Gammaℝ s)⁻¹
+
+theorem regularZeta_eq {s : ℂ} (h0 : s ≠ 0) (h1 : s ≠ 1) :
+    regularZeta s = (s-1)*riemannZeta s := by
+  rw [regularZeta, riemannZeta_def_of_ne_zero h0, completedRiemannZeta_eq,
+    div_eq_mul_inv _ (Gammaℝ s), ← mul_assoc]
+  congr 1
+  have hn : 1 - s ≠ 0 := sub_ne_zero.mpr h1.symm
+  field_simp
+  <;> ring
+
+theorem regularZeta_diff {s : ℂ} (h0 : s ≠ 0) : DifferentiableAt ℂ regularZeta s := by
+  unfold regularZeta
+  exact (((differentiableAt_id.sub_const 1).mul (differentiable_completedZeta₀ s)).add
+    (differentiableAt_const 1 |>.div differentiableAt_id h0)).mul (differentiable_Gammaℝ_inv s)
+
+def band (b : ℝ) := {s : ℂ | b < s.re} ∩ {s : ℂ | s.re < 2}
+
+theorem band_product {b : ℝ} (hb : 1/2 ≤ b) (hb1 : b < 1)
+    (J : ℂ → ℂ) (hd : DifferentiableOn ℂ J (band b))
+    (he : ∀ s : ℂ, 1 < s.re → (s-1)*riemannZeta s * J s = Gamma s * riemannZeta (2*s))
+    {s : ℂ} (hs : s ∈ band b) :
+    regularZeta s * J s = Gamma s * riemannZeta (2*s) := by
+  have ho : IsOpen (band b) :=
+    (isOpen_lt continuous_const continuous_re).inter (isOpen_lt continuous_re continuous_const)
+  have hc : IsPreconnected (band b) :=
+    ((convex_halfSpace_re_gt b).inter (convex_halfSpace_re_lt 2)).isPreconnected
+  have hm : (3/2:ℂ) ∈ band b := by
+    change b < (3/2:ℂ).re ∧ (3/2:ℂ).re < 2
+    norm_num
+    <;> linarith
+  refine AnalyticOnNhd.eqOn_of_preconnected_of_eventuallyEq (𝕜 := ℂ)
+    (f := fun w => regularZeta w * J w) (g := fun w => Gamma w * riemannZeta (2*w))
+    ?_ ?_ hc hm ?_ hs
+  · refine DifferentiableOn.analyticOnNhd (fun z hz => ?_) ho
+    have hz' : b < z.re := hz.1
+    have h0 : z ≠ 0 := by rintro rfl; simp only [zero_re] at hz'; linarith
+    exact (regularZeta_diff h0).differentiableWithinAt.mul (hd z hz)
+  · refine DifferentiableOn.analyticOnNhd (fun z hz => ?_) ho
+    have hz' : b < z.re := hz.1
+    have hΓ : ∀ n : ℕ, z ≠ -n := by
+      intro n heq
+      rw [heq, neg_re, natCast_re] at hz'
+      linarith [Nat.cast_nonneg (α := ℝ) n]
+    have h1 : 2*z ≠ 1 := by
+      intro eq
+      have h := congrArg Complex.re eq
+      rw [two_mul, add_re, one_re] at h
+      linarith
+    exact ((differentiableAt_Gamma z hΓ).mul ((differentiableAt_riemannZeta h1).comp z
+      (differentiableAt_id.const_mul 2))).differentiableWithinAt
+  · have ha : ∀ᶠ z : ℂ in 𝓝 (3/2:ℂ), 1 < z.re :=
+      (isOpen_lt continuous_const continuous_re).mem_nhds (by norm_num)
+    filter_upwards [ha] with z hz
+    have h0 : z ≠ 0 := by rintro rfl; norm_num at hz
+    have h1 : z ≠ 1 := by rintro rfl; norm_num at hz
+    rw [regularZeta_eq h0 h1]
+    exact he z hz
+
+theorem right_of_product {b : ℝ} (hb : 1/2 ≤ b) (hb1 : b < 1)
+    (J : ℂ → ℂ) (hd : DifferentiableOn ℂ J (band b))
+    (he : ∀ s : ℂ, 1 < s.re → (s-1)*riemannZeta s * J s = Gamma s * riemannZeta (2*s))
+    (s : ℂ) (hs : b < s.re) : riemannZeta s ≠ 0 := by
+  by_cases h : 1 ≤ s.re
+  · exact riemannZeta_ne_zero_of_one_le_re h
+  have h0 : 0 < s.re := by linarith
+  have hs0 : s ≠ 0 := by rintro rfl; norm_num at h0
+  have hs1 : s ≠ 1 := by rintro rfl; norm_num at h
+  have hj := band_product hb hb1 J hd he (s := s) ⟨hs,by change s.re < 2; linarith⟩
+  have hz : riemannZeta (2*s) ≠ 0 :=
+    riemannZeta_ne_zero_of_one_le_re (by rw [two_mul, add_re]; linarith)
+  intro hzero
+  rw [regularZeta_eq hs0 hs1, hzero, mul_zero, zero_mul] at hj
+  exact mul_ne_zero (Gamma_ne_zero_of_re_pos h0) hz hj.symm
+
+#print axioms RH_of_right
+#print axioms band_product
+#print axioms right_of_product
+end RoundTwo
+end
