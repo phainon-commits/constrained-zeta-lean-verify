@@ -5265,9 +5265,8 @@ def zoneFactor (c : ℝ) := ‖(1 / (2 * Real.pi) : ℝ)‖ * (2*tailMass + 2) *
 
 theorem zoneFactor_pos (c : ℝ) : 0 < zoneFactor c := by
   have h := tailMass_nonneg
-  have h' := zoneScale_pos c
-  unfold zoneFactor
-  positivity
+  have hp : 0 < (1 / (2 * Real.pi) : ℝ) := one_div_pos.mpr (mul_pos (by norm_num) Real.pi_pos)
+  exact mul_pos (mul_pos (norm_pos_iff.mpr hp.ne') (by linarith)) (zoneScale_pos c)
 
 theorem zone_tail {c N T X : ℝ} (hc : 0 < c) (hc' : c < 1/8) (hf : InZone c)
     (hN : 1 ≤ N) {d l : ℕ} (hd : 172+l ≤ d) (hT : 2*(172+(l:ℝ)) ≤ T)
@@ -5497,7 +5496,7 @@ theorem logRate_lower {c x : ℝ} (hc : 0 < c) (hx : 1 ≤ x) :
     _ = x * Real.log 2 * (c / (2*sizeConst*(1+Real.log x))) / 20 := by
       unfold logRateConst
       field_simp
-      <;> ring
+      ring
     _ ≤ _ := by unfold width; gcongr
 
 theorem poly_log_absorb {k A : ℝ} (hk : 0 < k) (hA : 0 < A) :
