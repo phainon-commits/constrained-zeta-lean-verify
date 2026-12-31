@@ -68,6 +68,7 @@ import Mathlib.Algebra.BigOperators.Module
 import Mathlib.MeasureTheory.Function.SpecialFunctions.Basic
 import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.Complex.RealDeriv
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -15397,7 +15398,7 @@ theorem full_cell (s : ℂ) {t : ℝ} (ht : 0 < t) {j : ℕ}
     le_trans (mul_le_mul_of_nonneg_right (by exact_mod_cast (by omega : 4*j+2 ≤ 4*j+3))
       ht.le) hl
   unfold bend pulseD profile
-  rw [if_pos h1,if_pos h2,if_pos hl]
+  simp only [if_pos h1,if_pos h2,if_pos hl]
   simp only [ofReal_mul,mul_cpow_ofReal_nonneg (Nat.cast_nonneg _) ht.le]
   push_cast
   ring
@@ -15729,7 +15730,7 @@ theorem pulse_axis (s : ℂ) {N : ℕ} (hN : 4 ≤ N) :
   have he (u : ℝ) (hu : 0 ≤ u) (hl : u ≤ 4) :
       pulse s (u/N) = (u:ℂ)^(-s)*(N:ℂ)^s + s*((u:ℂ)/N)-1-s := by
     rw [pulse,if_pos (by rw [div_le_iff₀ hp];linarith),ofReal_div,
-      div_cpow_ofReal_nonneg hu hp,ofReal_natCast]
+      div_cpow_ofReal_nonneg hu hp.le,ofReal_natCast]
     rw [show (N:ℂ)^(-s) = ((N:ℂ)^s)⁻¹ from cpow_neg _ _,div_inv_eq_mul]
   have h4 : (4:ℂ)^(-s) = (2:ℂ)^(-s)*(2:ℂ)^(-s) := by
     have ht := natCast_mul_natCast_cpow 2 2 (-s)
@@ -15822,5 +15823,270 @@ end ShortGate
 #print axioms ShortGate.zero_forces_pile
 #print axioms ShortGate.RH_of_sparsePile
 #print axioms ShortGate.W_of_sparsePile
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def sampleM (k : ℕ) : ℝ := mertens k
+
+theorem sample_zero : sampleM 0 = 0 := by simp [sampleM,mertens]
+
+theorem pile_range {N : ℕ} (hN : 1 ≤ N) :
+    pile N = ∑ k ∈ range N, |sampleM k| := by
+  have he : Icc 1 (N-1) = Ico 1 N := by
+    ext k
+    rw [mem_Icc,mem_Ico]
+    omega
+  unfold pile
+  rw [he,sum_Ico_eq_sub _ hN,sum_range_one]
+  change _ - |sampleM 0| = _
+  rw [sample_zero,abs_zero,sub_zero]
+
+theorem step_loss {N H : ℕ} (hm : H ≤ N) :
+    (∑ k ∈ range N, ((N:ℝ)+H-k)*|sampleM (k-H)|) ≤
+      ∑ k ∈ range N, ((N:ℝ)-k)*|sampleM k| := by
+  let f := fun k : ℕ => ((N:ℝ)+H-k)*|sampleM (k-H)|
+  have h := sum_range_add f H (N-H)
+  rw [Nat.add_sub_of_le hm] at h
+  have hz : (∑ k ∈ range H, f k) = 0 := by
+    refine sum_eq_zero fun k hk => ?_
+    unfold f
+    rw [Nat.sub_eq_zero_of_le (mem_range.mp hk).le,sample_zero,abs_zero,mul_zero]
+  rw [hz,zero_add] at h
+  calc
+    _ = ∑ k ∈ range (N-H), f (H+k) := h
+    _ = ∑ k ∈ range (N-H), ((N:ℝ)-k)*|sampleM k| := by
+      refine sum_congr rfl fun k _ => ?_
+      unfold f
+      rw [Nat.add_sub_cancel_left,Nat.cast_add]
+      ring
+    _ ≤ _ := by
+      refine sum_le_sum_of_subset_of_nonneg (range_mono (Nat.sub_le N H)) ?_
+      intro k hk _
+      exact mul_nonneg (sub_nonneg.mpr (Nat.cast_le.mpr (mem_range.mp hk).le)) (abs_nonneg _)
+
+theorem roll_triangle {N H : ℕ} (hN : 1 ≤ N) (hm : H ≤ N) :
+    H*pile N ≤ 2*(N:ℝ)*(∑ k ∈ range N, |sampleM k - sampleM (k-H)|) := by
+  have h : (∑ k ∈ range N, ((H:ℝ)*|sampleM k| + ((N:ℝ)-k)*|sampleM k|)) ≤
+       (∑ k ∈ range N, (2*(N:ℝ)*|sampleM k-sampleM (k-H)| +
+                             ((N:ℝ)+H-k)*|sampleM (k-H)|)) := by
+    refine sum_le_sum fun k hk => ?_
+    have ha : (k:ℝ) ≤ N := Nat.cast_le.mpr (mem_range.mp hk).le
+    have hb : (H:ℝ) ≤ N := Nat.cast_le.mpr hm
+    have hc := abs_sub_abs_le_abs_sub (sampleM k) (sampleM (k-H))
+    have hd := mul_le_mul_of_nonneg_left hc
+      (show (0:ℝ) ≤ N+H-k by linarith [Nat.cast_nonneg (α := ℝ) H])
+    have he := mul_le_mul_of_nonneg_right
+      (show (N:ℝ)+H-k ≤ 2*N by linarith [Nat.cast_nonneg (α := ℝ) k])
+      (abs_nonneg (sampleM k - sampleM (k-H)))
+    linarith only [hd,he]
+  rw [pile_range hN,mul_sum,mul_sum]
+  rw [sum_add_distrib,sum_add_distrib] at h
+  linarith only [h,step_loss hm]
+
+end ShortGate
+
+#print axioms ShortGate.pile_range
+#print axioms ShortGate.step_loss
+#print axioms ShortGate.roll_triangle
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def rollEnergy (N H : ℕ) := ∑ k ∈ range N, (sampleM k - sampleM (k-H))^2
+
+theorem roll_nonneg (N H : ℕ) : 0 ≤ rollEnergy N H :=
+  sum_nonneg fun _ _ => sq_nonneg _
+
+theorem roll_cs (N H : ℕ) :
+    (∑ k ∈ range N, |sampleM k - sampleM (k-H)|)^2 ≤ (N:ℝ)*rollEnergy N H := by
+  have h := sum_mul_sq_le_sq_mul_sq (range N) (fun _ => (1:ℝ))
+    (fun k => |sampleM k - sampleM (k-H)|)
+  simpa [rollEnergy,sq_abs] using h
+
+theorem roll_pile {N H : ℕ} (hN : 1 ≤ N) (hm : H ≤ N) :
+    (H:ℝ)^2 * (pile N)^2 ≤ 4*(N:ℝ)^3*rollEnergy N H := by
+  have hp := pile_nonneg N
+  rw [← mul_pow]
+  refine (pow_le_pow_left₀ (by positivity) (roll_triangle hN hm) 2).trans ?_
+  rw [mul_pow]
+  exact (mul_le_mul_of_nonneg_left (roll_cs N H) (sq_nonneg _)).trans_eq (by ring)
+
+def SparseRoll : Prop :=
+  ∀ e : ℝ, 0 < e → ∀ L : ℕ, ∃ N H : ℕ, L ≤ N ∧ 1 ≤ H ∧ H ≤ N ∧
+      rollEnergy N H ≤ (H:ℝ)^2 * (N:ℝ)^e
+
+theorem pile_of_roll (h : SparseRoll) : SparsePile := by
+  intro b hb L
+  let e := b-1/2
+  have he : 0 < e := by unfold e; linarith
+  have ht := (tendsto_rpow_atTop he).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (ht.eventually (eventually_ge_atTop 4))
+  obtain ⟨N,H,hN,hH,hm,hw⟩ := h e he (max M L)
+  have hn : 1 ≤ N := hH.trans hm
+  have hp : (0:ℝ) < N := by exact_mod_cast (show 0 < N from hn)
+  have hq : (0:ℝ) < H := by exact_mod_cast (show 0 < H from hH)
+  have ht' : 4 ≤ (N:ℝ)^e := hM N (le_trans (le_max_left _ _) hN)
+  refine ⟨N,le_trans (le_max_right _ _) hN,?_⟩
+  have hh : (pile N)^2 ≤ ((N:ℝ)^(b+1))^2 := by
+    apply le_of_mul_le_mul_left _ (show 0 < (H:ℝ)^2 by positivity)
+    calc
+      _ ≤ 4*(N:ℝ)^3*rollEnergy N H := roll_pile hn hm
+      _ ≤ 4*(N:ℝ)^3*((H:ℝ)^2 * (N:ℝ)^e) :=
+        mul_le_mul_of_nonneg_left hw (by positivity)
+      _ ≤ (N:ℝ)^e*(N:ℝ)^3*((H:ℝ)^2 * (N:ℝ)^e) :=
+        mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right ht' (by positivity))
+          (by positivity)
+      _ = (H:ℝ)^2*((N:ℝ)^(b+1))^2 := by
+        rw [show ((N:ℝ)^(b+1))^2 = (N:ℝ)^(3+e+e) by
+          rw [pow_two,← Real.rpow_add hp]
+          congr 1
+          unfold e
+          ring]
+        rw [Real.rpow_add hp,Real.rpow_add hp,
+          show (N:ℝ)^(3:ℝ) = (N:ℝ)^3 by simpa using Real.rpow_natCast (N:ℝ) 3]
+        ring
+  exact le_of_sq_le_sq hh (by positivity)
+
+theorem RH_of_sparseRoll (h : SparseRoll) : RiemannHypothesis :=
+  RH_of_sparsePile (pile_of_roll h)
+
+theorem W_of_sparseRoll (h : SparseRoll) : W := W_of_RH (RH_of_sparseRoll h)
+
+end ShortGate
+
+#print axioms ShortGate.roll_cs
+#print axioms ShortGate.roll_pile
+#print axioms ShortGate.pile_of_roll
+#print axioms ShortGate.RH_of_sparseRoll
+#print axioms ShortGate.W_of_sparseRoll
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+open ArithmeticFunction
+
+def band (k H : ℕ) := Ico (k-H+1) (k+1)
+
+def crossBand (s : Finset ℕ) : ℤ :=
+  ∑ n ∈ s, ∑ m ∈ s.erase n, μ n * μ m
+
+def rollCross (N H : ℕ) : ℤ := ∑ k ∈ range N, crossBand (band k H)
+
+theorem crossBand_sq (s : Finset ℕ) :
+    (∑ n ∈ s, μ n)^2 = crossBand s + ∑ n ∈ s, (μ n)^2 := by
+  rw [pow_two,sum_mul,crossBand,← sum_add_distrib]
+  refine sum_congr rfl fun n hn => ?_
+  rw [mul_sum, pow_two]
+  exact (sum_erase_add s (fun m => μ n * μ m) hn).symm
+
+theorem band_sq_le (k H : ℕ) :
+    (sampleM k - sampleM (k-H))^2 ≤ (crossBand (band k H):ℝ) + H := by
+  have he : (∑ n ∈ band k H, μ n) = mertens k - mertens (k-H) :=
+    sum_Ico_eq_sub _ (Nat.add_le_add_right (Nat.sub_le k H) 1)
+  have hb : (∑ n ∈ band k H, (μ n)^2) ≤ (H:ℤ) := by
+    calc
+      _ ≤ ∑ _n ∈ band k H, (1:ℤ) := by
+        refine sum_le_sum fun n _ => ?_
+        have h := abs_moebius_le_one (n := n)
+        rw [← sq_abs]
+        simpa using pow_le_pow_left₀ (abs_nonneg _) h 2
+      _ = ((band k H).card:ℤ) := by simp
+      _ ≤ _ := by
+        rw [band,Nat.card_Ico]
+        exact_mod_cast (by omega : k+1-(k-H+1) ≤ H)
+  have hc := (crossBand_sq (band k H)).le.trans (add_le_add le_rfl hb)
+  rw [he] at hc
+  unfold sampleM
+  exact_mod_cast hc
+
+theorem roll_cross_le (N H : ℕ) :
+    rollEnergy N H ≤ (rollCross N H : ℝ) + (N:ℝ)*H := by
+  have ht := sum_le_sum (s := range N) (fun k _ => band_sq_le k H)
+  simpa [rollEnergy,rollCross,sum_add_distrib] using ht
+
+end ShortGate
+
+#print axioms ShortGate.crossBand_sq
+#print axioms ShortGate.band_sq_le
+#print axioms ShortGate.roll_cross_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter MeasureTheory Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+def SparseCross : Prop :=
+  ∀ e : ℝ, 0 < e → ∀ L : ℕ, ∃ N H : ℕ, L ≤ N ∧ 1 ≤ H ∧ H ≤ N ∧
+    (N:ℝ) ≤ H*(N:ℝ)^e ∧ (rollCross N H : ℝ) ≤ H*(N:ℝ)^(1+e)
+
+theorem roll_of_cross (h : SparseCross) : SparseRoll := by
+  intro e he L
+  let u := e/3
+  have hu : 0 < u := by unfold u; linarith
+  have ht := (tendsto_rpow_atTop hu).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (ht.eventually (eventually_ge_atTop 2))
+  obtain ⟨N,H,hN,hH,hm,hx,hw⟩ := h u hu (max M L)
+  have hn : 1 ≤ N := hH.trans hm
+  have hp : (0:ℝ) < N := by exact_mod_cast (show 0 < N from hn)
+  have hq : (0:ℝ) < H := by exact_mod_cast (show 0 < H from hH)
+  have ht' : 2 ≤ (N:ℝ)^u := hM N (le_trans (le_max_left _ _) hN)
+  rw [Real.rpow_add hp,Real.rpow_one] at hw
+  refine ⟨N,H,le_trans (le_max_right _ _) hN,hH,hm,?_⟩
+  calc
+    _ ≤ (rollCross N H : ℝ) + (N:ℝ)*H := roll_cross_le _ _
+    _ ≤ (N:ℝ)*H*((N:ℝ)^u+1) := by linarith only [hw]
+    _ ≤ (H:ℝ)*(N:ℝ)^u*H*((N:ℝ)^u+1) :=
+      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hx hq.le) (by positivity)
+    _ ≤ (H:ℝ)*(N:ℝ)^u*H*((N:ℝ)^u*(N:ℝ)^u) := by
+      apply mul_le_mul_of_nonneg_left _ (by positivity)
+      nlinarith [ht']
+    _ = (H:ℝ)^2 * (N:ℝ)^e := by
+      have h3 : (N:ℝ)^e = (N:ℝ)^u*(N:ℝ)^u*(N:ℝ)^u := by
+        rw [← Real.rpow_add hp,← Real.rpow_add hp]
+        congr 1
+        unfold u
+        ring
+      rw [h3]
+      ring
+
+theorem RH_of_sparseCross (h : SparseCross) : RiemannHypothesis :=
+  RH_of_sparseRoll (roll_of_cross h)
+
+theorem W_of_sparseCross (h : SparseCross) : W := W_of_RH (RH_of_sparseCross h)
+
+#check SparseRoll
+#check SparseCross
+#check roll_pile
+#check RH_of_sparseCross
+#check W_of_sparseCross
+
+end ShortGate
+
+#print axioms ShortGate.roll_of_cross
+#print axioms ShortGate.RH_of_sparseCross
+#print axioms ShortGate.W_of_sparseCross
 end RoundTwo
 end
