@@ -10063,3 +10063,257 @@ theorem forced_residues {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
 #print axioms forced_residues
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+abbrev Vec (d : ℕ) := Fin d → ℤ
+abbrev Param (d : ℕ) := Fin d → ℝ
+
+variable {d : ℕ}
+
+def angle (w : Param d) (x : Vec d) : ℝ := ∑ i, w i * x i
+
+def wave (w : Param d) (x : Vec d) : ℂ := Complex.exp (angle w x * Complex.I)
+
+theorem wave_zero (w : Param d) : wave w 0 = 1 := by
+  simp [wave,angle]
+
+theorem wave_origin (x : Vec d) : wave 0 x = 1 := by
+  simp [wave,angle]
+
+theorem wave_norm (w : Param d) (x : Vec d) : ‖wave w x‖ = 1 :=
+  Complex.norm_exp_ofReal_mul_I _
+
+theorem wave_shift (w v : Param d) (x : Vec d) :
+    wave (w+v) x = wave w x * wave v x := by
+  have h : angle (w+v) x = angle w x + angle v x := by
+    simp only [angle,Pi.add_apply,add_mul,sum_add_distrib]
+  unfold wave
+  rw [h,Complex.ofReal_add,add_mul,Complex.exp_add]
+
+theorem wave_add (w : Param d) (x y : Vec d) :
+    wave w (x+y) = wave w x * wave w y := by
+  have h : angle w (x+y) = angle w x + angle w y := by
+    simp only [angle,Pi.add_apply,Int.cast_add,mul_add,sum_add_distrib]
+  unfold wave
+  rw [h,Complex.ofReal_add,add_mul,Complex.exp_add]
+
+theorem wave_sub (w : Param d) (x y : Vec d) :
+    wave w (x-y) = wave w x * conj (wave w y) := by
+  have h : angle w (x-y) = angle w x - angle w y := by
+    simp only [angle,Pi.sub_apply,Int.cast_sub,mul_sub,sum_sub_distrib]
+  unfold wave
+  rw [h,Complex.ofReal_sub,sub_mul,sub_eq_add_neg,Complex.exp_add,
+    ← Complex.exp_conj,map_mul,Complex.conj_ofReal,Complex.conj_I,mul_neg]
+
+theorem wave_block {ι : Type} (w : Param d) (A : Finset ι) (f : ι → Vec d) :
+    wave w (∑ i ∈ A, f i) = ∏ i ∈ A, wave w (f i) := by
+  classical
+  induction A using Finset.induction_on with
+  | empty => simp [wave_zero]
+  | @insert x s hx ih => rw [sum_insert hx,prod_insert hx,wave_add,ih]
+
+theorem flip {x : Vec d} (hx : x ≠ 0) : ∃ w : Param d, wave w x = -1 := by
+  have he : ∃ i, x i ≠ 0 := by
+    by_contra! hn
+    exact hx (funext hn)
+  obtain ⟨i,hi⟩ := he
+  let w : Param d := fun j => if j=i then Real.pi/(x i:ℝ) else 0
+  refine ⟨w,?_⟩
+  have h : angle w x = Real.pi := by
+    unfold angle w
+    rw [sum_eq_single_of_mem i (mem_univ _)]
+    · rw [if_pos rfl,div_mul_cancel₀ _ (by exact_mod_cast hi)]
+    · intro j _ hj
+      rw [if_neg hj,zero_mul]
+  rw [wave,h,Complex.exp_pi_mul_I]
+
+def Cancels {ι : Type} [Fintype ι] (w : ι → Param d) (S : Finset (Vec d)) : Prop :=
+  ∀ x ∈ S, x ≠ 0 → (∑ i, wave (w i) x) = 0
+
+theorem cancel_finite (S : Finset (Vec d)) :
+    ∃ (ι : Type) (_ : Fintype ι), Nonempty ι ∧ ∃ w : ι → Param d, Cancels w S := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => exact ⟨Unit,inferInstance,inferInstance,fun _ => 0,by simp [Cancels]⟩
+  | @insert x S _ ih =>
+    obtain ⟨ι,inst,hn,w,hw⟩ := ih
+    letI : Nonempty ι := hn
+    by_cases hx : x = 0
+    · subst x
+      refine ⟨ι,inst,hn,w,fun y hy hy0 => hw y ?_ hy0⟩
+      exact (mem_insert.mp hy).resolve_left hy0
+    obtain ⟨v,hv⟩ := flip hx
+    let f : ι × Fin 2 → Param d := fun p => if p.2 = 0 then w p.1 else w p.1 + v
+    refine ⟨ι × Fin 2,inferInstance,inferInstance,f,?_⟩
+    intro y hy hy0
+    rw [Fintype.sum_prod_type]
+    simp only [Fin.sum_univ_two,f,if_true,one_ne_zero,if_false,wave_shift,
+      sum_add_distrib,← sum_mul]
+    rcases mem_insert.mp hy with rfl|h
+    · rw [hv,mul_neg_one,add_neg_cancel]
+    · rw [hw y h hy0,zero_mul,add_zero]
+
+end Moment
+
+#print axioms Moment.wave_sub
+#print axioms Moment.wave_block
+#print axioms Moment.flip
+#print axioms Moment.cancel_finite
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {α β ι : Type} {d : ℕ}
+
+def packet (A : Finset α) (f : α → Vec d) (w : Param d) :=
+  ∑ x ∈ A, wave w (f x)
+
+def energy (A : Finset α) (f : α → Vec d) : ℝ :=
+  ∑ x ∈ A, ∑ y ∈ A, if f x = f y then (1:ℝ) else 0
+
+def support (A : Finset α) (f : α → Vec d) : Finset (Vec d) :=
+  (A ×ˢ A).image (fun p => f p.1 - f p.2)
+
+theorem energy_nonneg (A : Finset α) (f : α → Vec d) :
+    0 ≤ energy A f := by
+  unfold energy
+  exact sum_nonneg fun x _ => sum_nonneg fun y _ => by split <;> norm_num
+
+theorem packet_norm (A : Finset α) (f : α → Vec d) (w : Param d) :
+    ‖packet A f w‖^2 = ∑ x ∈ A, ∑ y ∈ A, (wave w (f x - f y)).re := by
+  have he (z : ℂ) : ‖z‖^2 = (z*conj z).re := by
+    rw [Complex.mul_conj,Complex.ofReal_re,Complex.normSq_eq_norm_sq]
+  simp only [he,packet,wave_sub,map_sum,sum_mul]
+  simp only [mul_sum,Complex.re_sum]
+
+theorem packet_total [Fintype ι] {w : ι → Param d} {S : Finset (Vec d)}
+    (hw : Cancels w S) {A : Finset α} {f : α → Vec d} (hS : support A f ⊆ S) :
+    ∑ i, ‖packet A f (w i)‖^2 = (Fintype.card ι:ℝ) * energy A f := by
+  simp only [packet_norm,energy,mul_sum]
+  rw [sum_comm]
+  refine sum_congr rfl fun x hx => ?_
+  rw [sum_comm]
+  refine sum_congr rfl fun y hy => ?_
+  by_cases he : f x = f y
+  · simp [he,wave_zero]
+  have hm : f x - f y ∈ S := hS (mem_image.mpr
+    ⟨(x,y),mem_product.mpr ⟨hx,hy⟩,rfl⟩)
+  rw [← Complex.re_sum,hw _ hm (sub_ne_zero.mpr he),if_neg he]
+  simp
+
+theorem packet_compare {κ : Type} (A : Finset α) (f : α → Vec d) (I : Finset κ)
+    (B : κ → Finset β) (g : β → Vec d) (C : ℝ)
+    (h : ∀ w, ‖packet A f w‖^2 ≤ C * ∑ k ∈ I, ‖packet (B k) g w‖^2) :
+    energy A f ≤ C * ∑ k ∈ I, energy (B k) g := by
+  classical
+  let S := support A f ∪ I.biUnion (fun k => support (B k) g)
+  obtain ⟨ι,inst,hn,w,hw⟩ := cancel_finite S
+  letI : Nonempty ι := hn
+  have hA : support A f ⊆ S := subset_union_left
+  have hB (k : κ) (hk : k ∈ I) : support (B k) g ⊆ S := by
+    intro z hz
+    exact mem_union_right _ (mem_biUnion.mpr ⟨k,hk,hz⟩)
+  have hs := sum_le_sum (s := univ) fun i _ => h (w i)
+  rw [packet_total hw hA,← mul_sum,sum_comm] at hs
+  have ht : (∑ k ∈ I, ∑ i, ‖packet (B k) g (w i)‖^2) =
+      (Fintype.card ι:ℝ) * ∑ k ∈ I, energy (B k) g := by
+    rw [mul_sum]
+    exact sum_congr rfl fun k hk => packet_total hw (hB k hk)
+  rw [ht,mul_left_comm C] at hs
+  exact le_of_mul_le_mul_left hs (Nat.cast_pos.mpr Fintype.card_pos)
+
+end Moment
+
+#print axioms Moment.energy_nonneg
+#print axioms Moment.packet_norm
+#print axioms Moment.packet_total
+#print axioms Moment.packet_compare
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {α β : Type} {d s : ℕ}
+
+def box (s : ℕ) (A : Finset α) : Finset (Fin s → α) :=
+  Fintype.piFinset fun _ : Fin s => A
+
+theorem mem_box {x : Fin s → α} {A : Finset α} : x ∈ box s A ↔ ∀ i, x i ∈ A :=
+  Fintype.mem_piFinset
+
+theorem card_box (A : Finset α) (s : ℕ) : (box s A).card = A.card^s :=
+  Fintype.card_piFinset_const A s
+
+def many (f : α → Vec d) (x : Fin s → α) : Vec d := ∑ i, f (x i)
+
+def pair (g : β → Vec d) (f : α → Vec d) (x : β × α) : Vec d := g x.1 + f x.2
+
+theorem packet_box (A : Finset α) (s : ℕ) (f : α → Vec d) (w : Param d) :
+    packet (box s A) (many f) w = (packet A f w)^s := by
+  simp only [packet,box,many,wave_block,Finset.sum_pow']
+
+theorem packet_pair (B : Finset β) (A : Finset α) (g : β → Vec d) (f : α → Vec d)
+    (w : Param d) : packet (B ×ˢ A) (pair g f) w = packet B g w * packet A f w := by
+  unfold packet
+  rw [sum_product,sum_mul]
+  simp only [pair,wave_add,mul_sum]
+
+def slice (A : Finset α) (r : α → ℕ) (a : ℕ) := A.filter fun x => r x = a
+
+theorem slice_best (A : Finset α) {p : ℕ} (hp : 0 < p) (r : α → ℕ)
+    (hr : ∀ x ∈ A, r x < p) (f : α → Vec d) (w : Param d) :
+    ∃ a ∈ range p, ‖packet A f w‖ ≤ p * ‖packet (slice A r a) f w‖ := by
+  have h : packet A f w = ∑ a ∈ range p, packet (slice A r a) f w := by
+    unfold packet slice
+    exact (sum_fiberwise_of_maps_to (fun x hx => mem_range.mpr (hr x hx))
+      (fun x => wave w (f x))).symm
+  obtain ⟨a,ha,hmax⟩ := exists_max_image (range p) (fun j => ‖packet (slice A r j) f w‖)
+    ⟨0,mem_range.mpr hp⟩
+  refine ⟨a,ha,?_⟩
+  rw [h]
+  refine (norm_sum_le _ _).trans ((sum_le_sum hmax).trans ?_)
+  simp
+
+theorem energy_slice (B : Finset β) (A : Finset α) (g : β → Vec d)
+    (f : α → Vec d) (s : ℕ) {p : ℕ} (hp : 0 < p) (r : α → ℕ)
+    (hr : ∀ x ∈ A, r x < p) :
+    energy (B ×ˢ box s A) (pair g (many f)) ≤
+      (p:ℝ)^(2*s) * ∑ a ∈ range p, energy (B ×ˢ box s (slice A r a)) (pair g (many f)) := by
+  refine packet_compare _ _ _ (fun a => B ×ˢ box s (slice A r a)) _ _ ?_
+  intro w
+  obtain ⟨a,ha,ht⟩ := slice_best A hp r hr f w
+  have h1 := single_le_sum (f := fun j => ‖packet (B ×ˢ box s (slice A r j))
+    (pair g (many f)) w‖^2) (fun _ _ => sq_nonneg _) ha
+  refine le_trans ?_ (mul_le_mul_of_nonneg_left h1 (by positivity : (0:ℝ) ≤ p^(2*s)))
+  simp only [packet_pair,packet_box,norm_mul,norm_pow]
+  have h2 := pow_le_pow_left₀ (norm_nonneg _) ht s
+  have h3 := mul_le_mul_of_nonneg_left h2 (norm_nonneg (packet B g w))
+  refine (pow_le_pow_left₀ (by positivity) h3 2).trans ?_
+  rw [mul_pow (p:ℝ) _ s, Nat.mul_comm 2 s, pow_mul (p:ℝ)]
+  exact le_of_eq (by ring)
+
+end Moment
+
+#print axioms Moment.packet_box
+#print axioms Moment.packet_pair
+#print axioms Moment.slice_best
+#print axioms Moment.energy_slice
+end RoundTwo
+end
