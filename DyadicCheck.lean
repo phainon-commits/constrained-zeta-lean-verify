@@ -7884,7 +7884,8 @@ theorem osc_energy (A : ℕ → ℕ → ℂ) (N H : ℕ) :
       ∑ j ∈ range H, ∑ k ∈ range H, (oscPair A N j k).re := by
   have he (z : ℂ) : ‖z‖^2 = (z*conj z).re := by
     rw [Complex.mul_conj,Complex.ofReal_re,Complex.normSq_eq_norm_sq]
-  simp only [he,map_sum,sum_mul,mul_sum,oscPair,Complex.re_sum]
+  simp only [he,map_sum,sum_mul]
+  simp only [mul_sum,oscPair,Complex.re_sum]
   rw [sum_comm]
   exact sum_congr rfl fun _ _ => sum_comm
 
@@ -7922,13 +7923,13 @@ theorem osc_average {N H : ℕ} (A : ℕ → ℕ → ℂ) {S : ℂ} {M : ℝ} (h
           rw [if_pos rfl]
           exact (diag j hj').trans (le_add_of_nonneg_right hm)
         rw [if_neg he,zero_add]
-        rcases he.lt_or_gt with ht|ht
+        rcases (by omega : j < k ∨ k < j) with ht|ht
         · exact off _ hj' _ hk' ht
         rw [oscPair_swap]
         exact off _ hk' _ hj' ht
       _ = _ := by simp [sum_add_distrib,hj]
   refine (sum_le_sum h1).trans ?_
-  simp
+  simp only [sum_const,card_range,nsmul_eq_mul,le_refl]
 
 #print axioms osc_average
 end RoundTwo
@@ -7939,17 +7940,17 @@ namespace RoundTwo
 open Finset
 open scoped ComplexConjugate
 
-def osc (x : ℝ) := Complex.exp ((x:ℂ)*Complex.I)
-def oscSum (f : ℝ → ℝ) (a b : ℕ) := ∑ n ∈ Ico a b, osc (f n)
+def oscExp (x : ℝ) := Complex.exp ((x:ℂ)*Complex.I)
+def oscSum (f : ℝ → ℝ) (a b : ℕ) := ∑ n ∈ Ico a b, oscExp (f n)
 def oscDiff (f : ℝ → ℝ) (d : ℕ) := fun x => f x - f (x+d)
 def oscMask (f : ℝ → ℝ) (a b n : ℕ) :=
-  if n ∈ Ico a b then osc (f n) else 0
+  if n ∈ Ico a b then oscExp (f n) else 0
 def oscArray (f : ℝ → ℝ) (a b D j n : ℕ) := oscMask f a b (n+j*D)
 
-theorem osc_norm (x : ℝ) : ‖osc x‖ = 1 := Complex.norm_exp_ofReal_mul_I x
+theorem osc_norm (x : ℝ) : ‖oscExp x‖ = 1 := Complex.norm_exp_ofReal_mul_I x
 
-theorem osc_diff_eq (x y : ℝ) : osc x * conj (osc y) = osc (x-y) := by
-  rw [osc,osc,osc,← Complex.exp_conj,map_mul,Complex.conj_ofReal,Complex.conj_I,
+theorem osc_diff_eq (x y : ℝ) : oscExp x * conj (oscExp y) = oscExp (x-y) := by
+  rw [oscExp,oscExp,oscExp,← Complex.exp_conj,map_mul,Complex.conj_ofReal,Complex.conj_I,
     ← Complex.exp_add,Complex.ofReal_sub]
   congr 1
   ring
@@ -7968,7 +7969,7 @@ theorem osc_same {N a b D H : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D ≤
     ∑ n ∈ range (2*N), oscArray f a b D j n = oscSum f a b := by
   have h1 := (Nat.mul_le_mul_right D hj.le).trans (hd.trans ha)
   unfold oscArray
-  rw [osc_mask_sum h1 hb _ (fun n hn => by simp [oscMask,hn])]
+  rw [osc_mask_sum h1 hb (oscMask f a b) (fun n hn => if_neg hn)]
   exact sum_congr rfl fun n hn => if_pos hn
 
 theorem osc_pair_eq {N a b D H : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D ≤ N)
@@ -7982,8 +7983,8 @@ theorem osc_pair_eq {N a b D H : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D 
   have hv (n : ℕ) (hn : n ∉ Ico a (b-d)) : v n = 0 := by
     by_cases h : n ∈ Ico a b
     · have h' : n+d ∉ Ico a b := by simp only [mem_Ico] at h hn ⊢; omega
-      simp [v,oscMask,h']
-    simp [v,oscMask,h]
+      simp only [v,oscMask,if_neg h',map_zero,mul_zero]
+    simp only [v,oscMask,if_neg h,zero_mul]
   have he : k*D=j*D+d := by
     unfold d
     rw [← Nat.add_mul,Nat.add_sub_of_le hk]
@@ -7995,7 +7996,7 @@ theorem osc_pair_eq {N a b D H : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D 
   refine sum_congr rfl fun n hn => ?_
   have hh : n ∈ Ico a b := by simp only [mem_Ico] at hn ⊢;omega
   have hh' : n+d ∈ Ico a b := by simp only [mem_Ico] at hn ⊢;omega
-  change v n = osc (oscDiff f d n)
+  change v n = oscExp (oscDiff f d n)
   simp only [v,oscMask,if_pos hh,if_pos hh',osc_diff_eq,oscDiff,Nat.cast_add]
 
 theorem osc_diag {N a b D H : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D ≤ N)
@@ -8027,7 +8028,7 @@ theorem osc_step {N H : ℕ} {S y : ℝ} (hN : 0 < N) (hy : 0 < y)
     refine h.trans ?_
     calc
       _ ≤ 2*(N:ℝ) * (H*(H*(N/(8*y^2))+H*(N/(8*y^2)))) := by gcongr
-      _ = (H:ℝ)^2 * ((N:ℝ)/y)^2 / 2 := by field_simp
+      _ = (H:ℝ)^2 * ((N:ℝ)/y)^2 / 2 := by field_simp;norm_num
       _ ≤ _ := half_le_self (by positivity)
   exact (pow_le_pow_iff_left₀ hS (by positivity) (by decide : (2:ℕ) ≠ 0)).mp
     (le_of_mul_le_mul_left h2 (by positivity))
@@ -8045,14 +8046,14 @@ theorem osc_reduce {N a b D H : ℕ} {y : ℝ} (hN : 0 < N)
   exact off _ (by omega) (by omega)
 
 theorem osc_unit {x u : ℝ} (hu : 0 ≤ u) (hu' : u ≤ 1) :
-    ‖osc (x+u) - osc x - u * (osc x * Complex.I)‖ ≤ u^2 := by
+    ‖oscExp (x+u) - oscExp x - u * (oscExp x * Complex.I)‖ ≤ u^2 := by
   have hn : ‖(u:ℂ)*Complex.I‖ = u := by
     rw [norm_mul,Complex.norm_I,mul_one,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hu]
   have he := Complex.norm_exp_sub_one_sub_id_le (hn.le.trans hu')
   rw [hn] at he
-  have h : osc (x+u) - osc x - u * (osc x * Complex.I) =
-      osc x * (Complex.exp ((u:ℂ)*Complex.I)-1-(u:ℂ)*Complex.I) := by
-    rw [osc,Complex.ofReal_add,add_mul,Complex.exp_add,osc]
+  have h : oscExp (x+u) - oscExp x - u * (oscExp x * Complex.I) =
+      oscExp x * (Complex.exp ((u:ℂ)*Complex.I)-1-(u:ℂ)*Complex.I) := by
+    rw [oscExp,Complex.ofReal_add,add_mul,Complex.exp_add,oscExp]
     ring
   rw [h,norm_mul,osc_norm,one_mul]
   exact he
@@ -8070,18 +8071,18 @@ def oscInc (f : ℝ → ℝ) (n : ℕ) := f ((n+1:ℕ):ℝ) - f (n:ℝ)
 
 theorem osc_err {f : ℝ → ℝ} {n : ℕ} (hu : 0 < oscInc f n)
     (hu' : oscInc f n ≤ 1) :
-    ‖osc (f n)*Complex.I -
-        (osc (f ((n+1:ℕ):ℝ))-osc (f n)) * (((oscInc f n)⁻¹:ℝ):ℂ)‖ ≤ oscInc f n := by
+    ‖oscExp (f n)*Complex.I -
+        (oscExp (f ((n+1:ℕ):ℝ))-oscExp (f n)) * (((oscInc f n)⁻¹:ℝ):ℂ)‖ ≤ oscInc f n := by
   let u := oscInc f n
   have he : f n + u = f ((n+1:ℕ):ℝ) := by unfold u oscInc;ring
   have hh := osc_unit (x := f n) hu.le hu'
-  change ‖osc (f n+u) - _ - _‖ ≤ _ at hh
+  change ‖oscExp (f n+u) - _ - _‖ ≤ _ at hh
   rw [he] at hh
   have hp : 0 < u := hu
   have hn : (u:ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hp.ne'
-  have hid : osc (f n)*Complex.I -
-      (osc (f ((n+1:ℕ):ℝ))-osc (f n)) * ((u⁻¹:ℝ):ℂ) =
-      -((osc (f ((n+1:ℕ):ℝ))-osc (f n) - u*(osc (f n)*Complex.I)) * ((u⁻¹:ℝ):ℂ)) := by
+  have hid : oscExp (f n)*Complex.I -
+      (oscExp (f ((n+1:ℕ):ℝ))-oscExp (f n)) * ((u⁻¹:ℝ):ℂ) =
+      -((oscExp (f ((n+1:ℕ):ℝ))-oscExp (f n) - u*(oscExp (f n)*Complex.I)) * ((u⁻¹:ℝ):ℂ)) := by
     rw [Complex.ofReal_inv]
     field_simp
     ring
@@ -8094,7 +8095,7 @@ theorem osc_first_aux (f : ℝ → ℝ) (a b : ℕ) (hab : a ≤ b)
     {V U : ℝ} (hV : 0 ≤ V) (hU : U ≤ 1)
     (hp : ∀ n ∈ Ico a b, 0 < oscInc f n ∧ oscInc f n ≤ U ∧ (oscInc f n)⁻¹ ≤ V)
     (hd : ∀ n ∈ Ico a b, ∀ m ∈ Ico a b, n ≤ m → oscInc f m ≤ oscInc f n) :
-    ‖oscSum f a b * Complex.I - osc (f b)*V‖ ≤ V + ((b:ℝ)-a)*U := by
+    ‖oscSum f a b * Complex.I - oscExp (f b)*V‖ ≤ V + ((b:ℝ)-a)*U := by
   induction b,hab using Nat.le_induction generalizing V with
   | base => simp [oscSum,osc_norm,abs_of_nonneg hV]
   | succ b hab ih =>
@@ -8107,14 +8108,14 @@ theorem osc_first_aux (f : ℝ → ℝ) (a b : ℕ) (hab : a ≤ b)
     have hprev := ih hv.le (fun n hn => ⟨(hp n (inc n hn)).1,(hp n (inc n hn)).2.1,
       (inv_anti₀ ht (hd n (inc n hn) b (mem_Ico.mpr ⟨hab,by omega⟩) (mem_Ico.mp hn).2.le))⟩)
       (fun n hn m hm => hd n (inc n hn) m (inc m hm))
-    have hrem : ‖osc (f ((b+1:ℕ):ℝ)) * ((v:ℂ)-V)‖ = V-v := by
+    have hrem : ‖oscExp (f ((b+1:ℕ):ℝ)) * ((v:ℂ)-(V:ℂ))‖ = V-v := by
       rw [norm_mul,osc_norm,one_mul,← Complex.ofReal_sub,Complex.norm_real,Real.norm_eq_abs,
         abs_of_nonpos (sub_nonpos.mpr hv'),neg_sub]
     have herr := (osc_err ht (ht'.trans hU)).trans ht'
-    have he : oscSum f a (b+1) * Complex.I - osc (f ((b+1:ℕ):ℝ))*V =
-        (oscSum f a b * Complex.I - osc (f b)*v) +
-        (osc (f b)*Complex.I - (osc (f ((b+1:ℕ):ℝ))-osc (f b))*v) +
-        osc (f ((b+1:ℕ):ℝ))*((v:ℂ)-V) := by
+    have he : oscSum f a (b+1) * Complex.I - oscExp (f ((b+1:ℕ):ℝ))*V =
+        (oscSum f a b * Complex.I - oscExp (f b)*v) +
+        (oscExp (f b)*Complex.I - (oscExp (f ((b+1:ℕ):ℝ))-oscExp (f b))*v) +
+        oscExp (f ((b+1:ℕ):ℝ))*((v:ℂ)-(V:ℂ)) := by
       rw [oscSum,sum_Ico_succ_top hab,oscSum];ring
     rw [he]
     refine (norm_add_le _ _).trans ((add_le_add ((norm_add_le _ _).trans
@@ -8128,12 +8129,286 @@ theorem osc_first (f : ℝ → ℝ) (a b : ℕ) (hab : a ≤ b)
     (hd : ∀ n ∈ Ico a b, ∀ m ∈ Ico a b, n ≤ m → oscInc f m ≤ oscInc f n) :
     ‖oscSum f a b‖ ≤ 2*V + ((b:ℝ)-a)*U := by
   have he := osc_first_aux f a b hab hV hU hp hd
-  have hh := norm_sub_norm_le (oscSum f a b * Complex.I) (osc (f b)*V)
+  have hh := norm_sub_norm_le (oscSum f a b * Complex.I) (oscExp (f b)*V)
   rw [norm_mul,norm_mul,Complex.norm_I,mul_one,osc_norm,one_mul,Complex.norm_real,
     Real.norm_eq_abs,abs_of_nonneg hV] at hh
   linarith
 
 #print axioms osc_err
 #print axioms osc_first
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+structure OscProfile (N a b k : ℕ) (T C : ℝ) (f : ℝ → ℝ)
+    (p : ℕ → ℝ → ℝ) : Prop where
+  first : ∀ x : ℝ, 0 < x → HasDerivAt f (p 0 x) x
+  step : ∀ j : ℕ, ∀ x : ℝ, 0 < x → HasDerivAt (p j) (-p (j+1) x) x
+  size : ∀ j : ℕ, j ≤ k+1 → ∀ x : ℝ, a ≤ x → x ≤ b →
+    T ≤ C*(N:ℝ)^(j+1)*p j x ∧ (N:ℝ)^(j+1)*p j x ≤ C*T
+
+theorem osc_mvt {g p : ℝ → ℝ} (hg : ∀ x : ℝ, 0 < x → HasDerivAt g (p x) x)
+    {x d : ℝ} (hx : 0 < x) (hd : 0 < d) :
+    ∃ y : ℝ, x < y ∧ y < x+d ∧ g (x+d)-g x = p y*d := by
+  obtain ⟨y,hy,he⟩ := exists_hasDerivAt_eq_slope g p (by linarith : x < x+d)
+    (fun u hu => (hg u (hx.trans_le hu.1)).continuousAt.continuousWithinAt)
+    (fun u hu => hg u (hx.trans hu.1))
+  rw [add_sub_cancel_left,eq_div_iff hd.ne'] at he
+  exact ⟨y,hy.1,hy.2,he.symm⟩
+
+theorem OscProfile.delta {N a b k : ℕ} {T C : ℝ} {f : ℝ → ℝ} {p : ℕ → ℝ → ℝ}
+    (h : OscProfile N a b (k+1) T C f p) (hN : 0 < N) (ha : N ≤ a)
+    {d : ℕ} (hd : 0 < d) :
+    OscProfile N a (b-d) k (T*d/N) C (oscDiff f d) (fun j => oscDiff (p j) d) := by
+  have hd' : 0 < (d:ℝ) := by exact_mod_cast hd
+  have hN' : 0 < (N:ℝ) := by exact_mod_cast hN
+  refine ⟨?_,?_,?_⟩
+  · intro x hx
+    exact (h.first x hx).sub (by simpa [Function.comp_def] using
+      (h.first (x+d) (by positivity)).comp x ((hasDerivAt_id' x).add_const (d:ℝ)))
+  · intro j x hx
+    have he : -oscDiff (p (j+1)) d x = -p (j+1) x - -p (j+1) (x+d) := by
+      unfold oscDiff;ring
+    rw [he]
+    exact (h.step j x hx).sub (by simpa [Function.comp_def] using
+      (h.step j (x+d) (by positivity)).comp x ((hasDerivAt_id' x).add_const (d:ℝ)))
+  · intro j hj x hx hx'
+    have hx0 := hN'.trans_le ((Nat.cast_le.mpr ha).trans hx)
+    have hdb : d ≤ b := by
+      by_contra! hn
+      rw [Nat.sub_eq_zero_of_le hn.le,Nat.cast_zero] at hx'
+      linarith
+    rw [Nat.cast_sub hdb] at hx'
+    obtain ⟨y,hy,hy',he⟩ := osc_mvt (g := p j) (p := fun t => -p (j+1) t)
+      (h.step j) hx0 hd'
+    obtain ⟨h1,h2⟩ := h.size (j+1) (by omega) y (by linarith) (by linarith)
+    have ht : oscDiff (p j) d x = p (j+1) y * d := by unfold oscDiff;linarith
+    rw [ht,div_le_iff₀ hN',← mul_div_assoc,le_div_iff₀ hN']
+    rw [pow_succ (N:ℝ) (j+1)] at h1 h2
+    constructor
+    · linarith only [mul_le_mul_of_nonneg_right h1 hd'.le]
+    · linarith only [mul_le_mul_of_nonneg_right h2 hd'.le]
+
+theorem OscProfile.lower {N a b k : ℕ} {T C : ℝ} {f : ℝ → ℝ} {p : ℕ → ℝ → ℝ}
+    (h : OscProfile N a b k T C f p) (hN : 0 < N) (hT : 0 < T) (hC : 0 < C)
+    {j : ℕ} (hj : j ≤ k+1) {x : ℝ} (hx : a ≤ x) (hx' : x ≤ b) :
+    0 < p j x := by
+  exact pos_of_mul_pos_right (hT.trans_le (h.size j hj x hx hx').1) (by positivity)
+
+#print axioms OscProfile.delta
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+theorem OscProfile.sample {N a b k : ℕ} {T C : ℝ} {f : ℝ → ℝ} {p : ℕ → ℝ → ℝ}
+    (h : OscProfile N a b k T C f p) (hN : 0 < N) (ha : N ≤ a)
+    {n : ℕ} (hn : n ∈ Ico a b) : ∃ x : ℝ, n < x ∧ x < n+1 ∧
+    a ≤ x ∧ x ≤ b ∧ oscInc f n = p 0 x := by
+  obtain ⟨hl,hr⟩ := mem_Ico.mp hn
+  have hx : 0 < (n:ℝ) := by exact_mod_cast (hN.trans_le (ha.trans hl))
+  obtain ⟨x,hx1,hx2,he⟩ := osc_mvt h.first hx zero_lt_one
+  refine ⟨x,hx1,hx2,(Nat.cast_le.mpr hl).trans hx1.le,hx2.le.trans ?_,?_⟩
+  · exact_mod_cast (show n+1 ≤ b from hr)
+  · simpa only [oscInc,Nat.cast_succ,mul_one] using he
+
+theorem OscProfile.slope {N a b k : ℕ} {T C : ℝ} {f : ℝ → ℝ} {p : ℕ → ℝ → ℝ}
+    (h : OscProfile N a b k T C f p) (hN : 0 < N) (ha : N ≤ a)
+    (hT : 0 < T) (hC : 0 < C) :
+    ∀ n ∈ Ico a b, 0 < oscInc f n ∧ oscInc f n ≤ C*T/N ∧
+      (oscInc f n)⁻¹ ≤ C*N/T := by
+  intro n hn
+  obtain ⟨x,_,_,hl,hr,he⟩ := h.sample hN ha hn
+  have hp := h.lower hN hT hC (show 0 ≤ k+1 by omega) hl hr
+  obtain ⟨hu,hv⟩ := h.size 0 (by omega) x hl hr
+  norm_num at hu hv
+  rw [he]
+  refine ⟨hp,(le_div_iff₀ (by positivity : 0 < (N:ℝ))).mpr (by linarith),?_⟩
+  rw [inv_le_iff_one_le_mul₀ hp,← mul_div_assoc,le_div_iff₀ hT]
+  linarith
+
+theorem OscProfile.anti {N a b k : ℕ} {T C : ℝ} {f : ℝ → ℝ} {p : ℕ → ℝ → ℝ}
+    (h : OscProfile N a b k T C f p) (hN : 0 < N) (ha : N ≤ a) (hT : 0 < T)
+    (hC : 0 < C) :
+    ∀ n ∈ Ico a b, ∀ m ∈ Ico a b, n ≤ m → oscInc f m ≤ oscInc f n := by
+  intro n hn m hm hnm
+  rcases hnm.eq_or_lt with rfl|hlt
+  · exact le_rfl
+  obtain ⟨x,hx,hx',hl,_,h1⟩ := h.sample hN ha hn
+  obtain ⟨y,hy,_,_,hr,h2⟩ := h.sample hN ha hm
+  have hxy : x < y := hx'.trans ((by exact_mod_cast (show n+1 ≤ m from hlt) : (n:ℝ)+1 ≤ m).trans_lt hy)
+  have hx0 : 0 < x := (Nat.cast_nonneg _).trans_lt hx
+  obtain ⟨z,hz,hz',he⟩ := osc_mvt (g := p 0) (p := fun t => -p 1 t) (h.step 0)
+    hx0 (sub_pos.mpr hxy)
+  rw [show x+(y-x) = y by ring] at hz' he
+  have hp := h.lower hN hT hC (show 1 ≤ k+1 by omega) (hl.trans hz.le) (hz'.le.trans hr)
+  rw [h2,h1]
+  exact sub_nonpos.mp (he.le.trans (mul_nonpos_of_nonpos_of_nonneg
+    (neg_nonpos.mpr hp.le) (sub_nonneg.mpr hxy.le)))
+
+theorem OscProfile.short {N a b k : ℕ} {T C : ℝ} {f : ℝ → ℝ} {p : ℕ → ℝ → ℝ}
+    (h : OscProfile N a b k T C f p) (hN : 0 < N) (ha : N ≤ a)
+    (hb : b ≤ 2*N) (hab : a ≤ b) (hT : 0 < T) (hC : 0 < C) (hu : C*T ≤ N) :
+    ‖oscSum f a b‖ ≤ 2*(C*N/T) + C*T := by
+  have ht : C*T/N ≤ 1 := (div_le_one (by positivity)).mpr hu
+  refine (osc_first f a b hab (by positivity) ht (h.slope hN ha hT hC)
+    (h.anti hN ha hT hC)).trans (add_le_add (le_refl _) ?_)
+  have h1 : (b:ℝ)-a ≤ N := by
+    have h2 : (b:ℝ) ≤ 2*N := by exact_mod_cast hb
+    linarith [Nat.cast_le (α := ℝ) |>.mpr ha]
+  exact (mul_le_mul_of_nonneg_right h1 (by positivity : 0 ≤ C*T/N)).trans_eq
+    (mul_div_cancel₀ _ (by positivity : (N:ℝ) ≠ 0))
+
+#print axioms OscProfile.short
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+theorem osc_base {N : ℕ} {C x T y : ℝ} (hx : 4 ≤ x) (hN : x^16 = (N:ℝ))
+    (hC : 0 < C) (hCx : C ≤ x) (hy : 0 < y) (hy' : y ≤ x)
+    (hL : x^4 ≤ T) (hU : T ≤ x^8) :
+    C*T ≤ N ∧ 2*(C*N/T) + C*T ≤ (N:ℝ)/y := by
+  have hx0 : 0 < x := by linarith
+  have hx1 : 1 ≤ x := by linarith
+  have hT : 0 < T := lt_of_lt_of_le (by positivity) hL
+  have h1 : C*T ≤ (N:ℝ) := by
+    rw [← hN]
+    calc
+      _ ≤ x*x^8 := by gcongr
+      _ = x^9 := by ring
+      _ ≤ _ := pow_le_pow_right₀ hx1 (by omega)
+  refine ⟨h1,?_⟩
+  have h2 : 4*C*y ≤ T := by
+    calc
+      _ ≤ x*x*x := by gcongr
+      _ = x^3 := by ring
+      _ ≤ x^4 := pow_le_pow_right₀ hx1 (by omega)
+      _ ≤ _ := hL
+  have h3 : 2*C*T*y ≤ N := by
+    rw [← hN]
+    calc
+      _ ≤ x*x*x^8*x := by gcongr;linarith
+      _ = x^11 := by ring
+      _ ≤ _ := pow_le_pow_right₀ hx1 (by omega)
+  have h4 : 2*(C*N/T) ≤ (N:ℝ)/y/2 := by
+    field_simp
+    linarith only [mul_le_mul_of_nonneg_right h2 (Nat.cast_nonneg (α := ℝ) N),h2]
+  have h5 : C*T ≤ (N:ℝ)/y/2 := by field_simp;linarith
+  linarith
+
+theorem osc_grid {N : ℕ} {x : ℝ} (hx : 4 ≤ x) (hN : x^16 = (N:ℝ)) :
+    ∃ H D : ℕ, x ≤ H ∧ H*D ≤ N ∧
+      ∀ j : ℕ, 1 ≤ j → j ≤ H → x^12 ≤ ((j*D:ℕ):ℝ) ∧ ((j*D:ℕ):ℝ) ≤ x^14 := by
+  have hx1 : 1 ≤ x := by linarith
+  have hx0 : 0 < x := by linarith
+  let H := ⌈x⌉₊
+  let D := ⌈x^12⌉₊
+  have hh : x ≤ H := Nat.le_ceil _
+  have hd : x^12 ≤ D := Nat.le_ceil _
+  have hh' : (H:ℝ) ≤ 2*x := by unfold H;linarith [Nat.ceil_lt_add_one hx0.le]
+  have hd' : (D:ℝ) ≤ 2*x^12 := by
+    unfold D
+    linarith [Nat.ceil_lt_add_one (pow_nonneg hx0.le 12),
+      show 1 ≤ x^12 from one_le_pow₀ hx1]
+  have hu : ((H*D:ℕ):ℝ) ≤ x^14 := by
+    rw [Nat.cast_mul]
+    calc
+      _ ≤ 2*x*(2*x^12) := by gcongr
+      _ = 4*x^13 := by ring
+      _ ≤ x*x^13 := by gcongr
+      _ = _ := by ring
+  have hb : ((H*D:ℕ):ℝ) ≤ N :=
+    hu.trans ((pow_le_pow_right₀ hx1 (show 14 ≤ 16 by omega)).trans_eq hN)
+  refine ⟨H,D,hh,by exact_mod_cast hb,fun j hj hj' => ⟨hd.trans ?_,le_trans ?_ hu⟩⟩
+  · exact_mod_cast (show D ≤ j*D by simpa using Nat.mul_le_mul_right D hj)
+  · exact_mod_cast Nat.mul_le_mul_right D hj'
+
+theorem osc_frequency {N k d : ℕ} {x T : ℝ} (hx : 4 ≤ x) (hN : x^16 = (N:ℝ))
+    (hL : x^8 < T) (hU : T ≤ x^(8+(k+1))) (hl : x^12 ≤ d) (hu : (d:ℝ) ≤ x^14) :
+    x^4 ≤ T*d/N ∧ T*d/N ≤ x^(8+k) := by
+  have hx1 : 1 ≤ x := by linarith
+  have hx0 : 0 < x := by linarith
+  have hT : 0 < T := lt_trans (by positivity) hL
+  rw [← hN,le_div_iff₀ (by positivity),div_le_iff₀ (by positivity)]
+  constructor
+  · exact (show x^4*x^16=x^8*x^12 by ring).le.trans (mul_le_mul hL.le hl
+      (by positivity) hT.le)
+  · refine (mul_le_mul hU hu (by positivity) (by positivity)).trans ?_
+    rw [← pow_add,← pow_add]
+    exact pow_le_pow_right₀ hx1 (by omega)
+
+#print axioms osc_base
+#print axioms osc_grid
+#print axioms osc_frequency
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+theorem osc_induct (k : ℕ) {N : ℕ} {C x : ℝ} (hx : 4 ≤ x) (hN : x^16 = (N:ℝ))
+    (hC : 0 < C) (hCx : C ≤ x)
+    {a b : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) {T y : ℝ}
+    {f : ℝ → ℝ} {p : ℕ → ℝ → ℝ} (h : OscProfile N a b k T C f p)
+    (hy : 2 ≤ y) (hy' : y^(6^k) ≤ x) (hL : x^4 ≤ T) (hU : T ≤ x^(8+k)) :
+    ‖oscSum f a b‖ ≤ (N:ℝ)/y := by
+  have hx0 : 0 < x := by linarith
+  have hNp : 0 < N := by
+    have ht : (0:ℝ) < N := by rw [← hN]; positivity
+    exact_mod_cast ht
+  induction k generalizing a b T y f p with
+  | zero =>
+    by_cases he : a ≤ b
+    · have hy0 : 0 < y := by linarith
+      simp only [pow_zero,pow_one] at hy'
+      obtain ⟨hc,hb'⟩ := osc_base hx hN hC hCx hy0 hy' hL hU
+      exact (h.short hNp ha hb he (lt_of_lt_of_le (by positivity) hL) hC hc).trans hb'
+    · have hy0 : 0 < y := by linarith
+      rw [oscSum,Ico_eq_empty_of_le (le_of_not_ge he),sum_empty,norm_zero]
+      positivity
+  | succ k ih =>
+    have hy0 : 0 < y := by linarith
+    have hy1 : 1 ≤ y := by linarith
+    have hyx : y ≤ x := by
+      refine le_trans ?_ hy'
+      simpa only [pow_one] using pow_le_pow_right₀ hy1
+        (show 1 ≤ 6^(k+1) from one_le_pow₀ (by decide))
+    by_cases he : T ≤ x^8
+    · by_cases hab : a ≤ b
+      · obtain ⟨hc,hb'⟩ := osc_base hx hN hC hCx hy0 hyx hL he
+        exact (h.short hNp ha hb hab (lt_of_lt_of_le (by positivity) hL) hC hc).trans hb'
+      · rw [oscSum,Ico_eq_empty_of_le (le_of_not_ge hab),sum_empty,norm_zero]
+        positivity
+    have hz : 2 ≤ 8*y^2 := by nlinarith
+    have hz' : (8*y^2)^(6^k) ≤ x := by
+      have ht : 8*y^2 ≤ y^6 := by
+        have h4 := pow_le_pow_left₀ (by norm_num) hy 4
+        nlinarith [mul_le_mul_of_nonneg_right h4 (sq_nonneg y)]
+      refine (pow_le_pow_left₀ (by positivity) ht (6^k)).trans ?_
+      rw [← pow_mul,← pow_succ']
+      exact hy'
+    have hz0 : 8*y^2 ≤ x := by
+      refine le_trans ?_ hz'
+      simpa only [pow_one] using pow_le_pow_right₀ (by linarith : 1 ≤ 8*y^2)
+        (show 1 ≤ 6^k from one_le_pow₀ (by decide))
+    obtain ⟨H,D,hH,hd,hg⟩ := osc_grid hx hN
+    refine osc_reduce hNp ha hb hd hy0 (hz0.trans hH) f ?_
+    intro j hj hj'
+    obtain ⟨hl,hu⟩ := hg j hj hj'
+    have hd' : 0 < j*D := Nat.cast_pos (α := ℝ) |>.mp
+      (lt_of_lt_of_le (by positivity) hl)
+    obtain ⟨ht,ht'⟩ := osc_frequency hx hN (lt_of_not_ge he) hU hl hu
+    exact ih ha ((Nat.sub_le _ _).trans hb) (h.delta hNp ha hd') hz hz' ht ht'
+
+#print axioms osc_induct
 end RoundTwo
 end
