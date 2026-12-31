@@ -12433,3 +12433,815 @@ end Moment
 #print axioms Moment.shifted_error
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {a b N M : ℕ}
+
+def displaced (T : ℝ) (a b k : ℕ) : ℂ :=
+  ∑ n ∈ Ico a b, (fun m : ℕ => logarithmic T m) (n+k)
+
+theorem bridge_sum (T : ℝ) (a b : ℕ) :
+    displaced T a b 0 = oscSum (fun u => -T * Real.log u) a b := by
+  simp only [displaced,oscSum,logarithmic,Nat.add_zero]
+
+theorem edge_segment (T : ℝ) (a k : ℕ) :
+    ‖∑ n ∈ Ico a (a+k), logarithmic T n‖ ≤ k := by
+  refine (norm_sum_le _ _).trans ?_
+  simp [logarithmic,osc_norm]
+
+theorem edge_cost (T : ℝ) (a b k : ℕ) :
+    ‖displaced T a b 0 - displaced T a b k‖ ≤ 2*(k:ℝ) := by
+  by_cases h : a ≤ b
+  · have he : displaced T a b 0 - displaced T a b k =
+        (∑ n ∈ Ico a (a+k), logarithmic T n) - ∑ n ∈ Ico b (b+k), logarithmic T n := by
+      let f := fun n : ℕ => logarithmic T n
+      change (∑ n ∈ Ico a b, f (n+0)) - (∑ n ∈ Ico a b, f (n+k)) =
+        (∑ n ∈ Ico a (a+k), f n) - ∑ n ∈ Ico b (b+k), f n
+      simp only [Nat.add_zero]
+      rw [sum_Ico_add',sum_Ico_eq_sub f h,sum_Ico_eq_sub f (Nat.add_le_add_right h k),
+        sum_Ico_eq_sub f (Nat.le_add_right a k),sum_Ico_eq_sub f (Nat.le_add_right b k)]
+      ring
+    rw [he,two_mul]
+    exact (norm_sub_le _ _).trans (add_le_add (edge_segment T a k) (edge_segment T b k))
+  have hh : Ico a b = ∅ := Ico_eq_empty_of_le (le_of_not_ge h)
+  simp only [displaced,hh,sum_empty,sub_zero,norm_zero]
+  positivity
+
+theorem change_order (T : ℝ) (a b M : ℕ) :
+    ∑ u ∈ range M, ∑ v ∈ range M, displaced T a b (u*v) =
+      ∑ n ∈ Ico a b, shifted M T n := by
+  simp only [displaced,Nat.cast_add,Nat.cast_mul,shifted]
+  conv_rhs => rw [sum_comm]
+  exact sum_congr rfl fun _ _ => sum_comm
+
+theorem displace_estimate (T : ℝ) (a b M : ℕ) :
+    ‖(M:ℂ)^2 * displaced T a b 0 - ∑ n ∈ Ico a b, shifted M T n‖ ≤
+      (M:ℝ)^2*(2*(M:ℝ)^2) := by
+  have he : (M:ℂ)^2 * displaced T a b 0 =
+      ∑ _ ∈ range M, ∑ _ ∈ range M, displaced T a b 0 := by
+    rw [sum_const,sum_const,nsmul_eq_mul,nsmul_eq_mul,card_range,sq, mul_assoc]
+  rw [he,← change_order,← sum_sub_distrib]
+  refine (norm_sum_le _ _).trans ?_
+  have hi (u v : ℕ) (hu : u ∈ range M) (hv : v ∈ range M) :
+      ‖displaced T a b 0 - displaced T a b (u*v)‖ ≤ 2*(M:ℝ)^2 := by
+    refine (edge_cost _ _ _ _).trans ?_
+    rw [Nat.cast_mul,sq]
+    have := mem_range.mp hu
+    have := mem_range.mp hv
+    gcongr
+  have hj (u : ℕ) (hu : u ∈ range M) :
+      ‖(∑ _ ∈ range M, displaced T a b 0) - ∑ v ∈ range M, displaced T a b (u*v)‖ ≤
+        M*(2*(M:ℝ)^2) := by
+    rw [← sum_sub_distrib]
+    refine (norm_sum_le _ _).trans ((sum_le_sum (fun v hv => hi u v hu hv)).trans ?_)
+    rw [sum_const,nsmul_eq_mul,card_range]
+  refine (sum_le_sum hj).trans ?_
+  rw [sum_const,nsmul_eq_mul,card_range,sq (M:ℝ),mul_assoc]
+
+end Moment
+
+#print axioms Moment.edge_segment
+#print axioms Moment.edge_cost
+#print axioms Moment.change_order
+#print axioms Moment.displace_estimate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {a c M N b : ℕ} {T y : ℝ}
+
+theorem sum_estimate {R : ℝ} (ha : N ≤ a) (hc : c ≤ 2*N) (M : ℕ) (T : ℝ)
+    (hr : 0 ≤ R) (h : ∀ n ∈ Ico a c, ‖shifted M T n‖ ≤ R) :
+    (M:ℝ)^2 * ‖oscSum (fun u => -T * Real.log u) a c‖ ≤
+      (M:ℝ)^2*(2*(M:ℝ)^2) + N*R := by
+  have hv : ‖∑ n ∈ Ico a c, shifted M T n‖ ≤ N*R := by
+    refine (norm_sum_le _ _).trans ((sum_le_sum h).trans ?_)
+    rw [sum_const,nsmul_eq_mul,Nat.card_Ico]
+    exact mul_le_mul_of_nonneg_right (by exact_mod_cast (show c-a ≤ N by omega)) hr
+  have he := (norm_add_le ((M:ℂ)^2 * displaced T a c 0 - ∑ n ∈ Ico a c, shifted M T n)
+    (∑ n ∈ Ico a c, shifted M T n)).trans (add_le_add (displace_estimate T a c M) hv)
+  rwa [sub_add_cancel,norm_mul,norm_pow,Complex.norm_natCast,bridge_sum] at he
+
+theorem transfer {m n z : ℝ} (hm : 1 ≤ m) (hn : m^4 ≤ n) (hy : 8 ≤ y) (hy' : y^2 ≤ m)
+    (h : m^2*z ≤ m^2*(2*m^2)+n*(m^2/y^2+2*m)) : z ≤ n/y := by
+  have hm0 : 0 < m := by linarith
+  have hy0 : 0 < y := by linarith
+  have hn0 : 0 < n := lt_of_lt_of_le (by positivity) hn
+  have h1 : m^2*(2*m^2) ≤ n*(2*m) := by
+    calc
+      _ = m^4*2 := by ring
+      _ ≤ n*(2*m) := by gcongr;linarith
+  have h2 : 4*m ≤ 4*(m^2/y^2) := by
+    rw [← mul_div_assoc,le_div_iff₀ (by positivity)]
+    nlinarith only [mul_le_mul_of_nonneg_left hy' hm0.le]
+  refine le_of_mul_le_mul_left ?_ (sq_pos_of_pos hm0)
+  refine h.trans ?_
+  calc
+    _ ≤ n*(2*m) + n*(m^2/y^2+2*m) := by gcongr
+    _ = n * (m^2/y^2+4*m) := by ring
+    _ ≤ n * (m^2/y^2+4*(m^2/y^2)) := by gcongr
+    _ = m^2*(n/y)*(5/y) := by field_simp;ring
+    _ ≤ _ := mul_le_of_le_one_right (by positivity) ((div_le_iff₀ hy0).mpr (by linarith))
+
+theorem osc_estimate (h : Large b M) (hn : M^4 ≤ N) (hn' : N ≤ (2*M)^4)
+    (ha : N ≤ a) (hc : c ≤ 2*N)
+    (hL : (M:ℝ)^(128*b) ≤ |T| * (M:ℝ)^128) (hU : |T| ≤ (M:ℝ)^(128*b))
+    (hy : 8 ≤ y) (hy' : y^2 ≤ M)
+    (hscale : (y^2)^(4*order (128*b)^2) ≤ (M:ℝ)^(12*b^2)) :
+    ‖oscSum (fun u => -T * Real.log u) a c‖ ≤ (N:ℝ)/y := by
+  have hd := large_degree h
+  have hs := (order_range hd).1
+  have hM := large_base h
+  have hyp : 0 < y := by linarith
+  have hm : 1 ≤ (M:ℝ) := by linarith
+  have hN : (M:ℝ)^4 ≤ N := by exact_mod_cast hn
+  apply transfer hm hN hy hy'
+  refine sum_estimate ha hc M T (by positivity) ?_
+  intro n hmem
+  rw [mem_Ico] at hmem
+  have hx : (M:ℝ)^4 ≤ n := by exact_mod_cast hn.trans (ha.trans hmem.1)
+  have hu : (n:ℝ) ≤ 32*(M:ℝ)^4 := by
+    have he : n ≤ 32*M^4 := by
+      refine (hmem.2.le.trans hc).trans ?_
+      rw [mul_pow] at hn'
+      norm_num at hn'
+      omega
+    exact_mod_cast he
+  refine (shifted_error (by linarith) hx hU).trans (add_le_add ?_ le_rfl)
+  rw [le_div_iff₀ (by positivity)]
+  have hv := bilinear_saving h hx hu hL hU
+  have hp : 4*order (128*b)^2 ≠ 0 := by positivity
+  apply (pow_le_pow_iff_left₀ (by positivity) (by positivity) hp).mp
+  rw [mul_pow]
+  exact (mul_le_mul_of_nonneg_left hscale (by positivity)).trans hv
+
+end Moment
+
+#print axioms Moment.sum_estimate
+#print axioms Moment.transfer
+#print axioms Moment.osc_estimate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {b K N M : ℕ} {T q : ℝ}
+
+def baseOrder : ℕ := 128*10^8
+
+theorem fifth (hm : 16 ≤ M) (hn' : N ≤ (2*M)^4) : (N:ℝ) ≤ (M:ℝ)^5 := by
+  have h : N ≤ M^5 := by
+    refine hn'.trans ?_
+    rw [mul_pow,pow_succ' M 4]
+    exact Nat.mul_le_mul_right _ hm
+  exact_mod_cast h
+
+theorem choose_band (hm : 16 ≤ M) (hn : M^4 ≤ N) (hn' : N ≤ (2*M)^4)
+    (ht : (N:ℝ)^baseOrder < |T|) (hT : |T| ≤ (N:ℝ)^K) :
+    ∃ b : ℕ, 10^8 ≤ b ∧ b ≤ K ∧
+      (M:ℝ)^(128*b) ≤ |T| * (M:ℝ)^128 ∧ |T| ≤ (M:ℝ)^(128*b) := by
+  have hm1 : 1 < (M:ℝ) := by exact_mod_cast (show 1 < M by omega)
+  have hm' : M ≤ N := (le_self_pow₀ (by omega : 1 ≤ M) (by decide : (4:ℕ) ≠ 0)).trans hn
+  have hn1 : 1 ≤ (N:ℝ) := by exact_mod_cast (show 1 ≤ N by omega)
+  have hn5 := fifth hm hn'
+  have h0 : 1 < (M:ℝ)^128 := one_lt_pow₀ hm1 (by decide)
+  obtain ⟨k,h1,h2⟩ := exists_nat_pow_near ((one_le_pow₀ hn1).trans ht.le) h0
+  rw [← pow_mul] at h1 h2
+  have h3 : (M:ℝ)^baseOrder < (M:ℝ)^(128*(k+1)) :=
+    (pow_le_pow_left₀ (by positivity) (by exact_mod_cast hm' : (M:ℝ) ≤ N) _).trans_lt
+      (ht.trans h2)
+  have h4 : (M:ℝ)^(128*k) ≤ (M:ℝ)^(5*K) := by
+    rw [pow_mul _ 5]
+    exact h1.trans (hT.trans (pow_le_pow_left₀ (by positivity) hn5 _))
+  have ha := (pow_lt_pow_iff_right₀ hm1).mp h3
+  have hb := (pow_le_pow_iff_right₀ hm1).mp h4
+  unfold baseOrder at ha
+  refine ⟨k+1,by omega,by omega,?_,h2.le⟩
+  rw [Nat.mul_succ,pow_add]
+  exact mul_le_mul_of_nonneg_right h1 (by positivity)
+
+theorem scale_order {A : ℝ} (hk : b ≤ K) (hA : 10^20 ≤ A) :
+    20*(↑(4*order (128*b)^2):ℝ) ≤ (↑(12*b^2):ℝ)*(A*(K:ℝ)^2) := by
+  have he : (b:ℝ) ≤ K := by exact_mod_cast hk
+  rw [order_value]
+  push_cast
+  calc
+    _ ≤ 12*(b:ℝ)^2*(10^20*(b:ℝ)^2) := by nlinarith only [show (0:ℝ) ≤ (b:ℝ)^4 by positivity]
+    _ ≤ _ := by gcongr
+
+theorem scale_base (hq : 32 ≤ q)
+    (hm : 16 ≤ M) (hn' : N ≤ (2*M)^4) :
+    ((N:ℝ)^(2*(1/q)))^2 ≤ M := by
+  have hn5 := fifth hm hn'
+  have h0 : 0 < q := by linarith
+  have hm1 : 1 ≤ (M:ℝ) := by exact_mod_cast (show 1 ≤ M by omega)
+  rw [← Real.rpow_mul_natCast (by positivity)]
+  refine (Real.rpow_le_rpow (by positivity) hn5 (by positivity)).trans ?_
+  rw [← Real.rpow_natCast_mul (by positivity)]
+  exact Real.rpow_le_self_of_one_le hm1 (by push_cast;field_simp;linarith)
+
+end Moment
+
+#print axioms Moment.choose_band
+#print axioms Moment.scale_order
+#print axioms Moment.scale_base
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {b K N M : ℕ} {A T q : ℝ}
+
+theorem scale_exponent (hq : 32 ≤ q) (hm : 16 ≤ M) (hn' : N ≤ (2*M)^4)
+    (h : 20*(↑(4*order (128*b)^2):ℝ) ≤ (↑(12*b^2):ℝ)*q) :
+    (((N:ℝ)^(2*(1/q)))^2)^(4*order (128*b)^2) ≤ (M:ℝ)^(12*b^2) := by
+  have h0 : 0 < q := by linarith
+  have hm1 : 1 ≤ (M:ℝ) := by exact_mod_cast (show 1 ≤ M by omega)
+  rw [← Real.rpow_mul_natCast (by positivity),← Real.rpow_mul_natCast (by positivity)]
+  refine (Real.rpow_le_rpow (by positivity) (fifth hm hn') (by positivity)).trans ?_
+  rw [← Real.rpow_natCast_mul (by positivity),← Real.rpow_natCast _ (12*b^2)]
+  apply Real.rpow_le_rpow_of_exponent_le hm1
+  rw [show (↑(5:ℕ):ℝ)*(2*(1/q)*(↑(2:ℕ):ℝ)*↑(4*order (128*b)^2)) =
+    20*(↑(4*order (128*b)^2):ℝ)/q by push_cast;ring]
+  exact (div_le_iff₀ h0).mpr h
+
+theorem high_sum (hM : height (128*K) ^ budget K ≤ M)
+    (hm : 16 ≤ M) (hn : M^4 ≤ N) (hn' : N ≤ (2*M)^4)
+    (ht : (N:ℝ)^baseOrder < |T|) (hT : |T| ≤ (N:ℝ)^K) {a c : ℕ} (ha : N ≤ a)
+    (hc : c ≤ 2*N) (hA : 10^20 ≤ A) (hq : 32 ≤ A*(K:ℝ)^2)
+    (hy : 8 ≤ (N:ℝ)^(2*(1/(A*(K:ℝ)^2)))) :
+    ‖oscSum (fun u => -T * Real.log u) a c‖ ≤ (N:ℝ)^((1:ℝ)-2*(1/(A*(K:ℝ)^2))) := by
+  obtain ⟨b,hb,hk,hL,hU⟩ := choose_band hm hn hn' ht hT
+  have h : Large b M := by
+    refine ⟨hb,le_trans ?_ hM⟩
+    unfold height budget
+    gcongr
+    omega
+  have h0 : 0 < (N:ℝ) := lt_of_lt_of_le (by positivity : (0:ℝ) < (M:ℝ)^4)
+    (by exact_mod_cast hn)
+  rw [Real.rpow_sub h0,Real.rpow_one]
+  exact osc_estimate h hn hn' ha hc hL hU hy (scale_base hq hm hn')
+    (scale_exponent hq hm hn' (scale_order hk hA))
+
+end Moment
+
+#print axioms Moment.scale_exponent
+#print axioms Moment.high_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {K N M : ℕ} {A : ℝ}
+
+def spanLog (K : ℕ) : ℝ := 1 + Real.log K
+def floorSize (K : ℕ) : ℝ := (K:ℝ)^2 * spanLog K
+
+theorem spanLog_ge (hk : 1 ≤ K) : 1 ≤ spanLog K :=
+  le_add_of_nonneg_right (Real.log_nonneg (by exact_mod_cast hk : (1:ℝ) ≤ K))
+
+theorem floorSize_ge (hk : 1 ≤ K) : 1 ≤ floorSize K :=
+  one_le_mul_of_one_le_of_one_le (one_le_pow₀ (by exact_mod_cast hk : (1:ℝ) ≤ K)) (spanLog_ge hk)
+
+theorem height_log (hk : 1 ≤ K) : Real.log (height (128*K)) ≤ 264*spanLog K := by
+  have hh : (height (128*K):ℝ) ≤ 264*K := by
+    exact_mod_cast (show height (128*K) ≤ 264*K by unfold height;omega)
+  refine (Real.log_le_log (by unfold height;positivity) hh).trans ?_
+  rw [Real.log_mul (by norm_num) (by positivity),spanLog]
+  linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 264),
+    Real.log_nonneg (by exact_mod_cast hk : (1:ℝ) ≤ K)]
+
+theorem factor_gate (hk : 1 ≤ K) (hn : 1 ≤ N) (hc : 10^26 * floorSize K ≤ Real.log N)
+    (hn' : N ≤ (2*M)^4) : 16 ≤ M ∧ height (128*K) ^ budget K ≤ M := by
+  have hp : 0 < (N:ℝ) := by exact_mod_cast (show 0 < N from hn)
+  have hm : 16 ≤ M := by
+    by_contra! hl
+    have he : (N:ℝ) ≤ (32:ℝ)^4 := by
+      exact_mod_cast hn'.trans (Nat.pow_le_pow_left (by omega : 2*M ≤ 32) 4)
+    have ht := Real.log_le_log hp he
+    rw [Real.log_pow] at ht
+    norm_num at ht
+    linarith [floorSize_ge hk,Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ)<32)]
+  refine ⟨hm,?_⟩
+  have hx := Real.log_le_log hp (fifth hm hn')
+  rw [Real.log_pow] at hx
+  norm_num at hx
+  have he : (height (128*K):ℝ)^budget K ≤ M := by
+    rw [← Real.log_le_log_iff (by unfold height;positivity) (by positivity),Real.log_pow]
+    have hz := mul_le_mul_of_nonneg_left (height_log hk)
+      (by positivity : (0:ℝ) ≤ (budget K:ℝ))
+    refine hz.trans ?_
+    unfold budget
+    push_cast
+    have hs := floorSize_ge hk
+    unfold floorSize at hc hs
+    linarith
+  exact_mod_cast he
+
+end Moment
+
+#print axioms Moment.spanLog_ge
+#print axioms Moment.floorSize_ge
+#print axioms Moment.height_log
+#print axioms Moment.factor_gate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {K N : ℕ} {A : ℝ}
+
+def sharpQ (A : ℝ) (K : ℕ) := A*(K:ℝ)^2
+
+theorem sharpQ_ge (hk : 1 ≤ K) (hA : 10^26 ≤ A) :
+    A ≤ sharpQ A K ∧ 32 ≤ sharpQ A K := by
+  have hh : A ≤ sharpQ A K :=
+    le_mul_of_one_le_right (by linarith) (one_le_pow₀ (by exact_mod_cast hk : (1:ℝ) ≤ K))
+  exact ⟨hh,by linarith⟩
+
+theorem gain_gate (hk : 1 ≤ K) (hA : 10^26 ≤ A) (hn : 1 ≤ N)
+    (hc : 10*A*floorSize K ≤ Real.log N) :
+    8 ≤ (N:ℝ)^(2*(1/sharpQ A K)) := by
+  have hp : 0 < (N:ℝ) := by exact_mod_cast (show 0 < N from hn)
+  have hq := (sharpQ_ge hk hA).2
+  have hq0 : 0 < sharpQ A K := by linarith
+  have hh : 10*sharpQ A K ≤ Real.log N := by
+    refine le_trans ?_ hc
+    rw [floorSize,← mul_assoc, mul_assoc 10 A]
+    exact le_mul_of_one_le_right (by positivity) (spanLog_ge hk)
+  rw [← Real.log_le_log_iff (by norm_num) (by positivity),Real.log_rpow hp]
+  rw [← mul_div_assoc,div_mul_eq_mul_div,le_div_iff₀ hq0]
+  linarith [mul_le_mul_of_nonneg_right (Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 8))
+    hq0.le]
+
+theorem uniform_osc :
+    ∃ A : ℝ, 10^26 ≤ A ∧ ∀ K N : ℕ, 1 ≤ K → 1 ≤ N →
+      10*A*floorSize K ≤ Real.log N → OscRange K (1/sharpQ A K) N := by
+  obtain ⟨δ,hδ,_,h⟩ := osc_power baseOrder
+  obtain ⟨L,hL⟩ := Filter.eventually_atTop.1 h
+  let A := max (10^26:ℝ) (max (1/δ) (L:ℝ))
+  have hA : 10^26 ≤ A := le_max_left _ _
+  have ha : 0 < A := by linarith
+  refine ⟨A,hA,?_⟩
+  intro K N hk hn hc a c haa hcc T ht hT
+  have hs := floorSize_ge hk
+  have hg : 10^26*floorSize K ≤ Real.log N :=
+    (mul_le_mul_of_nonneg_right (by linarith : (10:ℝ)^26 ≤ 10*A) (by linarith)).trans hc
+  rcases le_or_gt |T| ((N:ℝ)^baseOrder) with ht'|ht'
+  · have h1 : (L:ℝ) ≤ A := le_trans (le_max_right _ _) (le_max_right _ _)
+    have h2 : 1/δ ≤ A := le_trans (le_max_left _ _) (le_max_right _ _)
+    have hn1 : 1 ≤ (N:ℝ) := by exact_mod_cast hn
+    have hl : L ≤ N := by
+      have he := Real.log_le_sub_one_of_pos (zero_lt_one.trans_le hn1)
+      have hh := le_mul_of_one_le_right (by positivity : (0:ℝ) ≤ 10*A) hs
+      exact_mod_cast (show (L:ℝ) ≤ N by linarith)
+    have hq := (sharpQ_ge hk hA).1
+    have hd : 1/sharpQ A K ≤ δ := by
+      rw [div_le_iff₀ (ha.trans_le hq)]
+      rw [div_le_iff₀ hδ] at h2
+      exact h2.trans ((mul_le_mul_of_nonneg_right hq hδ.le).trans_eq (mul_comm _ _))
+    exact (hL N hl a c haa hcc T ht ht').trans
+      (Real.rpow_le_rpow_of_exponent_le hn1 (by linarith))
+  obtain ⟨M,_,h1,h2⟩ := root_scale (by decide : 1 ≤ 4) hn
+  have hm := factor_gate hk hn hg h2.le
+  exact high_sum hm.2 hm.1 h1 h2.le ht' hT haa hcc (by linarith : 10^20 ≤ A)
+    (sharpQ_ge hk hA).2 (gain_gate hk hA hn hc)
+
+#check uniform_osc
+
+end Moment
+
+#print axioms Moment.sharpQ_ge
+#print axioms Moment.gain_gate
+#print axioms Moment.uniform_osc
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {A D z : ℝ} {K : ℕ}
+
+theorem log_sharpQ (hk : 1 ≤ K) (hA : 10^26 ≤ A) (hd : 0 < D) (hz : 0 < z)
+    (he : z ≤ D*sharpQ A K) :
+    Real.log z ≤ (D*A+2)*spanLog K := by
+  have ha : 0 < A := by linarith
+  have hh := Real.log_nonneg (by exact_mod_cast hk : (1:ℝ) ≤ K)
+  refine (Real.log_le_log hz he).trans ?_
+  rw [sharpQ,← mul_assoc,Real.log_mul (by positivity) (by positivity),Real.log_pow,spanLog]
+  norm_num
+  linarith [Real.log_le_sub_one_of_pos (by positivity : 0 < D*A),
+    mul_nonneg (mul_pos hd ha).le hh]
+
+def tariff (A : ℝ) := 900*logMax 0 + 1500*((38+1/Real.log 2)*A+5)*A
+
+theorem sharp_price (hk : 1 ≤ K) (hA : 10^26 ≤ A)
+    (G : ThinStrip K) (hr : G.r = 1/sharpQ A K) (ha : G.A = stripCoeff (1/sharpQ A K)) :
+    G.fixedCost ≤ tariff A * floorSize K := by
+  have hq : 1 ≤ sharpQ A K := by linarith [(sharpQ_ge hk hA).2]
+  have hp := zero_lt_one.trans_le hq
+  have h2 := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  have hm := dirMajor_near_one G.hr (by linarith [G.hr'])
+  have he : dirMajor (1+G.r) ≤ 28*sharpQ A K := by
+    rw [hr,← mul_div_assoc,mul_one,div_le_iff₀ hp] at hm
+    rwa [hr]
+  have hx := log_sharpQ hk hA (by positivity : 0 < 10+1/Real.log 2) (zero_lt_one.trans_le G.hA)
+    (ha.le.trans (price_coeff hq))
+  have hy := log_sharpQ hk hA (by norm_num : (0:ℝ)<28) (dirMajor_pos _) he
+  have hc : G.cost ≤ ((38+1/Real.log 2)*A+5)*spanLog K := by
+    unfold ThinStrip.cost
+    linarith only [hx,hy,spanLog_ge hk]
+  have h0 := zero_lt_one.trans_le (logMax_one le_rfl)
+  have hs := le_mul_of_one_le_right h0.le (floorSize_ge hk)
+  unfold ThinStrip.fixedCost tariff
+  rw [hr,div_div_eq_mul_div,div_one]
+  have ht := mul_le_mul_of_nonneg_right hc hp.le
+  unfold sharpQ at ht ⊢
+  unfold floorSize at hs ⊢
+  linarith only [ht,hs]
+
+end Moment
+
+#print axioms Moment.log_sharpQ
+#print axioms Moment.sharp_price
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {K : ℕ} {U T : ℝ}
+
+def rung (U : ℝ) (K : ℕ) := U*K*floorSize K
+def startHeight (U : ℝ) (K : ℕ) := Real.exp (rung U K)
+
+theorem floorSize_double (hk : 1 ≤ K) :
+    4*floorSize K ≤ floorSize (2*K) ∧ floorSize (2*K) ≤ 8*floorSize K := by
+  have hl := Real.log_nonneg (by exact_mod_cast hk : (1:ℝ) ≤ K)
+  have h0 := Real.log_nonneg (by norm_num : (1:ℝ) ≤ 2)
+  have h1 := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 2)
+  unfold floorSize spanLog
+  rw [Nat.cast_mul,Nat.cast_ofNat,Real.log_mul (by norm_num) (by positivity)]
+  constructor
+  · linarith only [mul_nonneg (sq_nonneg (K:ℝ)) h0]
+  · linarith only [mul_le_mul_of_nonneg_left h1 (sq_nonneg (K:ℝ)),
+      mul_nonneg (sq_nonneg (K:ℝ)) hl]
+
+theorem rung_ge (hk : 1 ≤ K) (hu : 1 ≤ U) : U ≤ rung U K := by
+  have h0 : 0 < U := by linarith
+  exact (le_mul_of_one_le_right h0.le (by exact_mod_cast hk : 1 ≤ (K:ℝ))).trans
+    (le_mul_of_one_le_right (by positivity) (floorSize_ge hk))
+
+theorem rung_double (hk : 1 ≤ K) (hu : 1 ≤ U) :
+    8*rung U K ≤ rung U (2*K) ∧ rung U (2*K) ≤ 16*rung U K := by
+  have h := floorSize_double hk
+  have h0 : 0 ≤ U*(K:ℝ) := by positivity
+  unfold rung
+  rw [Nat.cast_mul,Nat.cast_ofNat]
+  constructor <;> linarith only [mul_le_mul_of_nonneg_left h.1 h0,
+    mul_le_mul_of_nonneg_left h.2 h0]
+
+theorem logSize_tight (ht : 1 ≤ T) : logSize T ≤ logSize 1 + 2*Real.log T := by
+  have h0 := zero_lt_one.trans_le ht
+  have hd := dirMajor_pos 2
+  have hh := Real.log_le_log (by positivity : 0 < 1+2*(T+1))
+    (by linarith : 1+2*(T+1) ≤ (1+2*(1+1))*T)
+  rw [Real.log_mul (by norm_num) h0.ne'] at hh
+  unfold logSize logMax diskMax
+  rw [Real.log_mul (by positivity) (by positivity),Real.log_pow,
+    Real.log_mul (by positivity) (by positivity),Real.log_pow]
+  norm_num at hh ⊢
+  linarith
+
+theorem rung_log (hk : 1 ≤ K) (hu : 1 ≤ U) {t : ℝ} (ht : startHeight U K ≤ t) :
+    rung U K ≤ logSize t := by
+  have h1 : 1 ≤ t := (Real.one_le_exp (by linarith [rung_ge hk hu] : 0 ≤ rung U K)).trans ht
+  have h2 := Real.log_le_log (Real.exp_pos _) ht
+  rw [Real.log_exp] at h2
+  exact h2.trans (logSize_dom h1)
+
+theorem rung_width (hk : 1 ≤ K) (hu : 1 ≤ U) (hL : logSize 1 ≤ U)
+    (ht : startHeight U (2*K) ≤ T) :
+    width (phaseWidth*(↑(2*K):ℝ)) T ≤ width (phaseWidth*K) (startHeight U K) := by
+  have h1 : 1 ≤ 2*K := by omega
+  have h0 : 0 < T := (Real.exp_pos _).trans_le ht
+  have hl : 0 < startHeight U K := Real.exp_pos _
+  have hh := rung_ge hk hu
+  have hp : 1 ≤ startHeight U K := Real.one_le_exp (by linarith)
+  have hs := logSize_tight hp
+  unfold startHeight at hs
+  rw [Real.log_exp] at hs
+  have he : 2*logSize (startHeight U K) ≤ logSize T := by
+    unfold startHeight
+    linarith [(rung_double hk hu).1,rung_log h1 hu ht]
+  rw [width,width,div_le_div_iff₀ (by linarith [logSize_one h0.le]) (by linarith [logSize_one hl.le]),
+    Nat.cast_mul,Nat.cast_ofNat]
+  have hp0 := phaseWidth_pos
+  linarith only [mul_le_mul_of_nonneg_left he (by positivity : 0 ≤ phaseWidth*(K:ℝ))]
+
+end Moment
+
+#print axioms Moment.floorSize_double
+#print axioms Moment.rung_ge
+#print axioms Moment.rung_double
+#print axioms Moment.logSize_tight
+#print axioms Moment.rung_log
+#print axioms Moment.rung_width
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Complex
+
+namespace Moment
+
+variable {K : ℕ} {A U T : ℝ}
+
+theorem double_gate (hk : 1 ≤ K) (ha : 10^26 ≤ A) (hu : 160*A ≤ U)
+    {N : ℕ} (ht : startHeight U K ≤ (N:ℝ)^(2*K)) :
+    10*A*floorSize (2*K) ≤ Real.log N := by
+  have h0 : 0 < A := by linarith
+  have hp : 0 < (K:ℝ) := by positivity
+  have hs : 0 < floorSize K := zero_lt_one.trans_le (floorSize_ge hk)
+  have hh := Real.log_le_log (Real.exp_pos _) ht
+  rw [Real.log_exp,Real.log_pow,rung,Nat.cast_mul,Nat.cast_ofNat] at hh
+  apply le_of_mul_le_mul_left _ (by positivity : 0 < 2*(K:ℝ))
+  refine le_trans ?_ hh
+  calc
+    _ ≤ 2*(K:ℝ)*(10*A*(8*floorSize K)) :=
+      mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_left (floorSize_double hk).2 (by positivity)) (by positivity)
+    _ = 160*A*K*floorSize K := by ring
+    _ ≤ _ := by gcongr
+
+def Permits (U A : ℝ) : Prop :=
+  1 ≤ U ∧ logSize 1 ≤ U ∧ 160*A ≤ U ∧ 8*(phaseWidth*A) < U ∧
+    phaseWidth*tariff A < gapMargin/2*U
+
+theorem strip_next (hk : 1 ≤ K) (ha : 10^26 ≤ A) (hu : Permits U A)
+    (ho : ∀ K N : ℕ, 1 ≤ K → 1 ≤ N →
+      10*A*floorSize K ≤ Real.log N → OscRange K (1/sharpQ A K) N) :
+    ∃ G : ThinStrip (2*K), G.r = 1/sharpQ A (2*K) ∧
+      G.A = stripCoeff (1/sharpQ A (2*K)) ∧ G.B = startHeight U K := by
+  have hk' : 1 ≤ 2*K := by omega
+  have hp := (sharpQ_ge hk' ha).2
+  have h0 : 0 < sharpQ A (2*K) := by linarith
+  refine build_thin_strip hk' (by positivity) ?_ ?_ ?_
+  · rw [div_lt_div_iff₀ h0 (by norm_num)]
+    linarith
+  · exact Real.one_le_exp (by linarith [hu.1,rung_ge hk hu.1] : 0 ≤ rung U K)
+  · intro N hn ht
+    exact ho _ _ hk' hn (double_gate hk ha hu.2.2.1 ht)
+
+theorem bridge_high {c : ℝ} (G : ThinStrip K) (hc : 0 < c) (hT : 0 ≤ T)
+    (hr : width c T < G.r/8)
+    (hu : width c T * G.fixedCost + 1500*c/K < gapMargin)
+    (lo : ∀ s : ℂ, |s.im| ≤ G.B+1 → 1-width c T/8 ≤ s.re → regularZeta s ≠ 0) :
+    WideAt c T := by
+  have hG := G.hr
+  have ha0 : width c T < 1/8 := by linarith [G.hr']
+  have ha := width_pos hT hc
+  refine ⟨ha0,fun s hs hb => ?_⟩
+  by_cases hh : |s.im| ≤ G.B+1
+  · exact lo s hh hb
+  by_cases hs1 : 1 ≤ s.re
+  · exact regularZeta_ne_line hs1
+  intro hz
+  have he : line s.re s.im = s := Complex.ext (line_re _ _) (line_im _ _)
+  have h0 : 0 < s.re := by linarith
+  have hne : s ≠ 1 := by intro e;rw [e,one_re] at hs1;exact hs1 le_rfl
+  rw [regularZeta_eq (ne_zero_of_re_pos h0) hne] at hz
+  have hz' : riemannZeta (line s.re s.im) = 0 := by
+    rw [he]
+    exact (mul_eq_zero.mp hz).resolve_left (sub_ne_zero.mpr hne)
+  have hma := G.margin (lt_of_not_ge hh).le hs hT ha ha0
+    ((div_lt_iff₀ hG).mpr (by linarith)) hb (le_of_not_ge hs1) hz'
+  rw [show width c T * logSize T = c from
+    div_mul_cancel₀ _ (zero_lt_one.trans_le (logSize_one hT)).ne'] at hma
+  exact (not_lt.mpr hma) hu
+
+end Moment
+
+#print axioms Moment.double_gate
+#print axioms Moment.strip_next
+#print axioms Moment.bridge_high
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {K : ℕ} {A U T : ℝ}
+
+theorem narrow (hk : 1 ≤ K) (ha : 10^26 ≤ A) (hu : Permits U A)
+    (ht : startHeight U K ≤ T) :
+    width (phaseWidth*K) T < (1/sharpQ A K)/8 := by
+  have h0 : 0 < T := (Real.exp_pos _).trans_le ht
+  have hq : 0 < sharpQ A K := by linarith [(sharpQ_ge hk ha).2]
+  have hl := rung_log hk hu.1 ht
+  have hs := zero_lt_one.trans_le (logSize_one h0.le)
+  have he : 0 < (K:ℝ)*(K:ℝ)^2 := by positivity
+  rw [width,div_div]
+  have h8 := hu.2.2.2.1
+  refine (div_lt_iff₀ hs).mpr ?_
+  rw [div_mul_eq_mul_div,one_mul,lt_div_iff₀ (by positivity)]
+  calc
+    _ = 8*(phaseWidth*A)*((K:ℝ)*(K:ℝ)^2) := by unfold sharpQ;ring
+    _ < U*((K:ℝ)*(K:ℝ)^2) := mul_lt_mul_of_pos_right h8 he
+    _ ≤ rung U K := by
+      rw [rung,floorSize,← mul_assoc U,← mul_assoc (U*K)]
+      exact le_mul_of_one_le_right (by have := hu.1;positivity) (spanLog_ge hk)
+    _ ≤ _ := hl
+
+theorem pay_margin (hk : 1 ≤ K) (ha : 10^26 ≤ A) (hu : Permits U A)
+    (ht : startHeight U K ≤ T) (G : ThinStrip K) (hr : G.r = 1/sharpQ A K)
+    (hA : G.A = stripCoeff (1/sharpQ A K)) :
+    width (phaseWidth*K) T * G.fixedCost + 1500*(phaseWidth*K)/K < gapMargin := by
+  have h0 : 0 < T := (Real.exp_pos _).trans_le ht
+  have hl := rung_log hk hu.1 ht
+  have hs := zero_lt_one.trans_le (logSize_one h0.le)
+  have he := hu.2.2.2.2
+  have hp := phaseWidth_pos
+  have hS := zero_lt_one.trans_le (floorSize_ge hk)
+  have hm := gapMargin_pos
+  have hh : width (phaseWidth*K) T * G.fixedCost < gapMargin/2 := by
+    rw [width,div_mul_eq_mul_div,div_lt_iff₀ hs]
+    calc
+      _ ≤ phaseWidth*K*(tariff A*floorSize K) :=
+        mul_le_mul_of_nonneg_left (sharp_price hk ha G hr hA) (by positivity)
+      _ = (phaseWidth*tariff A)*((K:ℝ)*floorSize K) := by ring
+      _ < gapMargin/2*U*((K:ℝ)*floorSize K) := mul_lt_mul_of_pos_right he (by positivity)
+      _ = gapMargin/2*rung U K := by unfold rung;ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left hl (by positivity)
+  rw [phase_remainder hk]
+  linarith
+
+theorem bridge_next (hk : 1 ≤ K) (ha : 10^26 ≤ A) (hu : Permits U A)
+    (ho : ∀ K N : ℕ, 1 ≤ K → 1 ≤ N →
+      10*A*floorSize K ≤ Real.log N → OscRange K (1/sharpQ A K) N)
+    (hw : WideAt (phaseWidth*K) (startHeight U K)) (ht : startHeight U (2*K) ≤ T) :
+    WideAt (phaseWidth*(↑(2*K):ℝ)) T := by
+  obtain ⟨G,hr,hA,hB⟩ := strip_next hk ha hu ho
+  have hk' : 1 ≤ 2*K := by omega
+  have hp := phaseWidth_pos
+  refine bridge_high G (by positivity) ((Real.exp_pos _).le.trans ht) ?_
+    (pay_margin hk' ha hu ht G hr hA) ?_
+  · rw [hr]
+    exact narrow hk' ha hu ht
+  · rw [hB]
+    intro s hs hb
+    exact hw.free s hs (by linarith [rung_width hk hu.1 hu.2.1 ht])
+
+end Moment
+
+#print axioms Moment.narrow
+#print axioms Moment.pay_margin
+#print axioms Moment.bridge_next
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+
+namespace Moment
+
+theorem bridge_start (A L : ℝ) :
+    ∃ U : ℝ, Permits U A ∧ L ≤ startHeight U 1 := by
+  have hg := half_pos gapMargin_pos
+  obtain ⟨U,h1,h2,h3,h4,h5,h6⟩ : ∃ U : ℝ, 1 < U ∧ logSize 1 < U ∧ 160*A < U ∧
+      8*(phaseWidth*A) < U ∧ (phaseWidth*tariff A)/(gapMargin/2) < U ∧ L < U := by
+    have ht : ∀ᶠ U : ℝ in Filter.atTop, 1 < U ∧ logSize 1 < U ∧ 160*A < U ∧
+        8*(phaseWidth*A) < U ∧ (phaseWidth*tariff A)/(gapMargin/2) < U ∧ L < U := by
+      filter_upwards [Filter.eventually_gt_atTop (1:ℝ),Filter.eventually_gt_atTop (logSize 1),
+        Filter.eventually_gt_atTop (160*A),Filter.eventually_gt_atTop (8*(phaseWidth*A)),
+        Filter.eventually_gt_atTop ((phaseWidth*tariff A)/(gapMargin/2)),
+        Filter.eventually_gt_atTop L] with U ha hb hc hd he hf
+      exact ⟨ha,hb,hc,hd,he,hf⟩
+    exact ht.exists
+  refine ⟨U,⟨h1.le,h2.le,h3.le,h4,?_⟩,?_⟩
+  · rw [div_lt_iff₀ hg] at h5
+    rwa [mul_comm (gapMargin/2)]
+  · unfold startHeight
+    exact h6.le.trans ((rung_ge le_rfl h1.le).trans (by linarith [Real.add_one_le_exp (rung U 1)]))
+
+theorem sharp_bands :
+    ∃ U : ℝ, 1 ≤ U ∧ ∀ n : ℕ, ∀ T : ℝ, startHeight U (2^n) ≤ T →
+      WideAt (phaseWidth*(↑(2^n:ℕ):ℝ)) T := by
+  obtain ⟨A,ha,ho⟩ := uniform_osc
+  obtain ⟨W⟩ := arbitrary_band phaseWidth_pos
+  obtain ⟨U,hu,hL⟩ := bridge_start A W.L
+  refine ⟨U,hu.1,?_⟩
+  intro n
+  induction n with
+  | zero =>
+    rw [pow_zero,Nat.cast_one,mul_one]
+    exact fun _ ht => W.valid _ (hL.trans ht)
+  | succ n ih =>
+    rw [pow_succ']
+    exact fun _ ht => bridge_next (one_le_pow₀ (by decide : 1 ≤ (2:ℕ))) ha hu ho (ih _ le_rfl) ht
+
+#check sharp_bands
+
+end Moment
+
+#print axioms Moment.bridge_start
+#print axioms Moment.sharp_bands
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {K : ℕ} {x U : ℝ}
+
+theorem rung_nat (hk : 1 ≤ K) (hu : 1 ≤ U) : (K:ℝ) ≤ rung U K := by
+  have hp := zero_lt_one.trans_le hu
+  exact (le_mul_of_one_le_left (Nat.cast_nonneg K) hu).trans
+    (le_mul_of_one_le_right (by positivity) (floorSize_ge hk))
+
+theorem rung_exists (hu : 1 ≤ U) (hx : U ≤ x) :
+    ∃ n : ℕ, rung U (2^n) ≤ x ∧ x < rung U (2*(2^n)) := by
+  have he : ∃ k : ℕ, x < rung U (2^k) := by
+    obtain ⟨k,_,hh⟩ := exists_nat_pow_near (hu.trans hx) (by norm_num : (1:ℝ) < 2)
+    refine ⟨k+1,lt_of_lt_of_le ?_ (rung_nat (one_le_pow₀ (by decide : 1 ≤ (2:ℕ))) hu)⟩
+    simpa using hh
+  have hn := Nat.find_spec he
+  cases e : Nat.find he with
+  | zero =>
+    rw [e,pow_zero] at hn
+    simp [rung,floorSize,spanLog] at hn
+    exact False.elim (hn.not_ge hx)
+  | succ n =>
+    rw [e,pow_succ'] at hn
+    exact ⟨n,le_of_not_gt (Nat.find_min he (show n < Nat.find he by omega)),hn⟩
+
+theorem select_scale (hu : 1 ≤ U) (hx : U ≤ Real.log x) :
+    ∃ n : ℕ, 1 ≤ (2:ℕ)^n ∧ rung U (2^n) ≤ Real.log x ∧
+      Real.log x ≤ 16*U*(↑((2:ℕ)^n):ℝ)^3*(1+Real.log (Real.log x)) := by
+  obtain ⟨n,ha,hb⟩ := rung_exists hu hx
+  have hk : 1 ≤ (2:ℕ)^n := one_le_pow₀ (by decide)
+  have hp := zero_lt_one.trans_le hu
+  have ht := (rung_nat hk hu).trans ha
+  have hh := Real.log_le_log (by positivity : (0:ℝ) < ↑((2:ℕ)^n)) ht
+  refine ⟨n,hk,ha,(hb.le.trans (rung_double hk hu).2).trans ?_⟩
+  rw [rung,floorSize,spanLog]
+  linarith only [mul_le_mul_of_nonneg_left hh (by positivity :
+    (0:ℝ) ≤ 16*U*(↑((2:ℕ)^n):ℝ)^3)]
+
+end Moment
+
+#print axioms Moment.rung_nat
+#print axioms Moment.rung_exists
+#print axioms Moment.select_scale
+end RoundTwo
+end
