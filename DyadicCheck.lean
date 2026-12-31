@@ -14013,7 +14013,7 @@ theorem back_cont (b C : ℝ) : ContinuousOn (back b C) (Ioi 0) := by
     marks_cont.comp (continuousOn_id.inv₀ fun _ hx => ne_of_gt hx) (fun x hx => show 0 < x⁻¹ from inv_pos.mpr hx)
   refine ((continuous_ofReal.comp_continuousOn h).sub hm).congr ?_
   intro x hx
-  simp only [back, deficit, ceiling_inv hx, Function.comp_apply]
+  rw [back, deficit, ceiling_inv hx]
 
 theorem back_bound {b C : ℝ} (hb : b ≤ 1) (hC : 0 ≤ C) (hp : Cap b C) {x : ℝ} (hx : 1 < x) :
     ‖back b C x‖ ≤ (C+1)*x := by
@@ -14194,7 +14194,6 @@ theorem bill_eq {N : ℕ} (hN : 0 < N) : marks (N:ℝ)⁻¹ = ((bill N / N : ℝ
   rw [mark, smoothCut, pow_one, max_eq_left (sub_nonneg.mpr he), ← ofReal_mul]
   apply congrArg ((↑) : ℝ → ℂ)
   field_simp
-  ring
 
 end PrimeGate
 
@@ -14271,5 +14270,235 @@ end PrimeGate
 #print axioms PrimeGate.right_of_bill
 #print axioms PrimeGate.RH_of_bill
 #print axioms PrimeGate.W_of_bill
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open ArithmeticFunction Finset Filter
+open scoped Topology
+
+namespace PrimeGate
+
+def rootFactor (n : ℕ) := if IsPrimePow n then n.minFac else 1
+def oddFactor (n : ℕ) := if n.sqrt ^ 2 = n then 1 else rootFactor n
+def oddProduct (N : ℕ) := ∏ n ∈ range N, (oddFactor n)^(N-n)
+def side (i N : ℕ) := ∏ k ∈ range N, (k+1+i)^((k+1)*(N-(k+1)))
+def ProductBound : Prop :=
+  ∀ N : ℕ, 2 ≤ N → oddProduct N * side 0 N ≤ side 1 N
+
+theorem root_pos (n : ℕ) : 0 < rootFactor n := by
+  unfold rootFactor
+  split
+  · exact Nat.minFac_pos n
+  · exact Nat.zero_lt_one
+
+theorem odd_pos (n : ℕ) : 0 < oddFactor n := by
+  unfold oddFactor
+  split
+  · exact Nat.zero_lt_one
+  · exact root_pos n
+
+theorem product_pos (N : ℕ) : 0 < oddProduct N :=
+  prod_pos fun n _ => pow_pos (odd_pos n) _
+
+theorem side_pos (i N : ℕ) : 0 < side i N :=
+  prod_pos fun k _ => pow_pos (by omega) _
+
+theorem root_log (n : ℕ) : Real.log (rootFactor n) = vonMangoldt n := by
+  by_cases h : IsPrimePow n <;> simp [rootFactor, h, vonMangoldt_apply]
+
+theorem odd_log (n : ℕ) : Real.log (oddFactor n) =
+    if n.sqrt ^ 2 = n then 0 else vonMangoldt n := by
+  unfold oddFactor
+  split <;> simp [root_log]
+
+theorem product_log (N : ℕ) :
+    Real.log (oddProduct N) = ∑ n ∈ range N, ((N:ℝ)-n) *
+      (if n.sqrt ^ 2 = n then 0 else vonMangoldt n) := by
+  rw [oddProduct, Nat.cast_prod, Real.log_prod]
+  · refine sum_congr rfl fun n hn => ?_
+    rw [Nat.cast_pow, Real.log_pow, Nat.cast_sub (mem_range.mp hn).le, odd_log]
+  · intro n _
+    exact_mod_cast (pow_pos (odd_pos n) (N-n)).ne'
+
+theorem side_log (i N : ℕ) :
+    Real.log (side i N) =
+      ∑ k ∈ range N, ((k:ℝ)+1)*((N:ℝ)-(k+1))*Real.log ((k:ℝ)+1+i) := by
+  rw [side, Nat.cast_prod, Real.log_prod]
+  · refine sum_congr rfl fun k hk => ?_
+    rw [Nat.cast_pow, Real.log_pow, Nat.cast_mul, Nat.cast_sub (mem_range.mp hk)]
+    push_cast
+  · intro n _
+    positivity
+
+end PrimeGate
+
+#print axioms PrimeGate.product_log
+#print axioms PrimeGate.side_log
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open ArithmeticFunction Finset Filter
+open scoped Topology
+
+namespace PrimeGate
+
+theorem log_step {x : ℝ} (hx : 0 < x) :
+    x*(Real.log (x+1) - Real.log x) ≤ 1 := by
+  rw [← Real.log_div (by positivity) hx.ne']
+  refine le_trans (mul_le_mul_of_nonneg_left (Real.log_le_sub_one_of_pos
+    (show 0 < (x+1) / x by positivity)) hx.le) ?_
+  exact le_of_eq (by field_simp <;> ring)
+
+theorem triangle (N : ℕ) :
+    (∑ k ∈ range N, ((N:ℝ)-(k+1))) = N*((N:ℝ)-1)/2 := by
+  induction N with
+  | zero => simp
+  | succ N ih =>
+    have e : (∑ k ∈ range N, ((N:ℝ)+1-(k+1))) =
+        (∑ k ∈ range N, ((N:ℝ)-(k+1))) + ∑ _k ∈ range N, (1:ℝ) := by
+      rw [← sum_add_distrib]
+      exact sum_congr rfl fun k _ => by ring
+    rw [sum_range_succ, Nat.cast_succ, e, ih]
+    simp only [sum_const, card_range, nsmul_eq_mul, mul_one]
+    ring
+
+theorem side_cost (N : ℕ) : Real.log (side 1 N) - Real.log (side 0 N) ≤ (N:ℝ)^2/2 := by
+  rw [side_log, side_log, ← sum_sub_distrib]
+  calc
+    _ ≤ ∑ k ∈ range N, ((N:ℝ)-(k+1)) := by
+      refine sum_le_sum fun k hk => ?_
+      have he : (k:ℝ)+1 ≤ N := by exact_mod_cast mem_range.mp hk
+      simp only [Nat.cast_one, Nat.cast_zero, add_zero]
+      nlinarith only [mul_le_mul_of_nonneg_right
+        (log_step (by positivity : 0 < (k:ℝ)+1)) (sub_nonneg.mpr he)]
+    _ ≤ _ := by rw [triangle]; nlinarith [Nat.cast_nonneg (α := ℝ) N]
+
+theorem cost_of_product (hp : ProductBound) {N : ℕ} (hN : 2 ≤ N) :
+    Real.log (oddProduct N) ≤ (N:ℝ)^2/2 := by
+  have h0 : 0 < (oddProduct N : ℝ) := by exact_mod_cast product_pos N
+  have h1 : 0 < (side 0 N : ℝ) := by exact_mod_cast side_pos 0 N
+  have h2 : (oddProduct N : ℝ) * side 0 N ≤ side 1 N := by exact_mod_cast hp N hN
+  have h := Real.log_le_log (mul_pos h0 h1) h2
+  rw [Real.log_mul h0.ne' h1.ne'] at h
+  linarith [side_cost N]
+
+end PrimeGate
+
+#print axioms PrimeGate.side_cost
+#print axioms PrimeGate.cost_of_product
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open ArithmeticFunction Finset Filter
+open scoped Topology
+
+namespace PrimeGate
+
+def squareSet (N : ℕ) := (range N).filter fun n => n.sqrt ^ 2 = n
+
+theorem square_card (N : ℕ) : (squareSet N).card ≤ N.sqrt+1 := by
+  have hi : Set.InjOn Nat.sqrt (squareSet N) := by
+    intro a ha b hb h
+    have ha' : a.sqrt ^ 2 = a := (mem_filter.mp ha).2
+    have hb' : b.sqrt ^ 2 = b := (mem_filter.mp hb).2
+    exact ha'.symm.trans ((congrArg (fun x : ℕ => x^2) h).trans hb')
+  have hs : (squareSet N).image Nat.sqrt ⊆ range (N.sqrt+1) := by
+    intro u hu
+    obtain ⟨n,hn,rfl⟩ := mem_image.mp hu
+    exact mem_range.mpr (Nat.lt_succ_of_le
+      (Nat.sqrt_le_sqrt (mem_range.mp (mem_filter.mp hn).1).le))
+  rw [← card_image_of_injOn hi]
+  simpa using card_le_card hs
+
+theorem cost_squares (N : ℕ) :
+    bill N - Real.log (oddProduct N) ≤
+      ((N.sqrt:ℝ)+1) * ((N:ℝ)*Real.log N) := by
+  have he : bill N - Real.log (oddProduct N) =
+      ∑ n ∈ squareSet N, ((N:ℝ)-n)*vonMangoldt n := by
+    rw [bill, product_log, ← sum_sub_distrib, squareSet, sum_filter]
+    refine sum_congr rfl fun n _ => ?_
+    split <;> simp
+  rw [he]
+  calc
+    _ ≤ ∑ _n ∈ squareSet N, (N:ℝ)*Real.log N := by
+      refine sum_le_sum fun n hn => ?_
+      have h := mem_range.mp (mem_filter.mp hn).1
+      by_cases hn' : n = 0
+      · rw [hn']
+        simpa using mul_nonneg (Nat.cast_nonneg (α := ℝ) N) (Real.log_natCast_nonneg N)
+      have h1 : vonMangoldt n ≤ Real.log N :=
+        vonMangoldt_le_log.trans (Real.log_le_log
+          (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn')) (by exact_mod_cast h.le))
+      exact mul_le_mul (sub_le_self _ (Nat.cast_nonneg _)) h1
+        vonMangoldt_nonneg (Nat.cast_nonneg _)
+    _ ≤ _ := by
+      rw [sum_const,nsmul_eq_mul]
+      exact mul_le_mul_of_nonneg_right (by exact_mod_cast square_card N)
+        (mul_nonneg (Nat.cast_nonneg _) (Real.log_natCast_nonneg _))
+
+theorem sqrt_cost {N : ℕ} (hN : 2 ≤ N) {b : ℝ} (hb : 1/2 < b) :
+    ((N.sqrt:ℝ)+1) * ((N:ℝ)*Real.log N) ≤ (2/(b-1/2)) * N * (N:ℝ)^b := by
+  have hp : 0 < (N:ℝ) := by exact_mod_cast (by omega : 0 < N)
+  have h : 1 ≤ (N.sqrt:ℝ) := by
+    exact_mod_cast (Nat.sqrt_pos.mpr (by omega : 0 < N))
+  have hr : (N.sqrt:ℝ) ≤ (N:ℝ)^(1/2:ℝ) := by
+    rw [← Real.sqrt_eq_rpow]
+    exact Real.le_sqrt_of_sq_le (by exact_mod_cast Nat.sqrt_le' N)
+  have he : 0 < b-1/2 := by linarith
+  calc
+    _ ≤ (2*(N:ℝ)^(1/2:ℝ))*((N:ℝ)*((N:ℝ)^(b-1/2)/(b-1/2))) :=
+      mul_le_mul (by linarith) (mul_le_mul_of_nonneg_left
+        (Real.log_le_rpow_div hp.le he) hp.le)
+        (mul_nonneg hp.le (Real.log_natCast_nonneg _)) (by positivity)
+    _ = _ := by
+      rw [show (N:ℝ)^b = (N:ℝ)^(1/2:ℝ)*(N:ℝ)^(b-1/2) by
+        rw [← Real.rpow_add hp]; ring_nf]
+      ring
+
+end PrimeGate
+
+#print axioms PrimeGate.square_card
+#print axioms PrimeGate.cost_squares
+#print axioms PrimeGate.sqrt_cost
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open ArithmeticFunction Finset Filter
+open scoped Topology
+
+namespace PrimeGate
+
+theorem bill_of_product (hp : ProductBound) {b : ℝ} (hb : 1/2 < b) :
+    BillBound b (2/(b-1/2)) := by
+  intro N hN
+  have h := (cost_squares N).trans (sqrt_cost hN hb)
+  linarith [cost_of_product hp hN]
+
+theorem RH_of_product (hp : ProductBound) : RiemannHypothesis := by
+  apply RH_of_bill
+  intro b hb _
+  exact ⟨2/(b-1/2), div_nonneg (by norm_num) (by linarith), bill_of_product hp hb⟩
+
+theorem W_of_product (hp : ProductBound) : W := W_of_RH (RH_of_product hp)
+
+#check ProductBound
+#check RH_of_bill
+#check right_of_bill
+#check RH_of_product
+#check W_of_product
+
+end PrimeGate
+
+#print axioms PrimeGate.bill_of_product
+#print axioms PrimeGate.RH_of_product
+#print axioms PrimeGate.W_of_product
 end RoundTwo
 end
