@@ -52,6 +52,7 @@ import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Data.Nat.Sqrt
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Analysis.Complex.ReImTopology
+import Mathlib.LinearAlgebra.Vandermonde
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -10143,7 +10144,7 @@ theorem cancel_finite (S : Finset (Vec d)) :
   | empty => exact ⟨Unit,inferInstance,inferInstance,fun _ => 0,by simp [Cancels]⟩
   | @insert x S _ ih =>
     obtain ⟨ι,inst,hn,w,hw⟩ := ih
-    letI : Nonempty ι := hn
+    let : Nonempty ι := hn
     by_cases hx : x = 0
     · subst x
       refine ⟨ι,inst,hn,w,fun y hy hy0 => hw y ?_ hy0⟩
@@ -10220,7 +10221,7 @@ theorem packet_compare {κ : Type} (A : Finset α) (f : α → Vec d) (I : Finse
   classical
   let S := support A f ∪ I.biUnion (fun k => support (B k) g)
   obtain ⟨ι,inst,hn,w,hw⟩ := cancel_finite S
-  letI : Nonempty ι := hn
+  let : Nonempty ι := hn
   have hA : support A f ⊆ S := subset_union_left
   have hB (k : κ) (hk : k ∈ I) : support (B k) g ⊆ S := by
     intro z hz
@@ -10315,5 +10316,449 @@ end Moment
 #print axioms Moment.packet_pair
 #print axioms Moment.slice_best
 #print axioms Moment.energy_slice
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {α β : Type} {d : ℕ}
+
+def pairCount (A : Finset α) (f : α → Vec d) (B : Finset β) (g : β → Vec d) : ℝ :=
+  ∑ x ∈ A, ∑ y ∈ B, if f x = g y then (1:ℝ) else 0
+
+def hits (A : Finset α) (f : α → Vec d) (z : Vec d) : ℝ :=
+  ∑ x ∈ A, if f x = z then (1:ℝ) else 0
+
+theorem matches_sum (A : Finset α) (f : α → Vec d) (B : Finset β) (g : β → Vec d)
+    {S : Finset (Vec d)} (hA : ∀ x ∈ A, f x ∈ S) :
+    pairCount A f B g = ∑ z ∈ S, hits A f z * hits B g z := by
+  unfold pairCount hits
+  simp only [sum_mul]
+  symm
+  rw [sum_comm]
+  refine sum_congr rfl fun x hx => ?_
+  rw [sum_eq_single_of_mem (f x) (hA x hx)]
+  · rw [if_pos rfl,one_mul]
+    exact sum_congr rfl fun y _ => by rw [eq_comm (g y) (f x)]
+  · intro z _ hz
+    rw [if_neg (Ne.symm hz),zero_mul]
+
+theorem matches_le (A : Finset α) (f : α → Vec d) (B : Finset β) (g : β → Vec d) :
+    pairCount A f B g ≤ (energy A f + energy B g)/2 := by
+  let S := A.image f ∪ B.image g
+  have hA : ∀ x ∈ A, f x ∈ S := fun _ hx => mem_union_left _ (mem_image_of_mem f hx)
+  have hB : ∀ x ∈ B, g x ∈ S := fun _ hx => mem_union_right _ (mem_image_of_mem g hx)
+  change pairCount A f B g ≤ (pairCount A f A f + pairCount B g B g)/2
+  rw [matches_sum _ _ _ _ hA,matches_sum A f A f hA,matches_sum B g B g hB,
+    ← sum_add_distrib,sum_div]
+  exact sum_le_sum fun z _ => by nlinarith [sq_nonneg (hits A f z - hits B g z)]
+
+theorem energy_translate (A : Finset α) (f : α → Vec d) (b : Vec d) :
+    energy A (fun x => b + f x) = energy A f := by
+  simp only [energy,add_right_inj]
+
+theorem energy_bound (A : Finset α) (f : α → Vec d) :
+    energy A f ≤ (A.card:ℝ)^2 := by
+  have h : energy A f ≤ ∑ _x ∈ A, ∑ _y ∈ A, (1:ℝ) :=
+    sum_le_sum fun _ _ => sum_le_sum fun _ _ => by split <;> norm_num
+  simpa [sq] using h
+
+theorem energy_map (A : Finset α) (f : α → Vec d) (B : Finset β) (g : β → Vec d)
+    (e : α → β) (he : Set.InjOn e ↑A) (hm : ∀ x ∈ A, e x ∈ B)
+    (h : ∀ x ∈ A, ∀ y ∈ A, f x = f y → g (e x) = g (e y)) :
+    energy A f ≤ energy B g := by
+  classical
+  have hS : A.image e ⊆ B := by
+    intro z hz
+    obtain ⟨x,hx,rfl⟩ := mem_image.mp hz
+    exact hm x hx
+  have hab : energy A f ≤ energy (A.image e) g := by
+    unfold energy
+    conv_rhs => rw [sum_image he]
+    refine sum_le_sum fun x hx => ?_
+    rw [sum_image he]
+    refine sum_le_sum fun y hy => ?_
+    by_cases hh : f x = f y
+    · rw [if_pos hh,if_pos (h x hx y hy hh)]
+    · rw [if_neg hh]
+      split <;> norm_num
+  refine hab.trans ?_
+  unfold energy
+  refine le_trans ?_ (sum_le_sum_of_subset_of_nonneg hS (fun _ _ _ =>
+    sum_nonneg fun _ _ => by split <;> norm_num))
+  exact sum_le_sum fun _ _ => sum_le_sum_of_subset_of_nonneg hS (fun _ _ _ => by split <;> norm_num)
+
+end Moment
+
+#print axioms Moment.matches_sum
+#print axioms Moment.matches_le
+#print axioms Moment.energy_bound
+#print axioms Moment.energy_map
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {α β : Type} {d : ℕ}
+
+theorem sum_cover (A : Finset α) (I : Finset β) (B : β → Finset α)
+    (hc : ∀ x ∈ A, ∃ i ∈ I, x ∈ B i)
+    (f : α → ℝ) (hf : ∀ x, 0 ≤ f x) :
+    ∑ x ∈ A, f x ≤ ∑ i ∈ I, ∑ x ∈ B i, f x := by
+  classical
+  have h : ∑ x ∈ A, f x ≤ ∑ x ∈ A, ∑ i ∈ I, if x ∈ B i then f x else 0 := by
+    refine sum_le_sum fun x hx => ?_
+    obtain ⟨i,hi,hi'⟩ := hc x hx
+    have ht := single_le_sum (f := fun j => if x ∈ B j then f x else 0)
+      (fun _ _ => by split; exact hf x; exact le_rfl) hi
+    rwa [if_pos hi'] at ht
+  rw [sum_comm (s := A)] at h
+  refine h.trans (sum_le_sum fun i _ => ?_)
+  rw [← sum_filter]
+  exact sum_le_sum_of_subset_of_nonneg (fun _ hx => (mem_filter.mp hx).2) (fun _ _ _ => hf _)
+
+theorem energy_cover (A : Finset α) (I : Finset β) (B : β → Finset α)
+    (hc : ∀ x ∈ A, ∃ i ∈ I, x ∈ B i) (f : α → Vec d) :
+    energy A f ≤ (I.card:ℝ) * ∑ i ∈ I, energy (B i) f := by
+  classical
+  have h1 : energy A f ≤ ∑ i ∈ I, ∑ j ∈ I, pairCount (B i) f (B j) f := by
+    unfold energy
+    refine (sum_cover A I B hc _ (fun _ => sum_nonneg fun _ _ => by
+      split <;> norm_num)).trans (sum_le_sum fun i _ => ?_)
+    unfold pairCount
+    conv_rhs => rw [sum_comm]
+    exact sum_le_sum fun x _ => sum_cover A I B hc _ (fun _ => by split <;> norm_num)
+  have h2 := sum_le_sum (s := I) fun i _ =>
+    sum_le_sum (s := I) fun j _ => matches_le (B i) f (B j) f
+  refine h1.trans (h2.trans ?_)
+  simp only [← sum_div,sum_add_distrib,sum_const,nsmul_eq_mul,← mul_sum]
+  exact le_of_eq (by ring)
+
+theorem prefix_bound (B : Finset β) (A : Finset α)
+    (g : β → Vec d) (f : α → Vec d) (K : ℕ)
+    (hc : ∀ x ∈ B, (B.filter fun y =>
+      ∃ a ∈ A, ∃ b ∈ A, g x + f a = g y + f b).card ≤ K) :
+    energy (B ×ˢ A) (pair g f) ≤ (B.card:ℝ) * K * energy A f := by
+  classical
+  have h1 : energy (B ×ˢ A) (pair g f) = ∑ x ∈ B, ∑ y ∈ B,
+      pairCount A (fun a => g x + f a) A (fun b => g y + f b) := by
+    simp only [energy,pair,sum_product,pairCount]
+    exact sum_congr rfl fun _ _ => sum_comm
+  rw [h1,mul_assoc,← nsmul_eq_mul,← sum_const]
+  refine sum_le_sum fun x hx => ?_
+  let C := B.filter fun y => ∃ a ∈ A, ∃ b ∈ A, g x + f a = g y + f b
+  have he : (C.card:ℝ) ≤ K := by exact_mod_cast hc x hx
+  refine le_trans ?_ (mul_le_mul_of_nonneg_right he (energy_nonneg A f))
+  rw [← nsmul_eq_mul,← sum_const]
+  unfold C
+  rw [sum_filter]
+  refine sum_le_sum fun y _ => ?_
+  split
+  · have hh := matches_le A (fun a => g x + f a) A (fun b => g y + f b)
+    rw [energy_translate,energy_translate] at hh
+    linarith
+  · rename_i hn
+    push Not at hn
+    refine sum_nonpos fun a ha => sum_nonpos fun b hb => ?_
+    rw [if_neg (hn a ha b hb)]
+
+end Moment
+
+#print axioms Moment.sum_cover
+#print axioms Moment.energy_cover
+#print axioms Moment.prefix_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d s t : ℕ}
+
+def node (d n : ℕ) : Vec d := fun i => (n:ℤ)^(i.val+1)
+
+def power (x : Fin t → ℕ) (r : ℤ) (k : ℕ) : ℤ :=
+  ∑ i, ((x i:ℤ) - r)^k
+
+def J (d t X : ℕ) := energy (box t (range X)) (many (node d))
+
+theorem power_node (x : Fin t → ℕ) (i : Fin d) :
+    many (node d) x i = power x 0 (i.val+1) := by
+  simp [many,node,power,sum_apply]
+
+theorem power_zero (x : Fin t → ℕ) (r : ℤ) : power x r 0 = t := by
+  simp [power]
+
+theorem power_shift (x : Fin t → ℕ) (r : ℤ) (k : ℕ) :
+    power x r k = ∑ j ∈ range (k+1), power x 0 j * (-r)^(k-j) * k.choose j := by
+  unfold power
+  simp only [sub_zero,sub_eq_add_neg,add_pow]
+  rw [sum_comm]
+  simp only [sum_mul]
+
+theorem shift_equal {x y : Fin t → ℕ}
+    (he : many (node d) x = many (node d) y)
+    (r : ℤ) (k : ℕ) (hk : k ≤ d) : power x r k = power y r k := by
+  rw [power_shift x r k,power_shift y r k]
+  refine sum_congr rfl fun j hj => ?_
+  have h : power x 0 j = power y 0 j := by
+    cases j with
+    | zero => rw [power_zero,power_zero]
+    | succ j =>
+      let i : Fin d := ⟨j,by have := mem_range.mp hj; omega⟩
+      exact (power_node x i).symm.trans ((congrFun he i).trans (power_node y i))
+  rw [h]
+
+theorem shift_pairs {x y : Fin t → ℕ} {a b : Fin s → ℕ}
+    (he : many (node d) x + many (node d) a = many (node d) y + many (node d) b)
+    (r : ℤ) (k : ℕ) (hk : k ≤ d) :
+    power x r k + power a r k = power y r k + power b r k := by
+  rw [power_shift x r k,power_shift a r k,power_shift y r k,power_shift b r k,← sum_add_distrib,← sum_add_distrib]
+  refine sum_congr rfl fun j hj => ?_
+  have h : power x 0 j + power a 0 j = power y 0 j + power b 0 j := by
+    cases j with
+    | zero => simp only [power_zero]
+    | succ j =>
+      let i : Fin d := ⟨j,by have := mem_range.mp hj; omega⟩
+      have h' := congrFun he i
+      simp only [Pi.add_apply,power_node] at h'
+      exact h'
+  rw [← add_mul,← add_mul,← add_mul,← add_mul,h]
+
+theorem power_step {x : Fin t → ℕ} {p r : ℕ} (hr : ∀ i, x i % p = r) (k : ℕ) :
+    power x r k = (p:ℤ)^k * power (fun i => x i / p) 0 k := by
+  unfold power
+  rw [mul_sum]
+  refine sum_congr rfl fun i _ => ?_
+  have h : (x i:ℤ) - r = p * ((x i / p : ℕ):ℤ) := by
+    have h' := Nat.mod_add_div (x i) p
+    rw [hr] at h'
+    exact sub_eq_iff_eq_add.mpr (by rw [add_comm];exact_mod_cast h'.symm)
+  rw [h,mul_pow,sub_zero]
+
+theorem inner_congruence {x y : Fin t → ℕ} {a b : Fin s → ℕ} {p r : ℕ}
+    (ha : ∀ i, a i % p = r) (hb : ∀ i, b i % p = r)
+    (he : many (node d) x + many (node d) a = many (node d) y + many (node d) b)
+    (k : ℕ) (hk : k ≤ d) :
+    (p:ℤ)^k ∣ power y r k - power x r k := by
+  have ht := shift_pairs he r k hk
+  rw [power_step ha,power_step hb] at ht
+  exact ⟨power (fun i => a i / p) 0 k - power (fun i => b i / p) 0 k,
+    by rw [mul_sub]; linarith⟩
+
+end Moment
+
+#print axioms Moment.power_shift
+#print axioms Moment.shift_equal
+#print axioms Moment.shift_pairs
+#print axioms Moment.power_step
+#print axioms Moment.inner_congruence
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d s X p r : ℕ}
+
+def classBox (s X p r : ℕ) := box s (slice (range X) (fun n => n%p) r)
+
+theorem class_mod {x : Fin s → ℕ} (hx : x ∈ classBox s X p r) :
+    ∀ i, x i % p = r := fun i => (mem_filter.mp (mem_box.mp hx i)).2
+
+theorem energy_inner (s X r d : ℕ) {p : ℕ} (hp : 0 < p) :
+    energy (classBox s X p r) (many (node d)) ≤ J d s (X/p+1) := by
+  let e : (Fin s → ℕ) → (Fin s → ℕ) := fun x i => x i / p
+  refine energy_map _ _ (box s (range (X/p+1))) _ e ?_ ?_ ?_
+  · intro x hx y hy he
+    have h1 := class_mod hx
+    have h2 := class_mod hy
+    funext i
+    have h3 := Nat.mod_add_div (x i) p
+    have h4 := Nat.mod_add_div (y i) p
+    have h5 : x i / p = y i / p := congrFun he i
+    rw [h1,h5] at h3
+    rw [h2] at h4
+    exact h3.symm.trans h4
+  · intro x hx
+    exact mem_box.mpr fun i => mem_range.mpr (Nat.lt_succ_of_le
+      (Nat.div_le_div_right (mem_range.mp (mem_filter.mp (mem_box.mp hx i)).1).le))
+  · intro x hx y hy he
+    funext i
+    have h := shift_equal he r (i.val+1) i.isLt
+    rw [power_step (class_mod hx),power_step (class_mod hy)] at h
+    rw [power_node,power_node]
+    exact mul_left_cancel₀ (by positivity : (p:ℤ)^(i.val+1) ≠ 0) h
+
+def constrained (B : Finset (Fin d → ℕ)) (p r : ℕ) (x : Fin d → ℕ) :=
+  B.filter fun y => ∀ i : Fin d,
+    (p:ℤ)^(i.val+1) ∣ power y r (i.val+1) - power x r (i.val+1)
+
+theorem energy_constrained {B : Finset (Fin d → ℕ)} (s X : ℕ)
+    {p K : ℕ} (hp : 0 < p) (hc : ∀ r < p, ∀ x ∈ B, (constrained B p r x).card ≤ K) :
+    energy (B ×ˢ box s (range X)) (pair (many (node d)) (many (node d))) ≤
+      (p:ℝ)^(2*s+1) * ((B.card:ℝ) * K * J d s (X/p+1)) := by
+  have h1 := energy_slice B (range X) (many (node d)) (node d) s hp
+    (fun n => n%p) (fun n _ => Nat.mod_lt n hp)
+  have h2 (r : ℕ) (hr : r ∈ range p) :
+      energy (B ×ˢ classBox s X p r) (pair (many (node d)) (many (node d))) ≤
+        (B.card:ℝ) * K * J d s (X/p+1) := by
+    refine (prefix_bound B (classBox s X p r) (many (node d)) (many (node d)) K ?_).trans
+      (mul_le_mul_of_nonneg_left (energy_inner s X r d hp) (by positivity))
+    intro x hx
+    refine le_trans (card_le_card ?_) (hc r (mem_range.mp hr) x hx)
+    intro y hy
+    obtain ⟨hy',a,ha,b,hb,he⟩ := mem_filter.mp hy
+    exact mem_filter.mpr ⟨hy',fun i =>
+      inner_congruence (class_mod ha) (class_mod hb) he (i.val+1) i.isLt⟩
+  refine h1.trans ((mul_le_mul_of_nonneg_left (sum_le_sum h2)
+    (by positivity : (0:ℝ) ≤ p^(2*s))).trans ?_)
+  simp only [sum_const,card_range,nsmul_eq_mul,pow_succ,mul_assoc,le_refl]
+
+end Moment
+
+#print axioms Moment.energy_inner
+#print axioms Moment.energy_constrained
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {p d w : ℕ}
+
+theorem pow_linear (b q v : ℤ) (n : ℕ) :
+    q^2 ∣ (b+q*v)^(n+1)-b^(n+1)-q*((n+1:ℕ):ℤ)*v*b^n := by
+  induction n with
+  | zero => exact ⟨0,by norm_num <;> ring⟩
+  | succ n ih =>
+    obtain ⟨c,hc⟩ := ih
+    have he : (b+q*v)^(n+1) =
+        b^(n+1)+q*((n+1:ℕ):ℤ)*v*b^n+q^2*c := by linarith
+    refine ⟨c*(b+q*v)+((n+1:ℕ):ℤ)*v^2*b^n,?_⟩
+    rw [pow_succ (b+q*v) (n+1),pow_succ b (n+1),he,pow_succ b n]
+    push_cast
+    ring
+
+theorem linearized {q : ℤ} (x y : Fin d → ℕ) (v : Fin d → ℤ) (r : ℤ) (n : ℕ)
+    (h : ∀ i, (y i:ℤ) - x i = q * v i) :
+    q^2 ∣ power y r (n+1)-power x r (n+1)-
+      q*((n+1:ℕ):ℤ)*(∑ i, v i*((x i:ℤ)-r)^n) := by
+  unfold power
+  rw [mul_sum,← sum_sub_distrib,← sum_sub_distrib]
+  refine dvd_sum fun i _ => ?_
+  rw [show (y i:ℤ)-r=(x i:ℤ)-r+q*v i by linarith [h i],← mul_assoc]
+  exact pow_linear _ _ _ _
+
+theorem first_order {x y : Fin d → ℕ} (v : Fin d → ℤ) (r : ℤ)
+    [Fact p.Prime] (hp : 0 < p) (hw : 0 < w) (h : ∀ i, (y i:ℤ)-x i = (p:ℤ)^w*v i)
+    (n : ℕ) (hn : n+1 < p)
+    (he : (p:ℤ)^(w+1) ∣ power y r (n+1) - power x r (n+1)) :
+    (∑ i, (v i : ZMod p)*((x i:ZMod p)-(r:ZMod p))^n) = 0 := by
+  have h2 : (p:ℤ)^(w+1) ∣ ((p:ℤ)^w)^2 := by
+    rw [← pow_mul]
+    exact pow_dvd_pow _ (by omega)
+  have h3 := h2.trans (linearized x y v r n h)
+  have h4 := dvd_sub he h3
+  rw [sub_sub_cancel,pow_succ,mul_assoc] at h4
+  have h5 := (mul_dvd_mul_iff_left (by positivity : (p:ℤ)^w ≠ 0)).mp h4
+  have h6 := (ZMod.intCast_zmod_eq_zero_iff_dvd _ p).mpr h5
+  push_cast at h6
+  have hn' : ((n+1:ℕ):ZMod p) ≠ 0 := by
+    rw [Ne,ZMod.natCast_eq_zero_iff]
+    exact fun h => hn.not_ge (Nat.le_of_dvd (by omega) h)
+  push_cast at hn'
+  exact (mul_eq_zero.mp h6).resolve_left hn'
+
+end Moment
+
+#print axioms Moment.pow_linear
+#print axioms Moment.linearized
+#print axioms Moment.first_order
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {p d X : ℕ} {x y : Fin d → ℕ}
+
+def separated (p : ℕ) (x : Fin d → ℕ) := Function.Injective (fun i => x i % p)
+
+theorem coordinate_step (hp : p.Prime) (hd : d < p) (hx : separated p x)
+    (r : ℤ) {w : ℕ} (hw : 0 < w)
+    (h : ∀ i, (p:ℤ)^w ∣ (y i:ℤ)-x i)
+    (he : ∀ i : Fin d, (p:ℤ)^(w+1) ∣ power y r (i.val+1) - power x r (i.val+1)) :
+    ∀ i, (p:ℤ)^(w+1) ∣ (y i:ℤ)-x i := by
+  let : Fact p.Prime := ⟨hp⟩
+  choose v hv using h
+  let f : Fin d → ZMod p := fun i => (x i : ZMod p) - (r : ZMod p)
+  have hf : Function.Injective f := by
+    intro i j hij
+    exact hx ((ZMod.natCast_eq_natCast_iff' _ _ p).mp (sub_left_inj.mp hij))
+  have h0 : (fun i => (v i:ZMod p)) = (0 : Fin d → ZMod p) := by
+    refine Matrix.eq_zero_of_forall_pow_sum_mul_pow_eq_zero hf fun i => ?_
+    exact first_order v r hp.pos hw hv i.val (lt_of_le_of_lt i.isLt hd) (he i)
+  intro i
+  have hi := (ZMod.intCast_zmod_eq_zero_iff_dvd (v i) p).mp (congrFun h0 i)
+  rw [hv,pow_succ]
+  exact mul_dvd_mul_left _ hi
+
+theorem unique_lift (hp : p.Prime) (hd : d < p) (hx : separated p x)
+    (hX : X ≤ p^d) (h1 : x ∈ box d (range X)) (h2 : y ∈ box d (range X))
+    (r : ℤ) (h0 : ∀ i, x i % p = y i % p)
+    (he : ∀ i : Fin d, (p:ℤ)^d ∣ power y r (i.val+1) - power x r (i.val+1)) :
+    x = y := by
+  have step : ∀ w : ℕ, w ≤ d → ∀ i, (p:ℤ)^w ∣ (y i:ℤ)-x i := by
+    intro w
+    induction w with
+    | zero => simp
+    | succ w ih =>
+      intro hw
+      by_cases hz : w = 0
+      · subst w
+        intro i
+        rw [pow_one]
+        exact (Nat.modEq_iff_dvd (n := p) (a := x i) (b := y i)).mp (h0 i)
+      exact coordinate_step hp hd hx r (Nat.pos_of_ne_zero hz) (ih (by omega))
+        (fun i => (pow_dvd_pow (p:ℤ) hw).trans (he i))
+  funext i
+  have hm : x i % (p^d) = y i % (p^d) := by
+    change Nat.ModEq (p^d) (x i) (y i)
+    rw [Nat.modEq_iff_dvd,Nat.cast_pow]
+    exact step d le_rfl i
+  rwa [Nat.mod_eq_of_lt ((mem_range.mp (mem_box.mp h1 i)).trans_le hX),
+    Nat.mod_eq_of_lt ((mem_range.mp (mem_box.mp h2 i)).trans_le hX)] at hm
+
+end Moment
+
+#print axioms Moment.coordinate_step
+#print axioms Moment.unique_lift
 end RoundTwo
 end
