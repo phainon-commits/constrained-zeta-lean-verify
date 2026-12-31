@@ -34,6 +34,8 @@ import Mathlib.Analysis.Distribution.SchwartzSpace.Fourier
 import Mathlib.Analysis.Calculus.BumpFunction.InnerProduct
 import Mathlib.Analysis.Fourier.RiemannLebesgueLemma
 import Mathlib.Analysis.Fourier.Inversion
+import Mathlib.NumberTheory.LSeries.SumCoeff
+import Mathlib.Algebra.BigOperators.Intervals
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -2561,7 +2563,7 @@ theorem fourier_affine (g : ℝ → ℂ) (u t : ℝ) {R : ℝ} (hR : 0 < R) :
       rw [osc_affine u t x hR, mul_assoc]
     _ = _ := by
       rw [integral_const_mul, Measure.integral_comp_div (fun x => f (u+x)) R,
-        integral_add_left_eq_self u f, abs_of_pos hR, Complex.real_smul]
+        integral_add_left_eq_self f u, abs_of_pos hR, Complex.real_smul]
       exact mul_left_comm _ _ _
 
 theorem fourier_swap {f g : ℝ → ℂ} (hf : Integrable f) (hg : Integrable g) :
@@ -2595,9 +2597,8 @@ theorem continuous_spectral_pair {φ : ℝ → ℂ} (hc : Continuous φ) (hs : H
   have he (a : ℝ) : 𝓕 (fun t => φ t * J a (R*t)) (-(R*u)) =
       ∫ t in tsupport φ, f a t := by
     rw [fourier_osc, setIntegral_eq_integral_of_forall_compl_eq_zero]
-    · rfl
-    · intro x hx
-      simp [f, image_eq_zero_of_notMem_tsupport hx]
+    intro x hx
+    simp [f, image_eq_zero_of_notMem_tsupport hx]
   simp_rw [he]
   exact continuous_parametric_integral_of_continuous h hs
 
@@ -2664,7 +2665,7 @@ theorem kernel_exists :
   have hs : HasCompactSupport φ :=
     b.hasCompactSupport.comp_left (show ((0:ℝ):ℂ)=0 by simp)
   have hcd : ContDiff ℝ ∞ φ := by
-    have hh : ContDiff ℝ ∞ (fun x : ℝ => (x:ℂ)) := by fun_prop
+    have hh : ContDiff ℝ ∞ (fun x : ℝ => (x:ℂ)) := Complex.ofRealCLM.contDiff
     exact hh.comp b.contDiff
   let χ : 𝓢(ℝ, ℂ) := hs.toSchwartzMap hcd
   have hχ : Integrable (𝓕 φ) := (𝓕 χ).integrable
@@ -2692,6 +2693,7 @@ theorem localAvg_error {k f : ℝ → ℂ} (hk : Integrable k)
     apply hk.norm.mono' (hk.aestronglyMeasurable.mul
       (hf.comp (by fun_prop : Measurable (fun x : ℝ => u+x/R))).aestronglyMeasurable)
     exact Eventually.of_forall fun x => by
+      change ‖k x * f (u+x/R)‖ ≤ ‖k x‖
       rw [norm_mul]
       exact mul_le_of_le_one_right (norm_nonneg _) (hb _)
   have he : (∫ x, k x * f u) = f u := by rw [integral_mul_const,hk1,one_mul]
@@ -2706,6 +2708,7 @@ theorem localAvg_error {k f : ℝ → ℂ} (hk : Integrable k)
   have h := hv u (u+x/R)
   rw [add_sub_cancel_left, norm_div, Real.norm_of_nonneg hR.le] at h
   refine (mul_le_mul_of_nonneg_left h (norm_nonneg _)).trans_eq ?_
+  simp only [Pi.add_apply]
   ring
 
 theorem boundary_decay {f : ℝ → ℂ} {g J : ℝ → ℝ → ℂ}
@@ -2723,7 +2726,7 @@ theorem boundary_decay {f : ℝ → ℂ} {g J : ℝ → ℝ → ℂ}
   rw [Metric.tendsto_nhds]
   intro ε hε
   have hsmall : Tendsto (fun R : ℝ => (2/R)*M) atTop (𝓝 0) := by
-    simpa only [zero_mul] using
+    simpa only [zero_mul, id_eq] using
       ((tendsto_const_nhds (x := (2:ℝ))).div_atTop (tendsto_id (α := ℝ))).mul_const M
   obtain ⟨R,hR,hR'⟩ := ((eventually_gt_atTop (0:ℝ)).and
     (hsmall.eventually (gt_mem_nhds (show (0:ℝ) < ε/3 by linarith)))).exists
@@ -2744,5 +2747,250 @@ theorem boundary_decay {f : ℝ → ℂ} {g J : ℝ → ℝ → ℂ}
 #print axioms kernel_exists
 #print axioms localAvg_error
 #print axioms boundary_decay
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Set MeasureTheory Filter ArithmeticFunction
+open scoped Topology FourierTransform
+
+def partialL (n : ℕ) : ℝ := ∑ k ∈ Finset.Icc 1 n, (liouville k : ℝ)
+def profileR (x : ℝ) := exp (-x) * partialL ⌊exp x⌋₊
+def profile (x : ℝ) := (profileR x : ℂ)
+def damping (a x : ℝ) := (exp (-a*x) : ℂ) * profile x
+
+theorem partialL_zero : partialL 0 = 0 := by simp [partialL]
+
+theorem partialL_succ (n : ℕ) : partialL (n+1) = partialL n + (liouville (n+1) : ℝ) := by
+  rw [partialL, Finset.sum_Icc_succ_top (by omega), partialL]
+
+theorem partialL_D (n : ℕ) : partialL n = (D 1 n : ℝ) := by
+  induction n with
+  | zero => simp [partialL_zero, D]
+  | succ n ih =>
+    rw [partialL_succ, ih, liouville_succ]
+    have he : D 1 (n+1) = D 1 n + D 0 (n+1) := Finset.sum_range_succ _ _
+    rw [he, Int.cast_add]
+    congr 1
+    exact D_cast 0 n
+
+theorem partialL_diff {n m : ℕ} (h : n ≤ m) :
+    |partialL m - partialL n| ≤ (m:ℝ) - (n:ℝ) := by
+  induction m, h using Nat.le_induction with
+  | base => simp
+  | succ m _ ih =>
+    rw [partialL_succ, add_sub_right_comm, Nat.cast_succ]
+    refine (abs_add_le _ _).trans ?_
+    linarith [liouville_abs (m+1)]
+
+theorem partialL_bound (n : ℕ) : |partialL n| ≤ (n:ℝ) := by
+  simpa only [partialL_zero, Nat.cast_zero, sub_zero] using partialL_diff (Nat.zero_le n)
+
+theorem profile_meas : Measurable profile := by
+  have h : Measurable (fun x : ℝ => partialL ⌊exp x⌋₊) :=
+    (measurable_of_countable partialL).comp (by fun_prop : Measurable (fun x : ℝ => ⌊exp x⌋₊))
+  exact Complex.continuous_ofReal.measurable.comp ((by fun_prop :
+    Measurable (fun x : ℝ => exp (-x))).mul h)
+
+theorem profile_zero {x : ℝ} (hx : x < 0) : profile x = 0 := by
+  have h : ⌊exp x⌋₊ = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ
+    ((Nat.floor_lt_one (exp_pos x).le).mpr (Real.exp_lt_one_iff.mpr hx)))
+  simp only [profile, profileR, h, partialL_zero, mul_zero, Complex.ofReal_zero]
+
+theorem profile_bound (x : ℝ) : ‖profile x‖ ≤ 1 := by
+  rw [profile, Complex.norm_real, Real.norm_eq_abs, profileR, abs_mul, abs_of_pos (exp_pos _)]
+  refine (mul_le_mul_of_nonneg_left ((partialL_bound _).trans (Nat.floor_le (exp_pos _).le))
+    (exp_pos _).le).trans ?_
+  rw [← Real.exp_add, neg_add_cancel, Real.exp_zero]
+
+theorem profile_step {x y : ℝ} (h : x ≤ y) :
+    |profileR y - profileR x| ≤ 2*(y-x) + exp (-y) := by
+  have hx := (exp_pos x).le
+  have hy := (exp_pos y).le
+  have hfloor := partialL_diff (Nat.floor_mono (Real.exp_le_exp.mpr h))
+  have hu := (partialL_bound _).trans (Nat.floor_le hx)
+  have hv : |partialL ⌊exp y⌋₊ - partialL ⌊exp x⌋₊| ≤ exp y - exp x + 1 := by
+    linarith [Nat.floor_le hy, Nat.lt_floor_add_one (exp x)]
+  have he : 0 ≤ exp (-x) - exp (-y) := sub_nonneg.mpr (Real.exp_le_exp.mpr (by linarith))
+  have hid : profileR y - profileR x =
+      exp (-y) * (partialL ⌊exp y⌋₊ - partialL ⌊exp x⌋₊) -
+      (exp (-x) - exp (-y)) * partialL ⌊exp x⌋₊ := by unfold profileR; ring
+  rw [hid]
+  refine (abs_sub _ _).trans ?_
+  rw [abs_mul, abs_mul, abs_of_pos (exp_pos _), abs_of_nonneg he]
+  refine (add_le_add (mul_le_mul_of_nonneg_left hv (exp_pos _).le)
+    (mul_le_mul_of_nonneg_left hu he)).trans ?_
+  have h1 : exp (-x)*exp x = 1 := by rw [← Real.exp_add, neg_add_cancel, Real.exp_zero]
+  have h2 : exp (-y)*exp y = 1 := by rw [← Real.exp_add, neg_add_cancel, Real.exp_zero]
+  have h3 : -y+x+1 ≤ exp (-y)*exp x := by rw [← Real.exp_add]; exact Real.add_one_le_exp _
+  linarith only [h1,h2,h3]
+
+theorem profile_diff (x y : ℝ) : ‖profile y - profile x‖ ≤ 2*‖y-x‖ + exp (-x) := by
+  rw [profile, profile, ← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs, Real.norm_eq_abs]
+  rcases le_total x y with h|h
+  · rw [abs_of_nonneg (sub_nonneg.mpr h)]
+    exact (profile_step h).trans (add_le_add le_rfl (Real.exp_le_exp.mpr (by linarith)))
+  · rw [abs_sub_comm, abs_of_nonpos (sub_nonpos.mpr h)]
+    linarith [profile_step h]
+
+theorem damping_bound {a : ℝ} (ha : 0 < a) (x : ℝ) : ‖damping a x‖ ≤ 1 := by
+  by_cases hx : 0 ≤ x
+  · rw [damping, norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos (exp_pos _)]
+    exact mul_le_one₀ (Real.exp_le_one_iff.mpr (mul_nonpos_of_nonpos_of_nonneg (by linarith) hx))
+      (norm_nonneg _) (profile_bound _)
+  · simp [damping, profile_zero (lt_of_not_ge hx)]
+
+theorem damping_limit (x : ℝ) :
+    Tendsto (fun a => damping a x) (𝓝[>] (0:ℝ)) (𝓝 (profile x)) := by
+  have hc : Continuous (fun a => damping a x) := by unfold damping; fun_prop
+  simpa only [damping, neg_zero, zero_mul, Real.exp_zero, Complex.ofReal_one, one_mul] using
+    (hc.continuousAt (x := (0:ℝ))).continuousWithinAt (s := Ioi 0) |>.tendsto
+
+theorem damping_int {a : ℝ} (ha : 0 < a) : Integrable (damping a) := by
+  have hm : Measurable (damping a) :=
+    (by fun_prop : Measurable (fun x : ℝ => (exp (-a*x):ℂ))).mul profile_meas
+  have hi := (integrableOn_exp_mul_Ioi (neg_lt_zero.mpr ha) (0:ℝ))
+  have hi' : IntegrableOn (damping a) (Ioi 0) := by
+    apply hi.mono' hm.aestronglyMeasurable
+    exact Eventually.of_forall fun x => by
+      rw [damping, norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos (exp_pos _)]
+      exact mul_le_of_le_one_right (exp_pos _).le (profile_bound _)
+  have he : (Ici 0).indicator (damping a) = damping a := by
+    funext x
+    by_cases hx : x ∈ Ici (0:ℝ)
+    · exact indicator_of_mem hx _
+    · rw [indicator_of_notMem hx,damping,profile_zero (lt_of_not_ge hx),mul_zero]
+  rw [← he]
+  exact (integrable_indicator_iff measurableSet_Ici).mpr (integrableOn_Ici_iff_integrableOn_Ioi.mpr hi')
+
+#print axioms partialL_D
+#print axioms profile_diff
+#print axioms damping_int
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter MeasureTheory ArithmeticFunction Set Asymptotics
+open scoped Topology FourierTransform Real
+
+def lineArg (a t : ℝ) : ℂ := 1 + (|a|:ℝ) + (2:ℂ)*Real.pi*t*Complex.I
+def boundaryValue (a t : ℝ) : ℂ :=
+  let z := lineArg a t
+  riemannZeta (2*z) * (z-1) / (regularZeta z * z)
+def cutInt (s : ℂ) (y : ℝ) := (partialL ⌊y⌋₊ : ℂ) * (y:ℂ)^(-(s+1))
+
+theorem lineArg_re (a t : ℝ) : (lineArg a t).re = 1+|a| := by
+  simp [lineArg, Complex.mul_re, Complex.mul_im]
+
+theorem regularZeta_ne_line {s : ℂ} (hs : 1 ≤ s.re) : regularZeta s ≠ 0 := by
+  have h0 : s ≠ 0 := by rintro rfl; norm_num at hs
+  rcases eq_or_ne s 1 with rfl|h1
+  · simp [regularZeta]
+  rw [regularZeta_eq h0 h1]
+  exact mul_ne_zero (sub_ne_zero.mpr h1) (riemannZeta_ne_zero_of_one_le_re hs)
+
+theorem boundary_cont : Continuous (Function.uncurry boundaryValue) := by
+  let z (p : ℝ × ℝ) := lineArg p.1 p.2
+  have hz : Continuous z := by unfold z lineArg; fun_prop
+  have h1 (p) : 1 ≤ (z p).re := by
+    unfold z
+    rw [lineArg_re]
+    exact le_add_of_nonneg_right (abs_nonneg _)
+  have h2 (p) : z p ≠ 0 := Complex.ne_zero_of_re_pos (lt_of_lt_of_le zero_lt_one (h1 p))
+  have h3 (p) : 2*z p ≠ 1 := by
+    intro he
+    have h := congrArg Complex.re he
+    rw [two_mul, Complex.add_re, Complex.one_re] at h
+    linarith [h1 p]
+  have hr : Continuous (fun p => regularZeta (z p)) :=
+    continuous_iff_continuousAt.mpr fun p => (regularZeta_diff (h2 p)).continuousAt.comp hz.continuousAt
+  have hζ : Continuous (fun p => riemannZeta (2*z p)) :=
+    continuous_iff_continuousAt.mpr fun p =>
+      (differentiableAt_riemannZeta (h3 p)).continuousAt.comp (hz.const_mul 2).continuousAt
+  exact (hζ.mul (hz.sub continuous_const)).div (hr.mul hz)
+    (fun p => mul_ne_zero (regularZeta_ne_line (h1 p)) (h2 p))
+
+theorem Lsum_integral {s : ℂ} (hs : 1 < s.re) :
+    Lsum s = s * ∫ y in Ioi (1:ℝ), cutInt s y := by
+  let c (n : ℕ) := (liouville n : ℂ)
+  have hc0 : c 0 = 0 := by simp [c]
+  have hc (n : ℕ) : ‖c n‖ ≤ 1 := by
+    unfold c
+    rw [← Complex.ofReal_intCast, Complex.norm_real, Real.norm_eq_abs]
+    exact liouville_abs _
+  have ho : (fun n => ∑ k ∈ Finset.Icc 1 n, ‖c k‖) =O[atTop] fun n => (n:ℝ)^(1:ℝ) := by
+    apply isBigO_of_le
+    intro n
+    rw [Real.norm_eq_abs, abs_of_nonneg (Finset.sum_nonneg (fun _ _ => norm_nonneg _)),
+      Real.rpow_one, Real.norm_of_nonneg (Nat.cast_nonneg _)]
+    refine (Finset.sum_le_sum (s := Finset.Icc 1 n) (fun k _ => hc k)).trans ?_
+    simp [Nat.card_Icc]
+  have he : Lsum s = LSeries c s := by
+    unfold Lsum LSeries
+    refine tsum_congr fun i => ?_
+    rw [LSeries.term_def₀ hc0, Complex.cpow_neg, one_div, mul_comm]
+    rfl
+  rw [he, LSeries_eq_mul_integral' c zero_le_one hs ho]
+  congr 1
+  refine setIntegral_congr_fun measurableSet_Ioi fun y _ => ?_
+  simp only [cutInt, partialL, Complex.ofReal_sum, Complex.ofReal_intCast, c]
+
+theorem cutInt_exp {a : ℝ} (ha : 0 < a) (t x : ℝ) :
+    Real.exp x • cutInt (lineArg a t) (Real.exp x) = osc t x * damping a x := by
+  have hp := Real.exp_pos x
+  have hh : Complex.log (Real.exp x : ℂ) = (x:ℂ) := by
+    rw [← Complex.ofReal_log hp.le, Real.log_exp]
+  rw [Complex.real_smul, cutInt, Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hp.ne'),
+    hh, damping, profile, profileR, Complex.ofReal_mul, osc,
+    Complex.ofReal_exp x, Complex.ofReal_exp (-a*x), Complex.ofReal_exp (-x)]
+  rw [mul_comm (partialL _ : ℂ), ← mul_assoc, ← Complex.exp_add]
+  rw [← mul_assoc (Complex.exp (↑(-2 * Real.pi * x * t) * Complex.I)), ← mul_assoc,
+    ← Complex.exp_add, ← Complex.exp_add]
+  congr 2
+  rw [lineArg, abs_of_pos ha]
+  push_cast
+  ring
+
+theorem lineArg_gt {a : ℝ} (ha : 0 < a) (t : ℝ) : 1 < (lineArg a t).re := by
+  rw [lineArg_re, abs_of_pos ha]
+  linarith
+
+theorem Lsum_fourier {a : ℝ} (ha : 0 < a) (t : ℝ) :
+    Lsum (lineArg a t) = lineArg a t * 𝓕 (damping a) t := by
+  have he := integral_comp_exp_Ioi (cutInt (lineArg a t)) 0
+  rw [Real.exp_zero] at he
+  rw [Lsum_integral (lineArg_gt ha t), ← he, fourier_osc]
+  simp_rw [cutInt_exp ha t]
+  have hh : (∫ x in Ici 0, osc t x * damping a x) = ∫ x, osc t x * damping a x := by
+    refine setIntegral_eq_integral_of_forall_compl_eq_zero ?_
+    intro x hx
+    simp [damping, profile_zero (lt_of_not_ge hx)]
+  rw [integral_Ici_eq_integral_Ioi] at hh
+  rw [hh]
+
+theorem profile_boundary (a : ℝ) (ha : 0 < a) (t : ℝ) :
+    𝓕 (damping a) t = boundaryValue a t := by
+  have hs := lineArg_gt ha t
+  have h0 : lineArg a t ≠ 0 := Complex.ne_zero_of_one_lt_re hs
+  have h1 : lineArg a t ≠ 1 := by rintro h; rw [h, Complex.one_re] at hs; exact lt_irrefl _ hs
+  have hh := Lsum_mul hs
+  rw [Lsum_fourier ha t] at hh
+  unfold boundaryValue
+  dsimp only
+  rw [eq_div_iff (mul_ne_zero (regularZeta_ne_line hs.le) h0), regularZeta_eq h0 h1, ← hh]
+  ring
+
+theorem profile_decay : Tendsto profile atTop (𝓝 0) :=
+  boundary_decay profile_meas profile_bound profile_diff (g := damping) (J := boundaryValue)
+    (fun _ ha => damping_int ha) (fun _ ha => damping_bound ha)
+    damping_limit boundary_cont profile_boundary
+
+#check profile_decay
+#print axioms Lsum_integral
+#print axioms Lsum_fourier
+#print axioms profile_boundary
+#print axioms profile_decay
 end RoundTwo
 end
