@@ -15847,6 +15847,7 @@ theorem pile_range {N : ℕ} (hN : 1 ≤ N) :
   rw [he,sum_Ico_eq_sub _ hN,sum_range_one]
   change _ - |sampleM 0| = _
   rw [sample_zero,abs_zero,sub_zero]
+  rfl
 
 theorem step_loss {N H : ℕ} (hm : H ≤ N) :
     (∑ k ∈ range N, ((N:ℝ)+H-k)*|sampleM (k-H)|) ≤
@@ -15956,7 +15957,7 @@ theorem pile_of_roll (h : SparseRoll) : SparsePile := by
           unfold e
           ring]
         rw [Real.rpow_add hp,Real.rpow_add hp,
-          show (N:ℝ)^(3:ℝ) = (N:ℝ)^3 by simpa using Real.rpow_natCast (N:ℝ) 3]
+          show (N:ℝ)^(3:ℝ) = (N:ℝ)^3 by simp]
         ring
   exact le_of_sq_le_sq hh (by positivity)
 
