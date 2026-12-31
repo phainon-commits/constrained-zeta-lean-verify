@@ -4284,7 +4284,7 @@ theorem DiskGood.remove {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
   have hw' : w ∈ ball (0:ℂ) (3/2) := mem_ball_zero_iff.mpr (by linarith)
   have hd : DifferentiableOn ℂ (diskRemove f w) (closedBall 0 (3/2)) := by
     have hs := (differentiableOn_dslope
-      (mem_of_superset (isOpen_ball.mem_nhds hw') ball_subset_closedBall)).mpr h.diff
+      (Filter.mem_of_superset (isOpen_ball.mem_nhds hw') ball_subset_closedBall)).mpr h.diff
     unfold diskRemove
     exact DifferentiableOn.mul (by fun_prop) hs
   constructor
@@ -4338,5 +4338,364 @@ theorem DiskGood.cost_drop {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
 #print axioms diskRemove_eq
 #print axioms DiskGood.remove
 #print axioms DiskGood.cost_drop
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex ComplexConjugate Metric Set
+
+def logGap (f : ℂ → ℂ) (x y : ℂ) := Real.log ‖f x‖ - Real.log ‖f y‖
+
+def refNum (w z : ℂ) := ((3/2:ℝ):ℂ)^2 - conj w * z
+
+theorem refNum_lower {w z : ℂ} (hw : ‖w‖ < 5/4) (hz : ‖z‖ ≤ 1) :
+    1 ≤ ‖refNum w z‖ := by
+  have h := norm_sub_norm_le (((3/2:ℝ):ℂ)^2) (conj w * z)
+  rw [norm_pow, norm_real, Real.norm_eq_abs, abs_of_pos (by norm_num : (0:ℝ) < 3/2),
+    norm_mul, norm_conj] at h
+  unfold refNum
+  linarith [mul_le_of_le_one_right (norm_nonneg w) hz]
+
+theorem refNum_log {w x y : ℂ} (hw : ‖w‖ < 5/4) (hx : ‖x‖ ≤ 1) (hy : ‖y‖ ≤ 1) :
+    Real.log ‖refNum w y‖ - Real.log ‖refNum w x‖ ≤ 2 * ‖y-x‖ := by
+  have hp := zero_lt_one.trans_le (refNum_lower hw hx)
+  have hq := zero_lt_one.trans_le (refNum_lower hw hy)
+  have hn := norm_sub_norm_le (refNum w y) (refNum w x)
+  have he : refNum w y - refNum w x = -(conj w * (y-x)) := by unfold refNum; ring
+  rw [he, norm_neg, norm_mul, norm_conj] at hn
+  rw [← Real.log_div hq.ne' hp.ne']
+  refine (Real.log_le_sub_one_of_pos (div_pos hq hp)).trans ?_
+  rw [sub_le_iff_le_add, div_le_iff₀ hp]
+  have hmul := mul_le_mul_of_nonneg_right (refNum_lower hw hx) (norm_nonneg (y-x))
+  linarith [mul_le_mul_of_nonneg_right hw.le (norm_nonneg (y-x))]
+
+theorem log_remove_at {f : ℂ → ℂ} {w z : ℂ} (hw : f w = 0) (hr : ‖w‖ < 5/4)
+    (hz : ‖z‖ ≤ 1) (hn : f z ≠ 0) :
+    Real.log ‖diskRemove f w z‖ = Real.log ‖f z‖ + Real.log ‖refNum w z‖ -
+      Real.log (3/2) - Real.log ‖z-w‖ := by
+  have hne : z ≠ w := by rintro rfl; contradiction
+  have hp := zero_lt_one.trans_le (refNum_lower hr hz)
+  have hq := norm_pos_iff.mpr (sub_ne_zero.mpr hne)
+  rw [diskRemove_eq hw hne, canonicalFactor_apply, norm_mul, norm_div, norm_mul, norm_real,
+    Real.norm_eq_abs, abs_of_pos (by norm_num : (0:ℝ) < 3/2)]
+  change Real.log (‖refNum w z‖ / (3/2 * ‖z-w‖) * ‖f z‖) = _
+  rw [Real.log_mul (by positivity) (norm_ne_zero_iff.mpr hn),
+    Real.log_div hp.ne' (by positivity), Real.log_mul (by norm_num) hq.ne']
+  ring
+
+theorem remove_gap {f : ℂ → ℂ} {w x y : ℂ} (hw : f w = 0) (hr : ‖w‖ < 5/4)
+    (hx : ‖x‖ ≤ 1) (hy : ‖y‖ ≤ 1) (hx' : f x ≠ 0) (hy' : f y ≠ 0) :
+    logGap f x y + (Real.log ‖y-w‖ - Real.log ‖x-w‖) ≤
+    logGap (diskRemove f w) x y + 2 * ‖y-x‖ := by
+  unfold logGap
+  rw [log_remove_at hw hr hx hx', log_remove_at hw hr hy hy']
+  linarith [refNum_log hr hx hy]
+
+theorem DiskGood.gap_free {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
+    (hn : ∀ z : ℂ, ‖z‖ < 5/4 → f z ≠ 0)
+    {x y : ℂ} (hx : ‖x‖ ≤ 1) (hy : ‖y‖ ≤ 1) (hd : ‖y-x‖ < 1/8) :
+    logGap f x y ≤ 300 * ‖y-x‖ * (diskCost f U + 1) := by
+  let M := diskCost f U + 1
+  have hm : 0 < M := by unfold M; linarith [h.cost_nonneg]
+  have hdif := h.diff.mono (show ball (0:ℂ) (5/4) ⊆ closedBall 0 (3/2) from
+    ball_subset_closedBall.trans (closedBall_subset_closedBall (by norm_num)))
+  have hh : InnerProductSpace.HarmonicOnNhd (fun z => Real.log ‖f z‖) (ball (0:ℂ) (5/4)) :=
+    fun z hz => (hdif.analyticOnNhd isOpen_ball z hz).harmonicAt_log_norm
+      (hn z (mem_ball_zero_iff.mp hz))
+  obtain ⟨F,hF,he⟩ := hh.exists_analyticOnNhd_ball_re_eq
+  have he' (z) (hz : ‖z‖ < 5/4) : (F z).re = Real.log ‖f z‖ :=
+    he (mem_ball_zero_iff.mpr hz)
+  let g (z : ℂ) := F z - F 0
+  have hg : DifferentiableOn ℂ g (ball 0 (5/4)) :=
+    hF.differentiableOn.sub (differentiableOn_const _)
+  have hu : MapsTo g (ball (0:ℂ) (5/4)) {z : ℂ | z.re ≤ M} := by
+    intro z hz
+    have hzr := mem_ball_zero_iff.mp hz
+    change (F z - F 0).re ≤ _
+    rw [sub_re, he' z hzr, he' 0 (by norm_num)]
+    have hlog := Real.log_le_log (norm_pos_iff.mpr (hn z hzr)) (h.bound z (by linarith))
+    unfold M diskCost
+    linarith
+  have hb (z : ℂ) (hz : ‖z‖ ≤ 9/8) : ‖g z‖ ≤ 18*M := by
+    have hz' : ‖z‖ < 5/4 := by linarith
+    have hd' := borelCaratheodory_zero hm hg hu (by norm_num)
+      (mem_ball_zero_iff.mpr hz') (sub_self _)
+    refine hd'.trans ((div_le_iff₀ (sub_pos.mpr hz')).mpr ?_)
+    linarith [mul_le_mul_of_nonneg_left hz hm.le]
+  have hxs (z : ℂ) (hz : z ∈ ball x (1/8)) : ‖z‖ ≤ 9/8 := by
+    rw [mem_ball, dist_eq_norm] at hz
+    linarith [norm_sub_norm_le z x]
+  have hxg : ball x (1/8) ⊆ ball (0:ℂ) (5/4) :=
+    fun z hz => mem_ball_zero_iff.mpr (by linarith [hxs z hz])
+  have hmaps : MapsTo g (ball x (1/8)) (closedBall (g x) (36*M)) := by
+    intro z hz
+    rw [mem_closedBall, dist_eq_norm]
+    exact (norm_sub_le _ _).trans (by linarith [hb z (hxs z hz), hb x (by linarith)])
+  have ht := dist_le_div_mul_dist_of_mapsTo_ball (hg.mono hxg) hmaps
+    (show y ∈ ball x (1/8) by rwa [mem_ball, dist_eq_norm])
+  rw [dist_eq_norm, dist_eq_norm] at ht
+  have ha := (abs_le.mp ((abs_re_le_norm (g y - g x)).trans ht)).1
+  unfold g at ha
+  rw [sub_re, sub_re, sub_re, he' x (by linarith), he' y (by linarith)] at ha
+  change logGap f x y ≤ 300 * ‖y-x‖ * M
+  unfold logGap
+  linarith [mul_nonneg hm.le (norm_nonneg (y-x))]
+
+#print axioms remove_gap
+#print axioms DiskGood.gap_free
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric
+
+structure DiskPair (x y : ℂ) : Prop where
+  lx : -1 < x.re
+  ly : -1 < y.re
+  hx : ‖x‖ ≤ 1
+  hy : ‖y‖ ≤ 1
+  small : ‖y-x‖ < 1/8
+  farther : ∀ w : ℂ, w.re ≤ -1 → ‖x-w‖ ≤ ‖y-w‖
+
+theorem DiskGood.gap_step {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
+    {x y : ℂ} (p : DiskPair x y) {w : ℂ} (hw : f w = 0) (hr : ‖w‖ < 5/4)
+    (ih : logGap (diskRemove f w) x y ≤
+      300 * ‖y-x‖ * (diskCost (diskRemove f w) U + 1)) :
+    logGap f x y + (Real.log ‖y-w‖ - Real.log ‖x-w‖) ≤
+      300 * ‖y-x‖ * (diskCost f U + 1) := by
+  have hx := h.free x (by linarith [p.hx]) p.lx
+  have hy := h.free y (by linarith [p.hy]) p.ly
+  have hc := mul_le_mul_of_nonneg_left (h.cost_drop hw hr) (norm_nonneg (y-x))
+  linarith only [remove_gap hw hr p.hx p.hy hx hy, ih, hc, norm_nonneg (y-x)]
+
+theorem DiskGood.gap {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
+    {x y : ℂ} (p : DiskPair x y) :
+    logGap f x y ≤ 300 * ‖y-x‖ * (diskCost f U + 1) := by
+  obtain ⟨n,hn⟩ := exists_nat_gt (6*diskCost f U)
+  induction n generalizing f with
+  | zero =>
+    rw [Nat.cast_zero] at hn
+    linarith [h.cost_nonneg]
+  | succ n ih =>
+    by_cases h0 : ∀ w : ℂ, ‖w‖ < 5/4 → f w ≠ 0
+    · exact h.gap_free h0 p.hx p.hy p.small
+    push Not at h0
+    obtain ⟨w,hr,hw⟩ := h0
+    have hwr : w.re ≤ -1 := le_of_not_gt fun hl => h.free w (by linarith) hl hw
+    have hd : 6*diskCost (diskRemove f w) U < n := by
+      rw [Nat.cast_succ] at hn
+      linarith [h.cost_drop hw hr]
+    have hg := h.gap_step p hw hr (ih (h.remove hw hr) hd)
+    have hne : x ≠ w := by rintro rfl; linarith [p.lx]
+    have hl := Real.log_le_log (norm_pos_iff.mpr (sub_ne_zero.mpr hne)) (p.farther w hwr)
+    linarith only [hl,hg]
+
+theorem DiskGood.gap_root {f : ℂ → ℂ} {U : ℝ} (h : DiskGood f U)
+    {x y : ℂ} (p : DiskPair x y) {w : ℂ} (hw : f w = 0) (hr : ‖w‖ < 5/4) :
+    logGap f x y + (Real.log ‖y-w‖ - Real.log ‖x-w‖) ≤
+      300 * ‖y-x‖ * (diskCost f U + 1) :=
+  h.gap_step p hw hr ((h.remove hw hr).gap p)
+
+def slide (a : ℝ) : ℂ := ↑(a-1)
+
+theorem slide_re (a : ℝ) : (slide a).re = a-1 := rfl
+
+theorem slide_sub (a b : ℝ) : ‖slide a - slide b‖ = |a-b| := by
+  rw [slide, slide, ← ofReal_sub, sub_sub_sub_cancel_right, norm_real, Real.norm_eq_abs]
+
+theorem slide_norm {a : ℝ} (ha : 0 < a) (ha' : a ≤ 1) : ‖slide a‖ ≤ 1 := by
+  rw [slide, norm_real, Real.norm_eq_abs, abs_of_nonpos (by linarith : a-1 ≤ 0)]
+  linarith
+
+theorem slide_pair {a : ℝ} (ha : 0 < a) (ha' : a < 1/8) :
+    DiskPair (slide a) (slide (2*a)) := by
+  constructor
+  · rw [slide_re]; linarith
+  · rw [slide_re]; linarith
+  · exact slide_norm ha (by linarith)
+  · exact slide_norm (by positivity) (by linarith)
+  · rw [slide_sub, show 2*a-a = a by ring, abs_of_pos ha]; exact ha'
+  · intro w hw
+    rw [Complex.norm_def, Complex.norm_def, normSq_apply, normSq_apply]
+    apply Real.sqrt_le_sqrt
+    simp only [slide, sub_re, ofReal_re, sub_im, ofReal_im]
+    nlinarith [mul_nonneg ha.le (by linarith : 0 ≤ -1-w.re)]
+
+theorem slide_root_gain {a β : ℝ} (ha : 0 < a) (hb : 1-a/8 ≤ β) (hb' : β ≤ 1) :
+    Real.log (9/5) ≤
+    Real.log ‖slide (2*a) - slide (β-1)‖ - Real.log ‖slide a - slide (β-1)‖ := by
+  rw [slide_sub, slide_sub, abs_of_pos (by linarith : 0 < 2*a-(β-1)),
+      abs_of_pos (by linarith : 0 < a-(β-1)), ← Real.log_div (by linarith) (by linarith)]
+  exact Real.log_le_log (by norm_num) ((le_div_iff₀ (by linarith)).mpr (by linarith))
+
+#print axioms DiskGood.gap
+#print axioms DiskGood.gap_root
+#print axioms slide_pair
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric
+
+def translatedZ (t : ℝ) (z : ℂ) := regularZeta (line 2 t + z)
+def diskMax (T : ℝ) := (100 * dirMajor 2) * (1 + T)^2
+def logMax (T : ℝ) := Real.log (diskMax T) + Real.log (dirMajor 2) + 1
+def shiftGap (a t : ℝ) := logGap (translatedZ t) (slide a) (slide (2*a))
+
+theorem zeta_disk_good {t T : ℝ} (ht : |t| ≤ T) :
+    DiskGood (translatedZ t) (diskMax T) := by
+  have hreal (z : ℂ) (hz : ‖z‖ ≤ 3/2) : 1/2 ≤ (line 2 t + z).re := by
+    rw [add_re, line_re]
+    linarith [(abs_le.mp (abs_re_le_norm z)).1]
+  constructor
+  · intro z hz
+    have hp : 0 < (line 2 t + z).re := by
+      linarith [hreal z (mem_closedBall_zero_iff.mp hz)]
+    exact ((regularZeta_diff (ne_zero_of_re_pos hp)).comp z
+      (differentiableAt_const _ |>.add differentiableAt_id)).differentiableWithinAt
+  · intro z hz
+    have hu := zeta_disk_upper (line_re 2 t) (by linarith : ‖z‖ < 2) (hreal z hz)
+    rw [line_im] at hu
+    refine hu.trans ?_
+    have hd := dirMajor_pos 2
+    unfold diskMax stripBase
+    gcongr
+  · intro z _ hz
+    exact regularZeta_ne_line (by rw [add_re, line_re]; linarith)
+
+theorem diskMax_one {T : ℝ} (hT : 0 ≤ T) : 1 ≤ diskMax T := by
+  unfold diskMax
+  exact one_le_mul_of_one_le_of_one_le (by linarith [dirMajor_one 2])
+    (one_le_pow₀ (by linarith))
+
+theorem logMax_one {T : ℝ} (hT : 0 ≤ T) : 1 ≤ logMax T := by
+  unfold logMax
+  linarith [Real.log_nonneg (diskMax_one hT), Real.log_nonneg (dirMajor_one 2)]
+
+theorem disk_cost_le {t T : ℝ} (ht : |t| ≤ T) :
+    diskCost (translatedZ t) (diskMax T) + 1 ≤ logMax T := by
+  have hc : 1 ≤ dirMajor 2 * ‖translatedZ t 0‖ := by
+    rw [translatedZ, add_zero]
+    exact regularZeta_center (line_re 2 t)
+  have hl := Real.log_nonneg hc
+  rw [Real.log_mul (dirMajor_pos _).ne' (norm_ne_zero_iff.mpr (zeta_disk_good ht).center)] at hl
+  unfold diskCost logMax
+  linarith
+
+theorem slide_point (a t : ℝ) : line 2 t + slide a = line (1+a) t := by
+  unfold line slide
+  push_cast
+  ring
+
+theorem shiftGap_le {a t T : ℝ} (ha : 0 < a) (ha' : a < 1/8) (ht : |t| ≤ T) :
+    shiftGap a t ≤ 300*a*logMax T := by
+  have he := (zeta_disk_good ht).gap (slide_pair ha ha')
+  rw [slide_sub, show 2*a-a = a by ring, abs_of_pos ha] at he
+  exact he.trans (mul_le_mul_of_nonneg_left (disk_cost_le ht) (by positivity))
+
+theorem shiftGap_root {a β t T : ℝ} (ha : 0 < a) (ha' : a < 1/8)
+    (ht : |t| ≤ T) (hb : 1-a/8 ≤ β) (hb' : β ≤ 1) (hz : regularZeta (line β t) = 0) :
+    shiftGap a t + Real.log (9/5) ≤ 300*a*logMax T := by
+  have hw : translatedZ t (slide (β-1)) = 0 := by
+    rw [translatedZ, slide_point, show 1+(β-1)=β by ring, hz]
+  have hr : ‖slide (β-1)‖ < 5/4 := by
+    rw [slide, norm_real, Real.norm_eq_abs, abs_lt]
+    constructor <;> linarith
+  have hg := (zeta_disk_good ht).gap_root (slide_pair ha ha') hw hr
+  rw [slide_sub (2*a) a, show 2*a-a = a by ring, abs_of_pos ha] at hg
+  exact (add_le_add le_rfl (slide_root_gain ha hb hb')).trans
+    (hg.trans (mul_le_mul_of_nonneg_left (disk_cost_le ht) (by positivity)))
+
+#print axioms zeta_disk_good
+#print axioms shiftGap_root
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex
+
+def poleGap (a t : ℝ) := Real.log ‖line a t‖ - Real.log ‖line (2*a) t‖
+
+theorem zlog_shift {a : ℝ} (ha : 0 < a) (t : ℝ) :
+    Real.log ‖translatedZ t (slide a)‖ = Real.log ‖line a t‖ + zlog (1+a) t := by
+  have hs : 1 < (line (1+a) t).re := by rw [line_re]; linarith
+  have h1 : line (1+a) t ≠ 1 := by intro he; rw [he, one_re] at hs; exact lt_irrefl _ hs
+  have he : line (1+a) t - 1 = line a t := by unfold line; push_cast; ring
+  have hp : 0 < (line a t).re := by rwa [line_re]
+  rw [translatedZ, slide_point, regularZeta_eq (ne_zero_of_one_lt_re hs) h1, he, norm_mul,
+    Real.log_mul (norm_ne_zero_iff.mpr (ne_zero_of_re_pos hp))
+      (norm_ne_zero_iff.mpr (riemannZeta_ne_zero_of_one_le_re hs.le))]
+  rfl
+
+theorem shiftGap_eq {a : ℝ} (ha : 0 < a) (t : ℝ) :
+    shiftGap a t = poleGap a t + zlog (1+a) t - zlog (1+2*a) t := by
+  rw [shiftGap, logGap, zlog_shift ha, zlog_shift (by positivity), poleGap]
+  ring
+
+theorem poleGap_zero {a : ℝ} (ha : 0 < a) : poleGap a 0 = -Real.log 2 := by
+  have he (x : ℝ) (hx : 0 < x) : ‖line x 0‖ = x := by
+    simp [line, abs_of_pos hx]
+  rw [poleGap, he a ha, he (2*a) (by positivity), Real.log_mul (by norm_num) ha.ne']
+  ring
+
+theorem poleGap_lower {a r t : ℝ} (ha : 0 < a) (hr : 0 < r) (ht : r ≤ |t|) :
+    -(a/r) ≤ poleGap a t := by
+  have hl : r ≤ ‖line a t‖ := ht.trans (by simpa only [line_im] using abs_im_le_norm (line a t))
+  have hl' : r ≤ ‖line (2*a) t‖ :=
+    ht.trans (by simpa only [line_im] using abs_im_le_norm (line (2*a) t))
+  have hp := hr.trans_le hl
+  have hq := hr.trans_le hl'
+  have hn := norm_sub_norm_le (line (2*a) t) (line a t)
+  have he : line (2*a) t - line a t = (a:ℂ) := by unfold line; push_cast; ring
+  rw [he, norm_real, Real.norm_eq_abs, abs_of_pos ha] at hn
+  have hh := Real.log_le_sub_one_of_pos (div_pos hq hp)
+  rw [Real.log_div hq.ne' hp.ne'] at hh
+  have he' : ‖line (2*a) t‖ / ‖line a t‖ - 1 ≤ a/r := by
+    rw [sub_le_iff_le_add, div_le_iff₀ hp]
+    have hm := mul_le_mul_of_nonneg_left hl (div_pos ha hr).le
+    rw [div_mul_cancel₀ _ hr.ne'] at hm
+    linarith
+  unfold poleGap
+  linarith
+
+def gapMargin := 4 * Real.log (9/5) - 3 * Real.log 2
+
+theorem gapMargin_pos : 0 < gapMargin := by
+  have hl := Real.log_lt_log (by norm_num) (by norm_num : (2:ℝ)^3 < (9/5:ℝ)^4)
+  rw [Real.log_pow, Real.log_pow] at hl
+  norm_num at hl
+  unfold gapMargin
+  linarith
+
+theorem triad_lower {a r t : ℝ} (ha : 0 < a) (hr : 0 < r) (ht : r ≤ |t|) :
+    -(3 * Real.log 2 + 5 * (a/r)) ≤ triad (shiftGap a) t := by
+  have he := triad_antitone (by linarith : 1 < 1+a) (by linarith : 1+a ≤ 1+2*a) t
+  have h2 : r ≤ |2*t| := by rw [abs_mul, abs_of_pos (by norm_num : (0:ℝ) < 2)]; linarith
+  unfold triad at he ⊢
+  rw [shiftGap_eq ha, shiftGap_eq ha, shiftGap_eq ha, poleGap_zero ha]
+  linarith only [he, poleGap_lower ha hr ht, poleGap_lower ha hr h2]
+
+theorem margin_le_of_root {a r t β T : ℝ} (ha : 0 < a) (ha' : a < 1/8)
+    (hr : 0 < r) (ht : r ≤ |t|) (hT : |2*t| ≤ T)
+    (hb : 1-a/8 ≤ β) (hb' : β ≤ 1) (hz : regularZeta (line β t) = 0) :
+    gapMargin ≤ a * logMax T * (2400 + 5/r) := by
+  have ht' := hT
+  rw [abs_mul, abs_of_pos (by norm_num : (0:ℝ) < 2)] at ht'
+  have h0 : |(0:ℝ)| ≤ T := by rw [abs_zero]; linarith
+  have hg := shiftGap_root ha ha' (by linarith : |t| ≤ T) hb hb' hz
+  have hu := triad_lower ha hr ht
+  unfold triad at hu
+  have hs := logMax_one ((abs_nonneg _).trans hT)
+  have he := mul_le_mul_of_nonneg_left hs (show 0 ≤ a*(5/r) by positivity)
+  unfold gapMargin
+  rw [show 5*(a/r) = a*(5/r) by ring] at hu
+  linarith only [he,hu,hg,shiftGap_le ha ha' h0,shiftGap_le ha ha' hT]
+
+#print axioms triad_lower
+#print axioms margin_le_of_root
 end RoundTwo
 end
