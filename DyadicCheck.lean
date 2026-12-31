@@ -30,6 +30,10 @@ import Mathlib.Analysis.Normed.Group.FunctionSeries
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
 import Mathlib.MeasureTheory.Integral.DominatedConvergence
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
+import Mathlib.Analysis.Distribution.SchwartzSpace.Fourier
+import Mathlib.Analysis.Calculus.BumpFunction.InnerProduct
+import Mathlib.Analysis.Fourier.RiemannLebesgueLemma
+import Mathlib.Analysis.Fourier.Inversion
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -2522,5 +2526,223 @@ theorem negative_samples :
 #print axioms lowerSamples_F
 #print axioms negative_samples_explicit
 #print axioms negative_samples
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Filter Set MeasureTheory
+open scoped FourierTransform Topology ContDiff SchwartzMap
+
+def osc (t x : ℝ) := Complex.exp (↑(-2 * π * x * t) * Complex.I)
+
+theorem fourier_osc (f : ℝ → ℂ) (t : ℝ) :
+    𝓕 f t = ∫ x, osc t x * f x := by
+  simp only [Real.fourier_real_eq_integral_exp_smul, osc, smul_eq_mul]
+
+theorem osc_affine (u t y : ℝ) {R : ℝ} (hR : 0 < R) :
+    osc t y = osc (-(R*u)) t * osc (R*t) (u+y/R) := by
+  unfold osc
+  rw [← Complex.exp_add]
+  congr 1
+  push_cast
+  have hp : (R:ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hR.ne'
+  field_simp
+  ring
+
+theorem fourier_affine (g : ℝ → ℂ) (u t : ℝ) {R : ℝ} (hR : 0 < R) :
+    𝓕 (fun x => g (u + x/R)) t = (R:ℂ) * (osc (-(R*u)) t * 𝓕 g (R*t)) := by
+  rw [fourier_osc, fourier_osc]
+  let f (x : ℝ) := osc (R*t) x * g x
+  calc
+    _ = ∫ x, osc (-(R*u)) t * f (u + x/R) := by
+      congr 1
+      funext x
+      rw [osc_affine u t x hR, mul_assoc]
+    _ = _ := by
+      rw [integral_const_mul, Measure.integral_comp_div (fun x => f (u+x)) R,
+        integral_add_left_eq_self u f, abs_of_pos hR, Complex.real_smul]
+      exact mul_left_comm _ _ _
+
+theorem fourier_swap {f g : ℝ → ℂ} (hf : Integrable f) (hg : Integrable g) :
+    (∫ x, 𝓕 f x * g x) = ∫ x, f x * 𝓕 g x := by
+  simpa using! VectorFourier.integral_bilin_fourierIntegral_eq_flip
+    (ContinuousLinearMap.mul ℂ ℂ) (L := innerₗ ℝ) continuous_fourierChar continuous_inner hf hg
+
+def localAvg (k f : ℝ → ℂ) (R u : ℝ) := ∫ x, k x * f (u+x/R)
+
+theorem pair_localAvg {φ g : ℝ → ℂ} (hφ : Integrable φ) (hg : Integrable g)
+    {R : ℝ} (hR : 0 < R) (u : ℝ) :
+    localAvg (𝓕 φ) g R u =
+      (R:ℂ) * 𝓕 (fun t => φ t * 𝓕 g (R*t)) (-(R*u)) := by
+  have hh : Integrable (fun x => g (u+x/R)) := (hg.comp_add_left u).comp_div hR.ne'
+  rw [localAvg, fourier_swap hφ hh, fourier_osc (fun t => φ t * 𝓕 g (R*t)), ← integral_const_mul]
+  congr 1
+  funext t
+  rw [fourier_affine g u t hR]
+  ring
+
+theorem continuous_spectral_pair {φ : ℝ → ℂ} (hc : Continuous φ) (hs : HasCompactSupport φ)
+    {J : ℝ → ℝ → ℂ} (hJ : Continuous (Function.uncurry J)) (R u : ℝ) :
+    Continuous (fun a => 𝓕 (fun t => φ t * J a (R*t)) (-(R*u))) := by
+  let f (a t : ℝ) := osc (-(R*u)) t * (φ t * J a (R*t))
+  have h : Continuous (Function.uncurry f) := by
+    have hj : Continuous (fun z : ℝ × ℝ => J z.1 (R*z.2)) :=
+      hJ.comp (by fun_prop : Continuous (fun z : ℝ × ℝ => (z.1,R*z.2)))
+    change Continuous (fun z : ℝ × ℝ => osc (-(R*u)) z.2 * (φ z.2 * J z.1 (R*z.2)))
+    exact (by unfold osc; fun_prop : Continuous (fun z : ℝ × ℝ => osc (-(R*u)) z.2)).mul
+      ((hc.comp continuous_snd).mul hj)
+  have he (a : ℝ) : 𝓕 (fun t => φ t * J a (R*t)) (-(R*u)) =
+      ∫ t in tsupport φ, f a t := by
+    rw [fourier_osc, setIntegral_eq_integral_of_forall_compl_eq_zero]
+    · rfl
+    · intro x hx
+      simp [f, image_eq_zero_of_notMem_tsupport hx]
+  simp_rw [he]
+  exact continuous_parametric_integral_of_continuous h hs
+
+theorem boundary_localAvg {φ : ℝ → ℂ} (hc : Continuous φ) (hs : HasCompactSupport φ)
+    (hk : Integrable (𝓕 φ)) {f : ℝ → ℂ} {g J : ℝ → ℝ → ℂ}
+    (hg : ∀ a : ℝ, 0 < a → Integrable (g a))
+    (hb : ∀ a : ℝ, 0 < a → ∀ x, ‖g a x‖ ≤ 1)
+    (hl : ∀ x, Tendsto (fun a => g a x) (𝓝[>] (0:ℝ)) (𝓝 (f x)))
+    (hJ : Continuous (Function.uncurry J))
+    (he : ∀ a : ℝ, 0 < a → ∀ t, 𝓕 (g a) t = J a t)
+    {R : ℝ} (hR : 0 < R) (u : ℝ) :
+    localAvg (𝓕 φ) f R u = (R:ℂ) * 𝓕 (fun t => φ t * J 0 (R*t)) (-(R*u)) := by
+  have h1 : Tendsto (fun a => localAvg (𝓕 φ) (g a) R u) (𝓝[>] (0:ℝ))
+      (𝓝 (localAvg (𝓕 φ) f R u)) := by
+    unfold localAvg
+    refine tendsto_integral_filter_of_dominated_convergence _ ?_ ?_ hk.norm ?_
+    · filter_upwards [self_mem_nhdsWithin] with a ha
+      have hi : Integrable (fun x => g a (u+x/R)) := ((hg a ha).comp_add_left u).comp_div hR.ne'
+      exact hk.aestronglyMeasurable.mul hi.aestronglyMeasurable
+    · filter_upwards [self_mem_nhdsWithin] with a ha
+      apply Eventually.of_forall
+      intro x
+      rw [norm_mul]
+      exact mul_le_of_le_one_right (norm_nonneg _) (hb a ha _)
+    · exact Eventually.of_forall (fun x => tendsto_const_nhds.mul (hl _))
+  have h2 := ((continuous_spectral_pair hc hs hJ R u).continuousAt
+    (x := (0:ℝ))).tendsto.mono_left (nhdsWithin_le_nhds (s := Ioi 0))
+  refine tendsto_nhds_unique h1 ((tendsto_const_nhds (x := (R:ℂ))).mul h2 |>.congr' ?_)
+  filter_upwards [self_mem_nhdsWithin] with a ha
+  rw [pair_localAvg (hc.integrable_of_hasCompactSupport hs) (hg a ha) hR u]
+  simp only [he a ha]
+
+theorem boundary_avg_tendsto {φ : ℝ → ℂ} (hc : Continuous φ) (hs : HasCompactSupport φ)
+    (hk : Integrable (𝓕 φ)) {f : ℝ → ℂ} {g J : ℝ → ℝ → ℂ}
+    (hg : ∀ a : ℝ, 0 < a → Integrable (g a))
+    (hb : ∀ a : ℝ, 0 < a → ∀ x, ‖g a x‖ ≤ 1)
+    (hl : ∀ x, Tendsto (fun a => g a x) (𝓝[>] (0:ℝ)) (𝓝 (f x)))
+    (hJ : Continuous (Function.uncurry J))
+    (he : ∀ a : ℝ, 0 < a → ∀ t, 𝓕 (g a) t = J a t)
+    {R : ℝ} (hR : 0 < R) :
+    Tendsto (localAvg (𝓕 φ) f R) atTop (𝓝 0) := by
+  have ht : Tendsto (fun u : ℝ => -(R*u)) atTop (cocompact ℝ) :=
+    (tendsto_neg_atTop_atBot.comp ((tendsto_const_mul_atTop_of_pos hR).mpr tendsto_id)).mono_right
+      atBot_le_cocompact
+  have hh := (Real.zero_at_infty_fourier (fun t => φ t * J 0 (R*t))).comp ht
+  have hh' := (tendsto_const_nhds (x := (R:ℂ))).mul hh
+  rw [mul_zero] at hh'
+  exact hh'.congr' (Eventually.of_forall (fun u => (boundary_localAvg hc hs hk hg hb hl hJ he hR u).symm))
+
+#print axioms boundary_avg_tendsto
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Filter Set MeasureTheory
+open scoped FourierTransform Topology ContDiff SchwartzMap
+
+theorem kernel_exists :
+    ∃ φ : ℝ → ℂ, Continuous φ ∧ HasCompactSupport φ ∧ Integrable (𝓕 φ) ∧
+      Integrable (fun x : ℝ => ‖x‖ * ‖𝓕 φ x‖) ∧ (∫ x, 𝓕 φ x) = 1 := by
+  let b : ContDiffBump (0:ℝ) := ⟨1, 2, by norm_num, by norm_num⟩
+  let φ (x : ℝ) := (b x : ℂ)
+  have hs : HasCompactSupport φ :=
+    b.hasCompactSupport.comp_left (show ((0:ℝ):ℂ)=0 by simp)
+  have hcd : ContDiff ℝ ∞ φ := by
+    have hh : ContDiff ℝ ∞ (fun x : ℝ => (x:ℂ)) := by fun_prop
+    exact hh.comp b.contDiff
+  let χ : 𝓢(ℝ, ℂ) := hs.toSchwartzMap hcd
+  have hχ : Integrable (𝓕 φ) := (𝓕 χ).integrable
+  have hχ' : Integrable (fun x : ℝ => ‖x‖ * ‖𝓕 φ x‖) := by
+    have h := SchwartzMap.integrable_pow_mul volume (𝓕 χ) 1
+    simp only [pow_one] at h
+    exact h
+  refine ⟨φ, hcd.continuous, hs, hχ, hχ', ?_⟩
+  have hi := (hcd.continuous.integrable_of_hasCompactSupport hs).fourierInv_fourier_eq hχ
+    (hcd.continuous.continuousAt (x := 0))
+  have h0 : φ 0 = 1 := by
+    unfold φ
+    rw [b.one_of_mem_closedBall (Metric.mem_closedBall_self b.rIn_pos.le), Complex.ofReal_one]
+  rw [h0, Real.fourierInv_eq_fourier_neg, neg_zero, fourier_osc] at hi
+  simpa [osc] using hi
+
+theorem localAvg_error {k f : ℝ → ℂ} (hk : Integrable k)
+    (hm : Integrable (fun x : ℝ => ‖x‖ * ‖k x‖)) (hk1 : (∫ x, k x) = 1)
+    (hf : Measurable f) (hb : ∀ x, ‖f x‖ ≤ 1)
+    (hv : ∀ x y : ℝ, ‖f y - f x‖ ≤ 2*‖y-x‖ + exp (-x))
+    {R : ℝ} (hR : 0 < R) (u : ℝ) :
+    ‖localAvg k f R u - f u‖ ≤ (2/R) * (∫ x : ℝ, ‖x‖ * ‖k x‖) +
+      exp (-u) * (∫ x : ℝ, ‖k x‖) := by
+  have hi : Integrable (fun x => k x * f (u+x/R)) := by
+    apply hk.norm.mono' (hk.aestronglyMeasurable.mul
+      (hf.comp (by fun_prop : Measurable (fun x : ℝ => u+x/R))).aestronglyMeasurable)
+    exact Eventually.of_forall fun x => by
+      rw [norm_mul]
+      exact mul_le_of_le_one_right (norm_nonneg _) (hb _)
+  have he : (∫ x, k x * f u) = f u := by rw [integral_mul_const,hk1,one_mul]
+  have h1 := hm.const_mul (2/R)
+  have h2 := hk.norm.const_mul (exp (-u))
+  rw [localAvg, ← he, ← integral_sub hi (hk.mul_const _), ← integral_const_mul,
+    ← integral_const_mul, ← integral_add h1 h2]
+  apply norm_integral_le_of_norm_le (h1.add h2)
+  apply Eventually.of_forall
+  intro x
+  rw [← mul_sub, norm_mul]
+  have h := hv u (u+x/R)
+  rw [add_sub_cancel_left, norm_div, Real.norm_of_nonneg hR.le] at h
+  refine (mul_le_mul_of_nonneg_left h (norm_nonneg _)).trans_eq ?_
+  ring
+
+theorem boundary_decay {f : ℝ → ℂ} {g J : ℝ → ℝ → ℂ}
+    (hf : Measurable f) (hb : ∀ x, ‖f x‖ ≤ 1)
+    (hv : ∀ x y : ℝ, ‖f y - f x‖ ≤ 2*‖y-x‖ + exp (-x))
+    (hg : ∀ a : ℝ, 0 < a → Integrable (g a))
+    (hb' : ∀ a : ℝ, 0 < a → ∀ x, ‖g a x‖ ≤ 1)
+    (hl : ∀ x, Tendsto (fun a => g a x) (𝓝[>] (0:ℝ)) (𝓝 (f x)))
+    (hJ : Continuous (Function.uncurry J))
+    (he : ∀ a : ℝ, 0 < a → ∀ t, 𝓕 (g a) t = J a t) :
+    Tendsto f atTop (𝓝 0) := by
+  obtain ⟨φ,hc,hs,hk,hm,hk1⟩ := kernel_exists
+  let M := ∫ x : ℝ, ‖x‖ * ‖𝓕 φ x‖
+  let P := ∫ x : ℝ, ‖𝓕 φ x‖
+  rw [Metric.tendsto_nhds]
+  intro ε hε
+  have hsmall : Tendsto (fun R : ℝ => (2/R)*M) atTop (𝓝 0) := by
+    simpa only [zero_mul] using
+      ((tendsto_const_nhds (x := (2:ℝ))).div_atTop (tendsto_id (α := ℝ))).mul_const M
+  obtain ⟨R,hR,hR'⟩ := ((eventually_gt_atTop (0:ℝ)).and
+    (hsmall.eventually (gt_mem_nhds (show (0:ℝ) < ε/3 by linarith)))).exists
+  have hbig : Tendsto (fun u => exp (-u)*P) atTop (𝓝 0) := by
+    simpa only [zero_mul] using tendsto_exp_neg_atTop_nhds_zero.mul_const P
+  have hh := boundary_avg_tendsto hc hs hk hg hb' hl hJ he hR
+  filter_upwards [hbig.eventually (gt_mem_nhds (show (0:ℝ) < ε/3 by linarith)),
+    (Metric.tendsto_nhds.mp hh) (ε/3) (by linarith)] with u hu huv
+  rw [dist_zero_right] at huv ⊢
+  have hrel := localAvg_error hk hm hk1 hf hb hv hR u
+  have hnorm := norm_sub_norm_le (f u) (localAvg (𝓕 φ) f R u)
+  rw [norm_sub_rev] at hnorm
+  change (2/R)*M < ε/3 at hR'
+  change exp (-u)*P < ε/3 at hu
+  change ‖localAvg (𝓕 φ) f R u - f u‖ ≤ (2/R)*M + exp (-u)*P at hrel
+  linarith
+
+#print axioms kernel_exists
+#print axioms localAvg_error
+#print axioms boundary_decay
 end RoundTwo
 end
