@@ -11691,7 +11691,7 @@ namespace Moment
 variable {d s M : ℕ}
 
 def spanZ (r : ℕ) : Finset ℤ :=
-  (range (2*r+1)).image fun i => (i:ℤ) - r
+  (range (2*r+1)).image fun i : ℕ => (i:ℤ) - r
 
 theorem into_span {z : ℤ} {r : ℕ} : z ∈ spanZ r ↔ -(r:ℤ) ≤ z ∧ z ≤ (r:ℤ) := by
   simp only [spanZ,mem_image,mem_range]
@@ -11746,7 +11746,8 @@ theorem cost_rect (w : Param d) :
     ∑ z ∈ rect d s M, ‖packet (rect d s M) id (weigh w z)‖ =
       ∏ i, cost (s*M^(i.val+1)) (w i) := by
   simp only [packet_rect,norm_prod,weigh,cost]
-  rw [prod_univ_sum] <;> rfl
+  rw [prod_univ_sum]
+  rfl
 
 theorem node_bound (M : ℕ) (w : Param d) (hs : 1 ≤ s) :
     ‖bilinear (range M) (node d) w‖^(4*s^2) ≤ (M:ℝ)^(8*s^2-4*s) *
@@ -11763,5 +11764,310 @@ end Moment
 #print axioms Moment.packet_rect
 #print axioms Moment.cost_rect
 #print axioms Moment.node_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {r Q : ℕ} {u w : ℝ}
+
+theorem osc_exp_add (x y : ℝ) : oscExp (x+y) = oscExp x * oscExp y := by
+  rw [oscExp,oscExp,oscExp,Complex.ofReal_add,add_mul,Complex.exp_add]
+
+theorem osc_exp_lower (hu : |u| ≤ 1/2) : |u| ≤ 2*‖oscExp u-1‖ := by
+  have hn : ‖(u:ℂ)*Complex.I‖ = |u| := by
+    rw [norm_mul,Complex.norm_I,mul_one,Complex.norm_real,Real.norm_eq_abs]
+  have he := Complex.norm_exp_sub_one_sub_id_le (hn.le.trans (by linarith : |u| ≤ 1))
+  rw [hn] at he
+  have h := norm_sub_le (oscExp u-1) (oscExp u-1-u*Complex.I)
+  rw [sub_sub_cancel,hn] at h
+  change ‖oscExp u-1-u*Complex.I‖ ≤ |u|^2 at he
+  nlinarith [mul_nonneg (abs_nonneg u) (sub_nonneg.mpr hu)]
+
+theorem geometric_telescope (r : ℕ) (u : ℝ) :
+    ‖geometric r u‖ * ‖oscExp u-1‖ ≤ 2 := by
+  let f : ℕ → ℂ := fun n => oscExp (u*((n:ℝ)-r))
+  have ht : geometric r u * (oscExp u-1) = f (2*r+1)-f 0 := by
+    rw [geometric,spanZ,sum_image (span_inj r).injOn,sum_mul,← sum_range_sub f]
+    refine sum_congr rfl fun i _ => ?_
+    rw [mul_sub _ (oscExp u) 1,mul_one,← osc_exp_add]
+    simp only [Int.cast_sub,Int.cast_natCast,f,Nat.cast_add,Nat.cast_one]
+    congr 2
+    ring
+  rw [← norm_mul,ht]
+  refine (norm_sub_le _ _).trans ?_
+  simp only [f,osc_norm]
+  norm_num
+
+theorem geometric_decay (r : ℕ) (hu : |u| ≤ 1/2) : ‖geometric r u‖ * |u| ≤ 4 := by
+  have h := mul_le_mul_of_nonneg_left (osc_exp_lower hu) (norm_nonneg (geometric r u))
+  linarith [geometric_telescope r u]
+
+theorem geometric_max (hr : 1 ≤ r) (u : ℝ) : ‖geometric r u‖ ≤ 3*r := by
+  unfold geometric
+  refine (norm_sum_le _ _).trans ?_
+  simp only [osc_norm,sum_const,span_card,nsmul_eq_mul,mul_one]
+  exact_mod_cast (show 2*r+1 ≤ 3*r by omega)
+
+theorem cost_nonneg (r : ℕ) (w : ℝ) : 0 ≤ cost r w :=
+  sum_nonneg fun _ _ => norm_nonneg _
+
+theorem cost_max (hr : 1 ≤ r) (w : ℝ) : cost r w ≤ 9*(r:ℝ)^2 := by
+  unfold cost
+  refine (sum_le_sum (fun i _ => geometric_max hr (w*i))).trans ?_
+  rw [sum_const,nsmul_eq_mul,span_card]
+  calc
+    _ ≤ 3*(r:ℝ)*(3*r) := mul_le_mul_of_nonneg_right
+      (by exact_mod_cast (show 2*r+1 ≤ 3*r by omega)) (by positivity)
+    _ = _ := by ring
+
+end Moment
+
+#print axioms Moment.osc_exp_lower
+#print axioms Moment.geometric_telescope
+#print axioms Moment.geometric_decay
+#print axioms Moment.geometric_max
+#print axioms Moment.cost_max
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {r Q : ℕ} {w : ℝ} {y : ℤ}
+
+theorem span_abs (hy : y ∈ spanZ r) : |(y:ℝ)| ≤ r := by
+  rw [abs_le]
+  have h := into_span.mp hy
+  exact ⟨by exact_mod_cast h.1,by exact_mod_cast h.2⟩
+
+theorem outside_span (hQ : 1 ≤ Q) (hy : y ∉ spanZ (r/Q)) : (r:ℝ) ≤ |(y:ℝ)| * Q := by
+  have h : r < y.natAbs * Q := by
+    by_contra! hh
+    have hi := (Nat.le_div_iff_mul_le hQ).mpr hh
+    exact hy (into_span.mpr (by omega))
+  rw [← Int.cast_abs,← Nat.cast_natAbs]
+  exact_mod_cast h.le
+
+theorem geometric_good (hQ : 1 ≤ Q) (hw : |w|*r ≤ 1/2) (hL : (Q:ℝ)^2 ≤ |w|*(r:ℝ)^2)
+    (hy : y ∈ spanZ r) (ho : y ∉ spanZ (r/Q)) :
+    ‖geometric r (w*y)‖ * Q ≤ 4*r := by
+  have hb : |w*y| ≤ 1/2 := by
+    rw [abs_mul]
+    exact (mul_le_mul_of_nonneg_left (span_abs hy) (abs_nonneg w)).trans hw
+  have he := geometric_decay r hb
+  have ht : (Q:ℝ)^2 ≤ |w*y| * (r*Q) := by
+    rw [abs_mul]
+    refine hL.trans ?_
+    calc
+      _ = |w| * ((r:ℝ) * r) := by rw [sq]
+      _ ≤ |w| * ((|(y:ℝ)| * Q) * r) := by
+        have := outside_span hQ ho
+        gcongr
+      _ = _ := by ring
+  refine le_of_mul_le_mul_right ?_ (by positivity : (0:ℝ) < Q)
+  rw [mul_assoc,← sq]
+  refine (mul_le_mul_of_nonneg_left ht (norm_nonneg (geometric r (w*y)))).trans ?_
+  rw [← mul_assoc, mul_assoc 4]
+  exact mul_le_mul_of_nonneg_right he (by positivity)
+
+theorem small_card (hq : Q ≤ r) :
+    (((spanZ r).filter (fun y => y ∈ spanZ (r/Q))).card:ℝ)*Q ≤ 3*r := by
+  have h : ((spanZ r).filter (fun y => y ∈ spanZ (r/Q))).card ≤ 2*(r/Q)+1 :=
+    (card_le_card (fun _ hy => (mem_filter.mp hy).2)).trans_eq (span_card (r/Q))
+  have hr : ((spanZ r).filter (fun y => y ∈ spanZ (r/Q))).card * Q ≤ 3*r := by
+    refine (Nat.mul_le_mul_right Q h).trans ?_
+    rw [add_mul,one_mul,mul_assoc]
+    have := Nat.div_mul_le_self r Q
+    omega
+  exact_mod_cast hr
+
+theorem cost_gain (hQ : 1 ≤ Q) (hq : Q ≤ r) (hw : |w|*r ≤ 1/2)
+    (hL : (Q:ℝ)^2 ≤ |w|*(r:ℝ)^2) :
+    cost r w * Q ≤ 21*(r:ℝ)^2 := by
+  have hr := hQ.trans hq
+  unfold cost
+  rw [sum_mul]
+  have hp (y : ℤ) (hy : y ∈ spanZ r) :
+      ‖geometric r (w*y)‖ * Q ≤ 4*r + (if y ∈ spanZ (r/Q) then 3*(r:ℝ)*Q else 0) := by
+    split
+    · exact le_add_of_nonneg_of_le (by positivity)
+        (mul_le_mul_of_nonneg_right (geometric_max hr _) (by positivity))
+    · rw [add_zero]
+      exact geometric_good hQ hw hL hy (by assumption)
+  refine (sum_le_sum hp).trans ?_
+  rw [sum_add_distrib,← sum_filter,sum_const,sum_const,nsmul_eq_mul,nsmul_eq_mul,span_card]
+  have hc : (↑(2*r+1):ℝ) ≤ 3*r := by exact_mod_cast (show 2*r+1 ≤ 3*r by omega)
+  have ht := small_card hq
+  nlinarith only [mul_le_mul_of_nonneg_right hc (by positivity : (0:ℝ) ≤ 4*r),
+    mul_le_mul_of_nonneg_right ht (by positivity : (0:ℝ) ≤ 3*r)]
+
+end Moment
+
+#print axioms Moment.span_abs
+#print axioms Moment.outside_span
+#print axioms Moment.geometric_good
+#print axioms Moment.small_card
+#print axioms Moment.cost_gain
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {d M s Q b : ℕ}
+
+def band (b : ℕ) : Finset (Fin (128*b)) :=
+  univ.filter fun i => 48*b ≤ i.val ∧ i.val < 52*b
+
+theorem band_mem (i : Fin (128*b)) :
+    i ∈ band b ↔ 48*b ≤ i.val ∧ i.val < 52*b := by simp [band]
+
+theorem band_size (b : ℕ) : (band b).card = 4*b := by
+  have h : (band b).card = (range (4*b)).card := by
+    refine card_bij (fun i _ => i.val-48*b) ?_ ?_ ?_
+    · intro i hi
+      rw [band_mem] at hi
+      rw [mem_range]
+      omega
+    · intro i hi j hj he
+      rw [band_mem] at hi hj
+      apply Fin.ext
+      omega
+    · intro j hj
+      rw [mem_range] at hj
+      refine ⟨⟨j+48*b,by omega⟩,(band_mem _).mpr ?_,?_⟩ <;> simp <;> omega
+  rwa [card_range] at h
+
+def Good (s M Q j : ℕ) (w : ℝ) : Prop :=
+  Q ≤ s*M^j ∧ |w|*(↑(s*M^j):ℝ) ≤ 1/2 ∧ (Q:ℝ)^2 ≤ |w|*(↑(s*M^j):ℝ)^2
+
+def fee (s : ℕ) : ℝ := 21*(s:ℝ)^2
+
+theorem prod_exponents (d : ℕ) : ∑ i : Fin d, (i.val+1) = diag d := by
+  have h : ∑ i : Fin d, i.val = d*(d-1)/2 := by
+    simpa [Finset.sum_range_id] using Fin.sum_univ_eq_sum_range (fun i => i) d
+  rw [sum_add_distrib,h,add_comm]
+  simp [diag]
+
+theorem prod_cost (hs : 1 ≤ s) (hM : 1 ≤ M) (hQ : 1 ≤ Q)
+    {w : Param d} (A : Finset (Fin d))
+    (h : ∀ i ∈ A, Good s M Q (i.val+1) (w i)) :
+    (∏ i, cost (s*M^(i.val+1)) (w i)) * (Q:ℝ)^A.card ≤
+      fee s ^ d * (M:ℝ)^(2*diag d) := by
+  have hi (i : Fin d) : cost (s*M^(i.val+1)) (w i) * (if i ∈ A then (Q:ℝ) else 1)
+        ≤ 21*(↑(s*M^(i.val+1)):ℝ)^2 := by
+    split
+    · have ht := h i (by assumption)
+      exact cost_gain hQ ht.1 ht.2.1 ht.2.2
+    · rw [mul_one]
+      refine (cost_max (by positivity) (w i)).trans ?_
+      gcongr
+      norm_num
+  have ht := prod_le_prod (s := univ)
+    (fun (i : Fin d) _ => mul_nonneg (cost_nonneg (s*M^(i.val+1)) (w i))
+      (show (0:ℝ) ≤ if i ∈ A then (Q:ℝ) else 1 by split <;> positivity))
+    (fun i _ => hi i)
+  rw [prod_mul_distrib,prod_ite_mem_eq A (fun _ => (Q:ℝ)),prod_const] at ht
+  refine ht.trans_eq ?_
+  have he (i : Fin d) : 21*(↑(s*M^(i.val+1)):ℝ)^2 =
+      fee s * ((M:ℝ)^(i.val+1))^2 := by
+    rw [Nat.cast_mul,Nat.cast_pow,mul_pow,← mul_assoc,fee]
+  simp only [he,prod_mul_distrib,prod_const,card_univ,Fintype.card_fin,
+    Finset.prod_pow,prod_pow_eq_pow_sum,prod_exponents]
+  rw [← pow_mul,Nat.mul_comm (diag d) 2]
+
+end Moment
+
+#print axioms Moment.band_size
+#print axioms Moment.prod_exponents
+#print axioms Moment.prod_cost
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+namespace Moment
+
+variable {j b M s : ℕ} {T x : ℝ}
+
+def coeff (T x : ℝ) (j : ℕ) : ℝ := T*(-1)^j/((j:ℝ)*x^j)
+def taylor (d : ℕ) (T x : ℝ) : Param d := fun i => coeff T x (i.val+1)
+
+theorem coeff_abs (hx : 0 ≤ x) : |coeff T x j| = |T|/((j:ℝ)*x^j) := by
+  rw [coeff,abs_div,abs_mul,abs_pow,abs_neg,abs_one,one_pow,mul_one,
+    abs_of_nonneg (by positivity : 0 ≤ (j:ℝ)*x^j)]
+
+theorem coeff_max (hM : 1 ≤ (M:ℝ)) (hs : 2*(s:ℝ) ≤ M)
+    (hj : 1 ≤ j) (hk : 128*b+1 ≤ 3*j) (hx : (M:ℝ)^4 ≤ x)
+    (hT : |T| ≤ (M:ℝ)^(128*b)) :
+    |coeff T x j| * (↑(s*M^j):ℝ) ≤ 1/2 := by
+  have h0 : 0 < x := lt_of_lt_of_le (by positivity) hx
+  have hj' : 1 ≤ (j:ℝ) := by exact_mod_cast hj
+  rw [coeff_abs h0.le,Nat.cast_mul,Nat.cast_pow,div_mul_eq_mul_div,
+    div_le_div_iff₀ (by positivity) (by norm_num),one_mul]
+  calc
+    _ = |T| * (2*s) * (M:ℝ)^j := by ring
+    _ ≤ (M:ℝ)^(128*b) * M * (M:ℝ)^j := by gcongr
+    _ = (M:ℝ)^(128*b+1+j) := by rw [pow_add,pow_succ]
+    _ ≤ (M:ℝ)^(4*j) := pow_le_pow_right₀ hM (by omega)
+    _ ≤ x^j := by rw [pow_mul];gcongr
+    _ ≤ (j:ℝ)*x^j := le_mul_of_one_le_left (by positivity) hj'
+
+theorem power_fits (hM : (32:ℝ)^4 ≤ M) (hx : 0 ≤ x) (hu : x ≤ 32*(M:ℝ)^4)
+    (hj : j ≤ 52*b) : x^j ≤ (M:ℝ)^(2*j+117*b) := by
+  have hm : 1 ≤ (M:ℝ) := by linarith
+  refine (pow_le_pow_iff_left₀ (by positivity) (by positivity) (by decide : (4:ℕ) ≠ 0)).mp ?_
+  refine (pow_le_pow_left₀ (by positivity) (pow_le_pow_left₀ hx hu j) 4).trans ?_
+  rw [mul_pow,mul_pow,← pow_mul (32:ℝ),Nat.mul_comm j 4,pow_mul (32:ℝ)]
+  calc
+    _ ≤ (M:ℝ)^j * (((M:ℝ)^4)^j)^4 := by gcongr
+    _ = (M:ℝ)^(j+4*j*4) := by rw [pow_add,pow_mul _ (4*j),pow_mul]
+    _ ≤ _ := by rw [← pow_mul];exact pow_le_pow_right₀ hm (by omega)
+
+theorem coeff_min (hb : 128 ≤ 3*b) (hM : (32:ℝ)^4 ≤ M)
+    (hj : 1 ≤ j) (hk : j ≤ 52*b) (hs : j ≤ s^2)
+    (hx : 0 < x) (hu : x ≤ 32*(M:ℝ)^4)
+    (hT : (M:ℝ)^(128*b) ≤ |T|*(M:ℝ)^128) :
+    (↑(M^(4*b)):ℝ)^2 ≤ |coeff T x j| * (↑(s*M^j):ℝ)^2 := by
+  have hm : 1 ≤ (M:ℝ) := by linarith
+  have he : (M:ℝ)^(8*b+117*b) ≤ |T| := by
+    refine le_of_mul_le_mul_right ?_ (by positivity : (0:ℝ) < (M:ℝ)^128)
+    rw [← pow_add]
+    exact (pow_le_pow_right₀ hm (by omega : 8*b+117*b+128 ≤ 128*b)).trans hT
+  have hs' : (j:ℝ) ≤ (s:ℝ)^2 := by exact_mod_cast hs
+  have hp := power_fits hM hx.le hu hk
+  rw [coeff_abs hx.le,Nat.cast_pow,Nat.cast_mul,Nat.cast_pow,div_mul_eq_mul_div,
+    le_div_iff₀ (by positivity)]
+  calc
+    _ ≤ ((M:ℝ)^(4*b))^2 * ((s:ℝ)^2 * (M:ℝ)^(2*j+117*b)) := by gcongr
+    _ = (M:ℝ)^(8*b+117*b) * ((s:ℝ)*M^j)^2 := by
+      rw [pow_add _ (2*j),Nat.mul_comm 2 j,pow_mul (M:ℝ) j,
+        pow_add _ (8*b),show 8*b=4*b*2 by omega,pow_mul (M:ℝ) (4*b)]
+      ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right he (by positivity)
+
+end Moment
+
+#print axioms Moment.coeff_abs
+#print axioms Moment.coeff_max
+#print axioms Moment.power_fits
+#print axioms Moment.coeff_min
 end RoundTwo
 end
