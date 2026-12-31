@@ -7863,3 +7863,277 @@ theorem short_violations {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
 #print axioms short_violations
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+def oscPair (A : ℕ → ℕ → ℂ) (N j k : ℕ) :=
+  ∑ n ∈ range (2*N), A j n * conj (A k n)
+
+theorem oscPair_swap (A : ℕ → ℕ → ℂ) (N j k : ℕ) :
+    ‖oscPair A N j k‖ = ‖oscPair A N k j‖ := by
+  rw [← Complex.norm_conj (oscPair A N j k)]
+  unfold oscPair
+  simp only [map_sum,map_mul,starRingEnd_self_apply]
+  simp only [mul_comm]
+
+theorem osc_energy (A : ℕ → ℕ → ℂ) (N H : ℕ) :
+    ∑ n ∈ range (2*N), ‖∑ j ∈ range H, A j n‖^2 =
+      ∑ j ∈ range H, ∑ k ∈ range H, (oscPair A N j k).re := by
+  have he (z : ℂ) : ‖z‖^2 = (z*conj z).re := by
+    rw [Complex.mul_conj,Complex.ofReal_re,Complex.normSq_eq_norm_sq]
+  simp only [he,map_sum,sum_mul,mul_sum,oscPair,Complex.re_sum]
+  rw [sum_comm]
+  exact sum_congr rfl fun _ _ => sum_comm
+
+theorem osc_cauchy {N H : ℕ} (A : ℕ → ℕ → ℂ) {S : ℂ}
+    (same : ∀ j < H, (∑ n ∈ range (2*N), A j n) = S) :
+    (H:ℝ)^2 * ‖S‖^2 ≤ (2*(N:ℝ)) *
+      ∑ j ∈ range H, ∑ k ∈ range H, (oscPair A N j k).re := by
+  let f (n : ℕ) := ∑ j ∈ range H, A j n
+  have he : ∑ n ∈ range (2*N), f n = (H:ℂ)*S := by
+    unfold f
+    rw [sum_comm,sum_congr rfl (g := fun _ => S) (fun j hj => same j (mem_range.mp hj))]
+    simp
+  have hh := norm_sum_le (range (2*N)) f
+  rw [he,norm_mul,Complex.norm_natCast] at hh
+  rw [← osc_energy, ← mul_pow]
+  refine (pow_le_pow_left₀ (by positivity) hh 2).trans ?_
+  simpa only [one_mul,one_pow,sum_const,card_range,nsmul_eq_mul,mul_one,Nat.cast_mul,
+    Nat.cast_ofNat] using sum_mul_sq_le_sq_mul_sq (range (2*N)) (fun _ => (1:ℝ)) (fun n => ‖f n‖)
+
+theorem osc_average {N H : ℕ} (A : ℕ → ℕ → ℂ) {S : ℂ} {M : ℝ} (hm : 0 ≤ M)
+    (same : ∀ j < H, ∑ n ∈ range (2*N), A j n = S)
+    (diag : ∀ j < H, ‖oscPair A N j j‖ ≤ N)
+    (off : ∀ j < H, ∀ k < H, j < k → ‖oscPair A N j k‖ ≤ M) :
+    (H:ℝ)^2 * ‖S‖^2 ≤ 2*(N:ℝ) * (H * ((N:ℝ)+H*M)) := by
+  refine (osc_cauchy A same).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
+  have h1 (j : ℕ) (hj : j ∈ range H) :
+      ∑ k ∈ range H, (oscPair A N j k).re ≤ (N:ℝ)+H*M := by
+    calc
+      _ ≤ ∑ k ∈ range H, ((if j=k then (N:ℝ) else 0) + M) := by
+        refine sum_le_sum fun k hk => (Complex.re_le_norm _).trans ?_
+        have hj' := mem_range.mp hj
+        have hk' := mem_range.mp hk
+        by_cases he : j=k
+        · subst k
+          rw [if_pos rfl]
+          exact (diag j hj').trans (le_add_of_nonneg_right hm)
+        rw [if_neg he,zero_add]
+        rcases he.lt_or_gt with ht|ht
+        · exact off _ hj' _ hk' ht
+        rw [oscPair_swap]
+        exact off _ hk' _ hj' ht
+      _ = _ := by simp [sum_add_distrib,hj]
+  refine (sum_le_sum h1).trans ?_
+  simp
+
+#print axioms osc_average
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+open scoped ComplexConjugate
+
+def osc (x : ℝ) := Complex.exp ((x:ℂ)*Complex.I)
+def oscSum (f : ℝ → ℝ) (a b : ℕ) := ∑ n ∈ Ico a b, osc (f n)
+def oscDiff (f : ℝ → ℝ) (d : ℕ) := fun x => f x - f (x+d)
+def oscMask (f : ℝ → ℝ) (a b n : ℕ) :=
+  if n ∈ Ico a b then osc (f n) else 0
+def oscArray (f : ℝ → ℝ) (a b D j n : ℕ) := oscMask f a b (n+j*D)
+
+theorem osc_norm (x : ℝ) : ‖osc x‖ = 1 := Complex.norm_exp_ofReal_mul_I x
+
+theorem osc_diff_eq (x y : ℝ) : osc x * conj (osc y) = osc (x-y) := by
+  rw [osc,osc,osc,← Complex.exp_conj,map_mul,Complex.conj_ofReal,Complex.conj_I,
+    ← Complex.exp_add,Complex.ofReal_sub]
+  congr 1
+  ring
+
+theorem osc_mask_sum {N a b m : ℕ} (hm : m ≤ a) (hb : b ≤ 2*N)
+    (v : ℕ → ℂ) (hv : ∀ n, n ∉ Ico a b → v n=0) :
+    ∑ n ∈ range (2*N), v (n+m) = ∑ n ∈ Ico a b, v n := by
+  rw [range_eq_Ico,sum_Ico_add']
+  refine (sum_subset ?_ (fun n _ hn => hv n hn)).symm
+  intro n hn
+  rw [mem_Ico] at hn ⊢
+  omega
+
+theorem osc_same {N a b D H : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D ≤ N)
+    (f : ℝ → ℝ) (j : ℕ) (hj : j < H) :
+    ∑ n ∈ range (2*N), oscArray f a b D j n = oscSum f a b := by
+  have h1 := (Nat.mul_le_mul_right D hj.le).trans (hd.trans ha)
+  unfold oscArray
+  rw [osc_mask_sum h1 hb _ (fun n hn => by simp [oscMask,hn])]
+  exact sum_congr rfl fun n hn => if_pos hn
+
+theorem osc_pair_eq {N a b D H : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D ≤ N)
+    (f : ℝ → ℝ) (j k : ℕ) (hj : j < H) (hk : j ≤ k) :
+    oscPair (oscArray f a b D) N j k =
+      oscSum (oscDiff f ((k-j)*D)) a (b-(k-j)*D) := by
+  let d := (k-j)*D
+  have h1 := (Nat.mul_le_mul_right D hj.le).trans (hd.trans ha)
+  have h2 : b-d ≤ 2*N := (Nat.sub_le _ _).trans hb
+  let v := fun n => oscMask f a b n * conj (oscMask f a b (n+d))
+  have hv (n : ℕ) (hn : n ∉ Ico a (b-d)) : v n = 0 := by
+    by_cases h : n ∈ Ico a b
+    · have h' : n+d ∉ Ico a b := by simp only [mem_Ico] at h hn ⊢; omega
+      simp [v,oscMask,h']
+    simp [v,oscMask,h]
+  have he : k*D=j*D+d := by
+    unfold d
+    rw [← Nat.add_mul,Nat.add_sub_of_le hk]
+  unfold oscPair oscArray
+  simp only [he,← Nat.add_assoc]
+  change (∑ n ∈ range (2*N), v (n+j*D)) = _
+  rw [osc_mask_sum h1 h2 v hv]
+  unfold oscSum
+  refine sum_congr rfl fun n hn => ?_
+  have hh : n ∈ Ico a b := by simp only [mem_Ico] at hn ⊢;omega
+  have hh' : n+d ∈ Ico a b := by simp only [mem_Ico] at hn ⊢;omega
+  change v n = osc (oscDiff f d n)
+  simp only [v,oscMask,if_pos hh,if_pos hh',osc_diff_eq,oscDiff,Nat.cast_add]
+
+theorem osc_diag {N a b D H : ℕ} (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D ≤ N)
+    (f : ℝ → ℝ) (j : ℕ) (hj : j < H) : ‖oscPair (oscArray f a b D) N j j‖ ≤ N := by
+  rw [osc_pair_eq ha hb hd f j j hj le_rfl,oscSum]
+  refine (norm_sum_le _ _).trans ?_
+  simp only [osc_norm,sum_const, nsmul_eq_mul,mul_one,Nat.card_Ico]
+  exact_mod_cast (by omega : b-(j-j)*D-a ≤ N)
+
+#print axioms osc_pair_eq
+#print axioms osc_diag
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+theorem osc_step {N H : ℕ} {S y : ℝ} (hN : 0 < N) (hy : 0 < y)
+    (hH : 8*y^2 ≤ (H:ℝ)) (hS : 0 ≤ S)
+    (h : (H:ℝ)^2*S^2 ≤ 2*(N:ℝ) * (H*((N:ℝ)+H*(N/(8*y^2)))) ) :
+    S ≤ (N:ℝ) / y := by
+  have hp : 0 < (H:ℝ) := lt_of_lt_of_le (by positivity) hH
+  have hn : (0:ℝ) < N := by exact_mod_cast hN
+  have h1 : (N:ℝ) ≤ (H:ℝ)*(N/(8*y^2)) := by
+    rw [← mul_div_assoc, le_div_iff₀ (by positivity)]
+    exact (mul_le_mul_of_nonneg_left hH hn.le).trans_eq (mul_comm _ _)
+  have h2 : (H:ℝ)^2*S^2 ≤ (H:ℝ)^2 * ((N:ℝ)/y)^2 := by
+    refine h.trans ?_
+    calc
+      _ ≤ 2*(N:ℝ) * (H*(H*(N/(8*y^2))+H*(N/(8*y^2)))) := by gcongr
+      _ = (H:ℝ)^2 * ((N:ℝ)/y)^2 / 2 := by field_simp
+      _ ≤ _ := half_le_self (by positivity)
+  exact (pow_le_pow_iff_left₀ hS (by positivity) (by decide : (2:ℕ) ≠ 0)).mp
+    (le_of_mul_le_mul_left h2 (by positivity))
+
+theorem osc_reduce {N a b D H : ℕ} {y : ℝ} (hN : 0 < N)
+    (ha : N ≤ a) (hb : b ≤ 2*N) (hd : H*D ≤ N) (hy : 0 < y) (hH : 8*y^2 ≤ (H:ℝ))
+    (f : ℝ → ℝ)
+    (off : ∀ j : ℕ, 1 ≤ j → j ≤ H →
+      ‖oscSum (oscDiff f (j*D)) a (b-j*D)‖ ≤ (N:ℝ)/(8*y^2)) :
+    ‖oscSum f a b‖ ≤ (N:ℝ)/y := by
+  refine osc_step hN hy hH (norm_nonneg _) (osc_average _ (by positivity)
+    (osc_same ha hb hd f) (osc_diag ha hb hd f) ?_)
+  intro j hj k hk hjk
+  rw [osc_pair_eq ha hb hd f j k hj hjk.le]
+  exact off _ (by omega) (by omega)
+
+theorem osc_unit {x u : ℝ} (hu : 0 ≤ u) (hu' : u ≤ 1) :
+    ‖osc (x+u) - osc x - u * (osc x * Complex.I)‖ ≤ u^2 := by
+  have hn : ‖(u:ℂ)*Complex.I‖ = u := by
+    rw [norm_mul,Complex.norm_I,mul_one,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hu]
+  have he := Complex.norm_exp_sub_one_sub_id_le (hn.le.trans hu')
+  rw [hn] at he
+  have h : osc (x+u) - osc x - u * (osc x * Complex.I) =
+      osc x * (Complex.exp ((u:ℂ)*Complex.I)-1-(u:ℂ)*Complex.I) := by
+    rw [osc,Complex.ofReal_add,add_mul,Complex.exp_add,osc]
+    ring
+  rw [h,norm_mul,osc_norm,one_mul]
+  exact he
+
+#print axioms osc_reduce
+#print axioms osc_unit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+def oscInc (f : ℝ → ℝ) (n : ℕ) := f ((n+1:ℕ):ℝ) - f (n:ℝ)
+
+theorem osc_err {f : ℝ → ℝ} {n : ℕ} (hu : 0 < oscInc f n)
+    (hu' : oscInc f n ≤ 1) :
+    ‖osc (f n)*Complex.I -
+        (osc (f ((n+1:ℕ):ℝ))-osc (f n)) * (((oscInc f n)⁻¹:ℝ):ℂ)‖ ≤ oscInc f n := by
+  let u := oscInc f n
+  have he : f n + u = f ((n+1:ℕ):ℝ) := by unfold u oscInc;ring
+  have hh := osc_unit (x := f n) hu.le hu'
+  change ‖osc (f n+u) - _ - _‖ ≤ _ at hh
+  rw [he] at hh
+  have hp : 0 < u := hu
+  have hn : (u:ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hp.ne'
+  have hid : osc (f n)*Complex.I -
+      (osc (f ((n+1:ℕ):ℝ))-osc (f n)) * ((u⁻¹:ℝ):ℂ) =
+      -((osc (f ((n+1:ℕ):ℝ))-osc (f n) - u*(osc (f n)*Complex.I)) * ((u⁻¹:ℝ):ℂ)) := by
+    rw [Complex.ofReal_inv]
+    field_simp
+    ring
+  rw [hid,norm_neg,norm_mul,Complex.norm_real,Real.norm_eq_abs,abs_of_pos (inv_pos.mpr hp)]
+  exact (mul_le_mul_of_nonneg_right hh (inv_pos.mpr hp).le).trans_eq (by
+    change u^2 * u⁻¹ = u
+    field_simp)
+
+theorem osc_first_aux (f : ℝ → ℝ) (a b : ℕ) (hab : a ≤ b)
+    {V U : ℝ} (hV : 0 ≤ V) (hU : U ≤ 1)
+    (hp : ∀ n ∈ Ico a b, 0 < oscInc f n ∧ oscInc f n ≤ U ∧ (oscInc f n)⁻¹ ≤ V)
+    (hd : ∀ n ∈ Ico a b, ∀ m ∈ Ico a b, n ≤ m → oscInc f m ≤ oscInc f n) :
+    ‖oscSum f a b * Complex.I - osc (f b)*V‖ ≤ V + ((b:ℝ)-a)*U := by
+  induction b,hab using Nat.le_induction generalizing V with
+  | base => simp [oscSum,osc_norm,abs_of_nonneg hV]
+  | succ b hab ih =>
+    obtain ⟨ht,ht',hvt⟩ := hp b (mem_Ico.mpr ⟨hab,by omega⟩)
+    let v := (oscInc f b)⁻¹
+    have hv : 0 < v := inv_pos.mpr ht
+    have hv' : v ≤ V := hvt
+    have inc (n : ℕ) (hn : n ∈ Ico a b) : n ∈ Ico a (b+1) := by
+      simp only [mem_Ico] at hn ⊢;omega
+    have hprev := ih hv.le (fun n hn => ⟨(hp n (inc n hn)).1,(hp n (inc n hn)).2.1,
+      (inv_anti₀ ht (hd n (inc n hn) b (mem_Ico.mpr ⟨hab,by omega⟩) (mem_Ico.mp hn).2.le))⟩)
+      (fun n hn m hm => hd n (inc n hn) m (inc m hm))
+    have hrem : ‖osc (f ((b+1:ℕ):ℝ)) * ((v:ℂ)-V)‖ = V-v := by
+      rw [norm_mul,osc_norm,one_mul,← Complex.ofReal_sub,Complex.norm_real,Real.norm_eq_abs,
+        abs_of_nonpos (sub_nonpos.mpr hv'),neg_sub]
+    have herr := (osc_err ht (ht'.trans hU)).trans ht'
+    have he : oscSum f a (b+1) * Complex.I - osc (f ((b+1:ℕ):ℝ))*V =
+        (oscSum f a b * Complex.I - osc (f b)*v) +
+        (osc (f b)*Complex.I - (osc (f ((b+1:ℕ):ℝ))-osc (f b))*v) +
+        osc (f ((b+1:ℕ):ℝ))*((v:ℂ)-V) := by
+      rw [oscSum,sum_Ico_succ_top hab,oscSum];ring
+    rw [he]
+    refine (norm_add_le _ _).trans ((add_le_add ((norm_add_le _ _).trans
+      (add_le_add hprev herr)) hrem.le).trans ?_)
+    rw [Nat.cast_succ]
+    exact le_of_eq (by ring)
+
+theorem osc_first (f : ℝ → ℝ) (a b : ℕ) (hab : a ≤ b)
+    {V U : ℝ} (hV : 0 ≤ V) (hU : U ≤ 1)
+    (hp : ∀ n ∈ Ico a b, 0 < oscInc f n ∧ oscInc f n ≤ U ∧ (oscInc f n)⁻¹ ≤ V)
+    (hd : ∀ n ∈ Ico a b, ∀ m ∈ Ico a b, n ≤ m → oscInc f m ≤ oscInc f n) :
+    ‖oscSum f a b‖ ≤ 2*V + ((b:ℝ)-a)*U := by
+  have he := osc_first_aux f a b hab hV hU hp hd
+  have hh := norm_sub_norm_le (oscSum f a b * Complex.I) (osc (f b)*V)
+  rw [norm_mul,norm_mul,Complex.norm_I,mul_one,osc_norm,one_mul,Complex.norm_real,
+    Real.norm_eq_abs,abs_of_nonneg hV] at hh
+  linarith
+
+#print axioms osc_err
+#print axioms osc_first
+end RoundTwo
+end
