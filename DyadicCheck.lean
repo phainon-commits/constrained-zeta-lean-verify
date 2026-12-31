@@ -5837,39 +5837,52 @@ open DyadicCheck Real Finset
 
 def BlockAt (m H N : ℕ) := ∀ h ≥ H, h ≤ N → WAt m h
 
-theorem block_scale {m H N : ℕ} (hm : 2 ≤ m) (hw : BlockAt m H N)
+def BudgetAt (m P N : ℕ) : Prop :=
+  ∀ h : ℕ, h ≤ N → ∃ e : ℝ, 0 ≤ e ∧ e ≤ 1 ∧
+    InputAt h e ∧ e ≤ (2:ℝ)^P * ((2:ℝ)^h)^(-alpha m)
+
+theorem input_trivial (h : ℕ) : InputAt h 1 := by
+  intro j _ _
+  rw [one_mul]
+  exact rows_order _ (fun _ => 1) (fun i => (le_abs_self _).trans (liouville_size i)) h _
+
+theorem budget_trivial {h P m : ℕ} (hm : 2 ≤ m) (hh : h ≤ P) :
+    1 ≤ (2:ℝ)^P * ((2:ℝ)^h)^(-alpha m) := by
+  have hp : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
+  have hq : 0 < (2:ℝ)^h := by positivity
+  rw [Real.rpow_neg hq.le, ← div_eq_mul_inv, one_le_div (by positivity)]
+  refine le_trans ?_ (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) hh)
+  simpa only [Real.rpow_one] using Real.rpow_le_rpow_of_exponent_le hp
+    (show alpha m ≤ 1 by linarith [(alpha_range hm).2])
+
+theorem budget_of_block {m H N : ℕ} (hm : 2 ≤ m) (hw : BlockAt m H N) : BudgetAt m H N := by
+  intro h hn
+  by_cases hh : H ≤ h
+  · have hp : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
+    exact ⟨((2:ℝ)^h)^(-alpha m),by positivity, Real.rpow_le_one_of_one_le_of_nonpos hp
+      (neg_nonpos.mpr (alpha_range hm).1.le), (WAt_iff hm).mp (hw h hh hn),
+      le_mul_of_one_le_left (by positivity) (one_le_pow₀ (by norm_num))⟩
+  · exact ⟨1,zero_le_one,le_rfl,input_trivial h,budget_trivial hm (le_of_not_ge hh)⟩
+
+theorem block_scale {m H N : ℕ} (hw : BudgetAt m H N)
     {r : ℝ} (hr : 3/4 ≤ r) (hr' : r < 1)
     (hsz : 1/2 ≤ (2:ℝ)^N * (1-r)) :
     ∃ h : ℕ, (2:ℝ)^h * (1-r) ≤ 1/2 ∧
-      G r ≤ 56 + 4 * (2:ℝ)^H + 4 * ((2:ℝ)^h) ^ nu m := by
+      G r ≤ 56 + (4 * (2:ℝ)^H) * ((2:ℝ)^h) ^ nu m := by
   obtain ⟨h,_,_,hu,hs⟩ := liouville_slack r hr hr'
-  refine ⟨h,hu,?_⟩
-  have hh : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
   have hq : 0 < (2:ℝ)^h := by positivity
-  by_cases hi : H ≤ h
-  · have hp := le_of_mul_le_mul_right (hu.trans hsz) (sub_pos.mpr hr')
-    have hk := (pow_le_pow_iff_right₀ (show (1:ℝ) < 2 by norm_num)).mp hp
-    have input := (WAt_iff hm).mp (hw h hi hk)
-    have he := Real.rpow_le_one_of_one_le_of_nonpos hh (neg_nonpos.mpr (alpha_range hm).1.le)
-    have hbound := hs _ (Real.rpow_pos_of_pos hq _).le he input
-    have e : (((2:ℝ)^h) ^ nu m) = (2:ℝ)^h * ((2:ℝ)^h) ^ (-alpha m) := by
-      rw [nu, sub_eq_add_neg, Real.rpow_add hq, Real.rpow_one]
-    unfold G
-    rw [e]
-    linarith [show 0 ≤ (2:ℝ)^H by positivity]
-  · have input : InputAt h 1 := by
-      intro j _ _
-      rw [one_mul]
-      exact rows_order _ (fun _ => 1) (fun i => (le_abs_self _).trans (liouville_size i)) h _
-    have hbound := hs 1 zero_le_one le_rfl input
-    have hh' := pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (le_of_not_ge hi : h ≤ H)
-    unfold G
-    linarith [Real.rpow_pos_of_pos hq (nu m)]
+  have hp := le_of_mul_le_mul_right (hu.trans hsz) (sub_pos.mpr hr')
+  have hk := (pow_le_pow_iff_right₀ (show (1:ℝ) < 2 by norm_num)).mp hp
+  obtain ⟨e,he,he',hi,hb⟩ := hw h hk
+  refine ⟨h,hu,(hs e he he' hi).trans ?_⟩
+  rw [nu, sub_eq_add_neg, Real.rpow_add hq, Real.rpow_one]
+  linarith [mul_le_mul_of_nonneg_right hb hq.le]
 
-theorem block_F {m H N : ℕ} (hm : 2 ≤ m) (hw : BlockAt m H N) :
-    ∀ x : ℝ, ((2:ℝ)^N)⁻¹ < x → F x ≤ (60 + 4*(2:ℝ)^H) * x ^ (-nu m) := by
-  let C : ℝ := 60 + 4 * 2^H
-  have hC : 60 ≤ C := by unfold C; linarith [show 0 ≤ (2:ℝ)^H by positivity]
+theorem block_F {m H N : ℕ} (hm : 2 ≤ m) (hw : BudgetAt m H N) :
+    ∀ x : ℝ, ((2:ℝ)^N)⁻¹ < x → F x ≤ (60 * (2:ℝ)^H) * x ^ (-nu m) := by
+  let C : ℝ := 60 * 2^H
+  have hp2 : (1:ℝ) ≤ 2^H := one_le_pow₀ (by norm_num)
+  have hC : 60 ≤ C := by unfold C; linarith
   have hν := nu_range hm
   have hν0 : 0 < nu m := by linarith
   intro x hx'
@@ -5888,7 +5901,7 @@ theorem block_F {m H N : ℕ} (hm : 2 ≤ m) (hw : BlockAt m H N) :
       rw [← mul_div_assoc]
       exact div_le_div_of_nonneg_right
         ((inv_lt_iff_one_lt_mul₀' (by positivity)).mp hx').le (by norm_num)
-    obtain ⟨k,hu,hg⟩ := block_scale hm hw hl hr' hsz
+    obtain ⟨k,hu,hg⟩ := block_scale hw hl hr' hsz
     have hk : (2:ℝ)^k ≤ x⁻¹ := by
       rw [← one_div, le_div_iff₀ hx]
       linarith [mul_le_mul_of_nonneg_left gap (by positivity : 0 ≤ (2:ℝ)^k)]
@@ -5898,9 +5911,9 @@ theorem block_F {m H N : ℕ} (hm : 2 ≤ m) (hw : BlockAt m H N) :
     rw [F]
     refine (mul_le_mul_of_nonneg_left hg hr.le).trans ?_
     refine (mul_le_of_le_one_left (by positivity) hr'.le).trans ?_
-    have ht := mul_le_mul_of_nonneg_left h1 (show 0 ≤ 56 + 4 * (2:ℝ)^H by positivity)
+    have ht := one_le_mul_of_one_le_of_one_le hp2 h1
     unfold C
-    linarith
+    linarith [mul_le_mul_of_nonneg_left hp (show (0:ℝ) ≤ 2^H by positivity)]
   · refine ((le_abs_self _).trans (F_envelope hx)).trans ?_
     have hl : x⁻¹ ≤ 4 := by rw [← one_div, div_le_iff₀ hx]; linarith
     by_cases hx1 : x ≤ 1
@@ -5913,6 +5926,7 @@ theorem block_F {m H N : ℕ} (hm : 2 ≤ m) (hw : BlockAt m H N) :
       rw [one_div]
       exact hr.trans (le_mul_of_one_le_left (by positivity) (by linarith))
 
+#print axioms budget_of_block
 #print axioms block_F
 end RoundTwo
 end
@@ -6040,13 +6054,13 @@ theorem cutoff_le_one (n : ℕ) : cutoff n ≤ 1 := by
   exact inv_le_one_of_one_le₀ (one_le_pow₀ (by norm_num))
 
 theorem block_V {m : ℕ} (hm : 2 ≤ m) :
-    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BlockAt m H N →
+    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BudgetAt m H N →
       ∀ x : ℝ, cutoff N < x → |V x| ≤ C*2^H*x^alpha m := by
   obtain ⟨ha,ha'⟩ := alpha_range hm
   obtain ⟨d,hd,hK⟩ := K_bound ha ha'
   refine ⟨2*(1+28*d)+55*(64/alpha m),by positivity,?_⟩
   intro H N hw
-  let A : ℝ := (60+4*2^H)/alpha m
+  let A : ℝ := (60*2^H)/alpha m
   let R := 1+28*d+27*A
   have hA : 0 ≤ A := by unfold A; positivity
   have hR : 1 ≤ R := by unfold R; linarith
@@ -6234,7 +6248,7 @@ theorem vIntegrand_tail {z : ℂ} (hz : z.re ≤ 3/2) {t : ℝ} (ht : 1 < t) :
   exact Real.rpow_le_rpow_of_exponent_le ht.le (by linarith)
 
 theorem cutJ_bound {m : ℕ} (hm : 2 ≤ m) {b : ℝ} (hb : nu m < b) :
-    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BlockAt m H N →
+    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BudgetAt m H N →
       ∀ z : ℂ, b ≤ z.re → z.re ≤ 3/2 → ‖cutJ N z‖ ≤ C * 2^H := by
   obtain ⟨C,hC,hV⟩ := block_V hm
   let a := b-2+alpha m
@@ -6445,7 +6459,7 @@ theorem blockError_right (N : ℕ) {z : ℂ} (hz : z.re = 3/2) :
 
 theorem block_detector {m : ℕ} (hm : 2 ≤ m) {s : ℂ} {b : ℝ}
     (hb : nu m < b) (hs : b < s.re) (hs' : s.re < 1) :
-    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BlockAt m H N →
+    ∃ C : ℝ, 0 < C ∧ ∀ H N : ℕ, BudgetAt m H N →
       ‖blockError N s‖ ≤ C*2^H*Real.exp (-(blockTime N*(s.re-b)/16)) := by
   obtain ⟨D,hD,hcut⟩ := cutJ_bound hm hb
   obtain ⟨E,hE,herr⟩ := cutJ_error
@@ -6458,7 +6472,7 @@ theorem block_detector {m : ℕ} (hm : 2 ≤ m) {s : ℂ} {b : ℝ}
     (blockSignal_diff (hb'.trans_le hz.1.1)).continuousAt.continuousWithinAt
   obtain ⟨A,hA⟩ := (compact_blockBox s b).exists_bound_of_continuousOn hr
   obtain ⟨B,hB⟩ := (compact_blockBox s b).exists_bound_of_continuousOn hg
-  let C := |B|+|A|*D+|A|*E+1
+  let C := |B| + |A| * D + |A| * E + 1
   have hC : 0 < C := by unfold C; positivity
   refine ⟨C,hC,?_⟩
   intro H N hw
@@ -6511,9 +6525,9 @@ theorem block_gain {m H : ℕ} {s b : ℝ} (hg : 1 ≤ 4*(m:ℝ)*(s-b)) :
   push_cast
   linarith
 
-theorem block_failure {m : ℕ} (hm : 2 ≤ m) {s : ℂ}
+theorem budget_failure {m : ℕ} (hm : 2 ≤ m) {s : ℂ}
     (hz : riemannZeta s = 0) (hs : nu m + 1/(2*(m:ℝ)) ≤ s.re) :
-    ∃ M : ℕ, ∀ H ≥ M, ∃ h : ℕ, H ≤ h ∧ h ≤ 128*m*H ∧ ¬WAt m h := by
+    ∃ M : ℕ, ∀ H ≥ M, ¬ BudgetAt m H (128*m*H) := by
   let b := (nu m+s.re)/2
   have hm' : 0 < (m:ℝ) := by exact_mod_cast (by omega : 0 < m)
   have hgap : nu m < s.re := by linarith [show 0 < 1/(2*(m:ℝ)) by positivity]
@@ -6528,9 +6542,7 @@ theorem block_failure {m : ℕ} (hm : 2 ≤ m) {s : ℂ}
       (riemannZeta_ne_zero_of_one_le_re (by rw [two_mul,add_re]; linarith)))
   obtain ⟨M,hM⟩ := pow_unbounded_of_one_lt (C/‖blockSignal s‖) (show (1:ℝ) < 2 by norm_num)
   refine ⟨M,?_⟩
-  intro H hH
-  by_contra! h
-  have hw : BlockAt m H (128*m*H) := fun k hk hl => h k hk hl
+  intro H hH hw
   have h1 := hbound H _ hw
   have hn : s ≠ 1 := by rintro rfl; norm_num at hs'
   rw [blockError,regularZeta_eq (ne_zero_of_re_pos hpos) hn,hz,mul_zero,zero_mul,sub_zero,
@@ -6544,6 +6556,15 @@ theorem block_failure {m : ℕ} (hm : 2 ≤ m) {s : ℂ}
   have h3 := (div_lt_iff₀ hsig).mp (hM.trans_le
     (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) hH))
   linarith
+
+theorem block_failure {m : ℕ} (hm : 2 ≤ m) {s : ℂ}
+    (hz : riemannZeta s = 0) (hs : nu m + 1/(2*(m:ℝ)) ≤ s.re) :
+    ∃ M : ℕ, ∀ H ≥ M, ∃ h : ℕ, H ≤ h ∧ h ≤ 128*m*H ∧ ¬WAt m h := by
+  obtain ⟨M,hM⟩ := budget_failure hm hz hs
+  refine ⟨M,?_⟩
+  intro H hH
+  by_contra! h
+  exact hM H hH (budget_of_block hm (fun k hk hl => h k hk hl))
 
 theorem RH_of_blocks (hw : GoodBlocks) : RiemannHypothesis := by
   apply RH_of_right
@@ -6576,8 +6597,140 @@ theorem blocks_iff_RH : GoodBlocks ↔ RiemannHypothesis := by
 
 #check block_failure
 #check blocks_iff_RH
+#print axioms budget_failure
 #print axioms block_failure
 #print axioms RH_of_blocks
 #print axioms blocks_iff_RH
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Filter DyadicCheck
+
+def ConstantBlocks : Prop :=
+  ∀ m : ℕ, 2 ≤ m → ∀ M : ℕ, ∃ H : ℕ, M ≤ H ∧ BlockAt m H (1024*H)
+
+def Prior (n : ℕ) : Prop :=
+  ∀ᶠ h : ℕ in atTop, InputAt h (((2:ℝ)^h)^(-alpha n))
+
+theorem prior_one : Prior 1 := by
+  refine Eventually.of_forall fun h => ?_
+  simpa only [show alpha 1 = 0 by norm_num [alpha],neg_zero,Real.rpow_zero] using
+    input_trivial h
+
+theorem alpha_complement {n : ℕ} (hn : 1 ≤ n) :
+    alpha n + 1/(2*(n:ℝ)) = 1/2 := by
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast hn
+  unfold alpha
+  field_simp
+  ring
+
+theorem budget_exponent {h n P : ℕ} (hn : 1 ≤ n) (hh : h ≤ 2*n*P) :
+    ((2:ℝ)^h)^(-alpha n) ≤ (2:ℝ)^P * ((2:ℝ)^h)^(-alpha (8*n)) := by
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast hn
+  have ha : alpha (8*n)-alpha n ≤ 1/(2*(n:ℝ)) := by
+    linarith [alpha_complement hn,(alpha_range (show 2 ≤ 8*n by omega)).2]
+  have h' : (h:ℝ) ≤ 2*(n:ℝ)*P := by exact_mod_cast hh
+  have ht : (h:ℝ)*(alpha (8*n)-alpha n) ≤ (P:ℝ) := by
+    refine (mul_le_mul_of_nonneg_left ha (Nat.cast_nonneg h)).trans ?_
+    rw [← mul_div_assoc,mul_one,div_le_iff₀ (by positivity)]
+    linarith
+  rw [← Real.rpow_natCast_mul (by norm_num : (0:ℝ) ≤ 2),
+    ← Real.rpow_natCast_mul (by norm_num : (0:ℝ) ≤ 2), ← Real.rpow_natCast (2:ℝ) P,
+    ← Real.rpow_add (by norm_num : (0:ℝ) < 2)]
+  exact Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
+
+theorem budget_from_prior {H P n h₀ : ℕ} (hn : 1 ≤ n)
+    (hp : h₀ ≤ P) (hl : n*P ≤ H) (hu : H ≤ 2*n*P)
+    (ha : ∀ h ≥ h₀, InputAt h (((2:ℝ)^h)^(-alpha n)))
+    (hw : BlockAt (8*n) H (1024*H)) :
+    BudgetAt (8*n) P (128*(8*n)*P) := by
+  have hn8 : 2 ≤ 8*n := by omega
+  intro h hh
+  by_cases hH : H ≤ h
+  · have hN : h ≤ 1024*H := by linarith
+    have hx : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
+    exact ⟨((2:ℝ)^h)^(-alpha (8*n)), by positivity, Real.rpow_le_one_of_one_le_of_nonpos hx
+      (neg_nonpos.mpr (alpha_range hn8).1.le), (WAt_iff hn8).mp (hw h hH hN),
+      le_mul_of_one_le_left (by positivity) (one_le_pow₀ (by norm_num))⟩
+  by_cases he : h₀ ≤ h
+  · have hx : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
+    have hn' : (1:ℝ) ≤ (n:ℝ) := by exact_mod_cast hn
+    have han : 0 ≤ alpha n := div_nonneg (sub_nonneg.mpr hn') (by positivity)
+    exact ⟨_, Real.rpow_nonneg (by positivity : (0:ℝ) ≤ 2^h) (-alpha n),
+      Real.rpow_le_one_of_one_le_of_nonpos hx (neg_nonpos.mpr han), ha h he,
+      budget_exponent hn ((le_of_not_ge hH).trans hu)⟩
+  exact ⟨1,zero_le_one,le_rfl,input_trivial h,
+    budget_trivial hn8 ((le_of_not_ge he).trans hp)⟩
+
+theorem nu_double {a : ℕ} (ha : 1 ≤ a) :
+    nu (2*a) + 1/(2*((2*a:ℕ):ℝ)) = nu a := by
+  have ha' : 0 < (a:ℝ) := by exact_mod_cast ha
+  unfold nu alpha
+  push_cast
+  field_simp
+  ring
+
+theorem prior_right (hw : ConstantBlocks) {n : ℕ} (hn : 1 ≤ n) (hp : Prior n) :
+    RightFree (nu (4*n)) := by
+  obtain ⟨h₀,ha⟩ := eventually_atTop.1 hp
+  intro s hs hz
+  have h8 : 2 ≤ 8*n := by omega
+  have hs' : nu (8*n) + 1/(2*((8*n:ℕ):ℝ)) ≤ s.re := by
+    rw [show 8*n = 2*(4*n) by ring,nu_double (by omega)]
+    exact hs.le
+  obtain ⟨M,hM⟩ := budget_failure h8 hz hs'
+  obtain ⟨H,hh,hh'⟩ := hw (8*n) h8 ((M+h₀+1)*n)
+  let P := H/n
+  have hp' : M+h₀+1 ≤ P := (Nat.le_div_iff_mul_le hn).mpr hh
+  have he : n*P+H%n = H := Nat.div_add_mod H n
+  have hl : n*P ≤ H := by omega
+  have hu : H ≤ 2*n*P := by
+    have ht : n ≤ n*P := by simpa using Nat.mul_le_mul_left n (show 1 ≤ P by omega)
+    linarith [Nat.mod_lt H hn]
+  exact hM P (by omega) (budget_from_prior hn (by omega) hl hu ha hh')
+
+theorem prior_step (hw : ConstantBlocks) {n : ℕ} (hn : 1 ≤ n) (hp : Prior n) :
+    Prior (n+1) := by
+  have hr := prior_right hw hn hp
+  have hn4 : 2 ≤ 4*n := by omega
+  have hn1 : 2 ≤ n+1 := by omega
+  have hn' : nu (4*n) < nu (n+1) := by
+    have ha : ((n+1:ℕ):ℝ) < ((4*n:ℕ):ℝ) := by exact_mod_cast (by omega : n+1 < 4*n)
+    have h1 := alpha_complement (show 1 ≤ 4*n by omega)
+    have h2 := alpha_complement (show 1 ≤ n+1 by omega)
+    unfold nu
+    linarith [one_div_lt_one_div_of_lt (show (0:ℝ) < 2*((n+1:ℕ):ℝ) by positivity)
+      (show 2*((n+1:ℕ):ℝ) < 2*((4*n:ℕ):ℝ) by linarith)]
+  have he := free_to_twoSided (nu_range hn4).1.le hr hn1 hn'
+  exact he.mono fun _ ht => (WAt_iff hn1).mp (WAt_of_twoSided hn1 ht)
+
+theorem W_of_constant_blocks (hw : ConstantBlocks) : W := by
+  have h : ∀ n : ℕ, Prior (n+1) := by
+    intro n
+    induction n with
+    | zero => exact prior_one
+    | succ n ih => exact prior_step hw (by omega) ih
+  intro m hm
+  have hp : Prior m := by simpa only [Nat.sub_add_cancel (by omega : 1 ≤ m)] using h (m-1)
+  obtain ⟨H,hH⟩ := eventually_atTop.1 hp
+  exact ⟨max H 1,le_max_right _ _,fun k hk =>
+    (WAt_iff hm).mpr (hH k ((le_max_left _ _).trans hk))⟩
+
+theorem constant_blocks_iff_RH : ConstantBlocks ↔ RiemannHypothesis := by
+  refine ⟨fun h => RH_of_W (W_of_constant_blocks h),?_⟩
+  intro hr m hm M
+  obtain ⟨H,_,hH⟩ := W_of_RH hr m hm
+  exact ⟨max M H,le_max_left _ _,fun k hk _ => hH k ((le_max_right _ _).trans hk)⟩
+
+#check prior_right
+#check W_of_constant_blocks
+#check constant_blocks_iff_RH
+#print axioms budget_from_prior
+#print axioms prior_right
+#print axioms prior_step
+#print axioms W_of_constant_blocks
+#print axioms constant_blocks_iff_RH
 end RoundTwo
 end
