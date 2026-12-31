@@ -6798,7 +6798,6 @@ theorem mesh_decay (q : ℕ) (hq : 0 < q) (r : ℝ) (hr : 0 ≤ r) (hr' : r < 1)
       _ = (den q r - (q:ℝ)*l) * (l⁻¹ * (1-l)^k) := by
         rw [← sum_mul, sum_sub_distrib]
         simp only [sum_const, card_range, nsmul_eq_mul, den]
-        ring
       _ ≤ den q r * (l⁻¹ * (1-l)^(k+1)) := by
         have hle : den q r - (q:ℝ)*l ≤ den q r * (1-l) := by
           linarith [mul_le_mul_of_nonneg_right hU hl.le]
@@ -7011,7 +7010,8 @@ theorem mesh_G {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
     constructor <;> linarith
   have hs : ∀ n < N, q ∣ n+1 → rows h (excessSeq e) n ≤ 0 := by
     intro n hn hd
-    rw [excessSeq,shift_rows h liouvilleSeq (fun _ => 1) e]
+    unfold excessSeq
+    rw [shift_rows h liouvilleSeq (fun _ => 1) e]
     exact div_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr (test n hn hd)) (by norm_num)
   apply le_of_tendsto ((geometric_liouville hr hr').hasSum.tendsto_sum_nat.const_mul (1-r))
   refine Filter.eventually_atTop.2 ⟨N,fun m hm => ?_⟩
@@ -7027,7 +7027,6 @@ theorem mesh_G {q h N D k : ℕ} (hq : 0 < q) (hdk : D+(k+1) = h)
     intro n _
     unfold excessSeq
     ring
-  dsimp only
   rw [eq]
   linarith only [hi,hd]
 
@@ -7127,5 +7126,374 @@ theorem mesh_cutoff {x : ℝ} {h L : ℕ} (hL : 1 ≤ L) (hh : 2*L ≤ h)
 
 #print axioms mesh_choice
 #print axioms mesh_cutoff
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset
+
+def SmoothPrior (σ : ℝ) : Prop :=
+  ∃ d : ℕ, ∃ C : ℝ, 0 < C ∧ ∀ n : ℕ,
+    |rows (d+1) liouvilleSeq n| ≤ C * ((n:ℝ)+1)^d * ((n:ℝ)+1)^σ
+
+theorem mesh_base (d n : ℕ) : baseRow d n ≤ ((n:ℝ)+1)^d := by
+  induction d generalizing n with
+  | zero => simp [baseRow,rows]
+  | succ d ih =>
+    rw [baseRow,rows_step,inc,pref]
+    calc
+      _ ≤ ∑ _j ∈ range (n+1), ((n:ℝ)+1)^d := by
+        apply sum_le_sum
+        intro j hj
+        refine (ih j).trans ?_
+        have h : j ≤ n := Nat.le_of_lt_succ (mem_range.mp hj)
+        gcongr
+      _ = _ := by rw [sum_const,card_range,nsmul_eq_mul,Nat.cast_succ,pow_succ']
+
+theorem smooth_prior_one : SmoothPrior 1 := by
+  refine ⟨0,1,by norm_num,fun n => ?_⟩
+  simp only [one_mul,pow_zero,Real.rpow_one,rows,inc,pref]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  calc
+    _ ≤ ∑ _j ∈ range (n+1), (1:ℝ) := sum_le_sum fun j _ => liouville_size j
+    _ = _ := by simp
+
+theorem mesh_excess (d : ℕ) {C σ : ℝ} (hC : 0 < C)
+    (hf : ∀ n : ℕ, |rows (d+1) liouvilleSeq n| ≤
+      C * ((n:ℝ)+1)^d * ((n:ℝ)+1)^σ)
+    (hs : 0 ≤ σ) (hs' : σ ≤ 1) {e q H : ℝ} (he : 0 ≤ e)
+    (heq : e ≤ q^(σ-1)) (hq : 0 < q) (hH : 1 ≤ H) {n : ℕ} (hn : (n:ℝ)+1 ≤ H*q) :
+    |rows (d+1) (excessSeq e) n| ≤ (C+1) * (H*q)^(d+1) * q^(σ-1) := by
+  have hH0 : 0 < H := by linarith
+  have h1 : ((n:ℝ)+1)^σ ≤ H * q^σ := by
+    refine (Real.rpow_le_rpow (by positivity) hn hs).trans ?_
+    rw [Real.mul_rpow hH0.le hq.le]
+    exact mul_le_mul_of_nonneg_right (Real.rpow_le_self_of_one_le hH hs') (by positivity)
+  have h2 : |rows (d+1) liouvilleSeq n| ≤ C * (H*q)^(d+1) * q^(σ-1) := by
+    refine (hf n).trans ?_
+    calc
+      _ ≤ C * (H*q)^d * (H*q^σ) := by gcongr
+      _ = _ := by rw [Real.rpow_sub_one hq.ne',pow_succ];field_simp
+  have h3 : |e * rows (d+1) (fun _ => 1) n| ≤ (H*q)^(d+1) * q^(σ-1) := by
+    change |e * baseRow (d+1) n| ≤ _
+    rw [abs_of_nonneg (mul_nonneg he (baseRow_pos _ _).le),mul_comm e]
+    exact mul_le_mul ((mesh_base _ _).trans (pow_le_pow_left₀ (by positivity) hn _))
+      heq he (by positivity)
+  unfold excessSeq
+  rw [shift_rows (d+1) liouvilleSeq (fun _ => 1) e,abs_div,abs_of_pos
+    (by norm_num : (0:ℝ)<2)]
+  have hb := abs_le.mp h2
+  have hd := abs_le.mp h3
+  have hh : 0 ≤ (C+1) * (H*q)^(d+1) * q^(σ-1) := by positivity
+  rw [div_le_iff₀ (by norm_num : (0:ℝ)<2),abs_le]
+  constructor <;> linarith only [hb,hd,hh]
+
+#print axioms smooth_prior_one
+#print axioms mesh_excess
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Filter
+open scoped Topology
+
+theorem mesh_gain_exists {l : ℝ} (hl : 0 < l) :
+    ∃ u : ℝ, 0 < u ∧ u ≤ 1/8 ∧ 1-l ≤ (2:ℝ)^(-(2*u)) := by
+  have ht : Continuous (fun z : ℝ => (2:ℝ)^(-(2*z))) := by fun_prop
+  have h : ∀ᶠ z : ℝ in 𝓝[>] (0:ℝ), 1-l < (2:ℝ)^(-(2*z)) :=
+    (ht.continuousAt.continuousWithinAt.tendsto).eventually
+      (lt_mem_nhds (by simp; linarith : 1-l < (2:ℝ)^(-(2*(0:ℝ)))))
+  have h' : ∀ᶠ z : ℝ in 𝓝[>] (0:ℝ), z < 1/8 :=
+    eventually_nhdsWithin_of_eventually_nhds (gt_mem_nhds (by norm_num))
+  have hp : ∀ᶠ z : ℝ in 𝓝[>] (0:ℝ), 0 < z := self_mem_nhdsWithin
+  obtain ⟨u,hu,ha,hb⟩ := (hp.and (h.and h')).exists
+  exact ⟨u,hu,hb.le,ha.le⟩
+
+theorem mesh_gain {l u σ τ C : ℝ} (hl : 0 < l) (hl' : l ≤ 1)
+    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-l ≤ (2:ℝ)^(-(2*u)))
+    (hσ : 1/2 ≤ σ) (hτ : σ ≤ τ+u) (hC : 0 < C) (D : ℕ) :
+    ∀ᶠ h : ℕ in atTop, ∀ k : ℕ, D+(k+1)=h →
+      2 * (l⁻¹ * (1-l)^k * (C * (h:ℝ)^D * ((2:ℝ)^h)^(σ-1)) +
+       9*l⁻¹*(1/2:ℝ)^h) ≤ ((2:ℝ)^h)^(τ-1) := by
+  let B := (2:ℝ)^(2*u*((D:ℝ)+1))
+  have hB : 0 < B := by unfold B;positivity
+  have hz0 : 0 ≤ 1-l := sub_nonneg.mpr hl'
+  filter_upwards [exp_absorb D (2*l⁻¹*B*C + 18*l⁻¹) hu, eventually_ge_atTop 1] with h hp h1
+  intro k hdk
+  have hq : (1:ℝ) ≤ 2^h := one_le_pow₀ (by norm_num)
+  have hq0 : (0:ℝ) < 2^h := by positivity
+  have hk : (1-l)^k ≤ B * ((2:ℝ)^h)^(-(2*u)) := by
+    refine (pow_le_pow_left₀ hz0 hz k).trans ?_
+    unfold B
+    rw [← Real.rpow_mul_natCast (by norm_num : (0:ℝ) ≤ 2),← Real.rpow_natCast_mul
+      (by norm_num : (0:ℝ) ≤ 2),← Real.rpow_add (by norm_num : (0:ℝ)<2),← hdk]
+    push_cast
+    exact le_of_eq (by ring_nf)
+  have hf : (1/2:ℝ)^h ≤ (h:ℝ)^D * ((2:ℝ)^h)^(σ-1-2*u) := by
+    refine le_trans ?_ (le_mul_of_one_le_left (by positivity)
+      (one_le_pow₀ (by exact_mod_cast h1 : (1:ℝ) ≤ h)))
+    rw [one_div,inv_pow,← Real.rpow_neg_one]
+    exact Real.rpow_le_rpow_of_exponent_le hq (by linarith)
+  calc
+    _ ≤ 2 * (l⁻¹ * (B * ((2:ℝ)^h)^(-(2*u))) *
+        (C * (h:ℝ)^D * ((2:ℝ)^h)^(σ-1)) +
+        9*l⁻¹*((h:ℝ)^D * ((2:ℝ)^h)^(σ-1-2*u))) := by gcongr
+    _ = (2*l⁻¹*B*C + 18*l⁻¹) * (h:ℝ)^D * ((2:ℝ)^h)^(σ-1-2*u) := by
+      rw [sub_eq_add_neg (σ-1), Real.rpow_add hq0];ring
+    _ ≤ ((2:ℝ)^h)^u * ((2:ℝ)^h)^(σ-1-2*u) :=
+      mul_le_mul_of_nonneg_right hp (by positivity)
+    _ ≤ _ := by
+      rw [← Real.rpow_add hq0]
+      exact Real.rpow_le_rpow_of_exponent_le hq (by linarith)
+
+#print axioms mesh_gain_exists
+#print axioms mesh_gain
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter DyadicCheck
+
+theorem mesh_level {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L)
+    {U u σ τ : ℝ} (hU : 0 < U)
+    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-U) ≤ (2:ℝ)^(-(2*u)))
+    (hs : nu m ≤ σ) (hs' : σ ≤ 1) (hτ : σ ≤ τ+u) (hp : SmoothPrior σ) :
+    ∀ᶠ h : ℕ in atTop, ShortAt m L h → ∀ x : ℝ, 0 < x →
+      8*(L:ℝ) ≤ (2:ℝ)^h*x → (2:ℝ)^h*x ≤ U →
+      (1-Real.exp (-x))*G (Real.exp (-x)) ≤
+        ((2:ℝ)^h)^(-alpha m) + ((2:ℝ)^h)^(τ-1) := by
+  obtain ⟨d,C,hC,hf⟩ := hp
+  let l := Real.exp (-U)
+  have hl : 0 < l := Real.exp_pos _
+  have hl' : l ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
+  have hs0 : 1/2 ≤ σ := (nu_range hm).1.le.trans hs
+  have hg := mesh_gain hl hl' hu hu' hz hs0 hτ
+    (show 0 < (C+1) * U^(d+1) by positivity) (d+1)
+  filter_upwards [hg,eventually_ge_atTop (2*L+d+2)] with h hgain hh
+  intro htest x hx hA hB
+  let q := (2:ℝ)^h
+  let r := Real.exp (-x)
+  let M := (C+1) * ((h:ℝ)*q)^(d+1) * q^(σ-1)
+  have hH : (1:ℝ) ≤ h := by exact_mod_cast (show 1 ≤ h by omega)
+  have hq : 1 ≤ q := one_le_pow₀ (by norm_num)
+  have hq0 : 0 < q := by linarith
+  have he : q^(-alpha m) ≤ q^(σ-1) :=
+    Real.rpow_le_rpow_of_exponent_le hq (by unfold nu at hs;linarith)
+  have he' : q^(-alpha m) ≤ 1 :=
+    Real.rpow_le_one_of_one_le_of_nonpos hq (neg_nonpos.mpr (alpha_range hm).1.le)
+  have hr : 0 < r := Real.exp_pos _
+  have hr' : r < 1 := Real.exp_lt_one_iff.mpr (by linarith)
+  have h0 : 0 ≤ 1-r := sub_nonneg.mpr hr'.le
+  have hlo : l ≤ r^(2^h) := by
+    unfold l r
+    rw [← Real.exp_nat_mul, Real.exp_le_exp]
+    push_cast
+    linarith
+  have hsize (n : ℕ) (hn : n < 2^h*(h/L)) :
+      |rows (d+1) (excessSeq (q^(-alpha m))) n| ≤ M := by
+    apply mesh_excess d hC hf (by linarith) hs' (by positivity) he hq0 hH
+    have hn' : n+1 ≤ h * 2^h := by
+      rw [Nat.mul_comm h]
+      exact Nat.le_trans hn (Nat.mul_le_mul_left _ (Nat.div_le_self _ _))
+    unfold q
+    exact_mod_cast hn'
+  have hMx : (1-r)^(d+1) * M ≤
+      ((C+1)*U^(d+1)) * (h:ℝ)^(d+1) * q^(σ-1) := by
+    have hq1 : (1-r)*q ≤ U := by
+      have hx' : 1-r ≤ x := by unfold r; linarith [Real.add_one_le_exp (-x)]
+      exact (mul_le_mul_of_nonneg_right hx' hq0.le).trans (by rw [mul_comm];exact hB)
+    calc
+      _ = ((C+1)*((1-r)*q)^(d+1)) * (h:ℝ)^(d+1) * q^(σ-1) := by
+        unfold M
+        rw [mul_pow,mul_pow];ring
+      _ ≤ _ := by gcongr
+  let k := h-(d+1)-1
+  have hdk : d+1+(k+1)=h := by unfold k;omega
+  have hm' : 0 ≤ M := by unfold M; positivity
+  have hb := mesh_G (by positivity : 0 < 2^h) hdk hr.le hr' hl hlo
+    (mesh_cutoff hL (by omega) hA) hm' (by positivity) he' hsize (mesh_samples htest)
+  refine hb.trans (add_le_add (le_refl _) (le_trans ?_ (hgain k hdk)))
+  have hz0 : 0 ≤ 1-l := sub_nonneg.mpr hl'
+  gcongr
+
+#print axioms mesh_level
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+theorem mesh_near {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+    {A u σ τ : ℝ} (hA : 8*(L:ℝ) ≤ A)
+    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-(2^(L+1)*A)) ≤ (2:ℝ)^(-(2*u)))
+    (hs : nu m ≤ σ) (hs' : σ ≤ 1) (hτ : σ ≤ τ+u) (ht : nu m ≤ τ) (ht' : τ < 1)
+    (hp : SmoothPrior σ) :
+    ∃ d : ℝ, 0 < d ∧ ∀ x : ℝ, 0 < x → x < d → F x ≤ 4*A^(τ-1)*x^(-τ) := by
+  have hL' : (1:ℝ) ≤ L := by exact_mod_cast hL
+  have ha : 0 < A := by linarith
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (mesh_level hm hL
+    (show 0 < (2:ℝ)^(L+1)*A by positivity) hu hu' hz hs hs' hτ hp)
+  obtain ⟨d,hd,hc⟩ := mesh_choice hw ha M
+  refine ⟨min d (1/4),by positivity,?_⟩
+  intro x hx hx'
+  obtain ⟨h,hh,hS,hl,hu⟩ := hc x hx (lt_min_iff.mp hx').1
+  let r := Real.exp (-x)
+  let q := (2:ℝ)^h
+  have h1 : 1 ≤ q := one_le_pow₀ (by norm_num)
+  have hq : 0 < q := by linarith
+  have hr : 0 < r := Real.exp_pos _
+  have hr' : r < 1 := Real.exp_lt_one_iff.mpr (by linarith)
+  have hl' : 3/4 ≤ r := by
+    unfold r
+    linarith [Real.add_one_le_exp (-x),(lt_min_iff.mp hx').2]
+  have gap : x/2 ≤ 1-r := by
+    have h2 := mul_le_mul_of_nonneg_left (Real.add_one_le_exp x) hr.le
+    unfold r at *
+    rw [← Real.exp_add,neg_add_cancel,Real.exp_zero] at h2
+    nlinarith [mul_le_mul_of_nonneg_right hl' hx.le]
+  have h3 := hM h hh hS x hx (hA.trans hl) hu
+  have h4 : q^(-alpha m) ≤ q^(τ-1) :=
+    Real.rpow_le_rpow_of_exponent_le h1 (by unfold nu at ht; linarith)
+  have h5 : (1-r)*G r ≤ 2*q^(τ-1) := by linarith only [h3,h4]
+  have h6 : q^(τ-1) ≤ A^(τ-1)*x^(-τ)*x := by
+    have hh : A/x ≤ q := (div_le_iff₀ hx).mpr hl
+    refine (Real.rpow_le_rpow_of_nonpos (by positivity) hh (by linarith : τ-1 ≤ 0)).trans ?_
+    rw [Real.div_rpow ha.le hx.le,div_eq_mul_inv,← Real.rpow_neg hx.le,
+      show -(τ-1) = -τ+1 by ring,Real.rpow_add_one hx.ne',mul_assoc]
+  have h7 : G r ≤ 4*A^(τ-1)*x^(-τ) := by
+    apply le_of_mul_le_mul_left _ (sub_pos.mpr hr')
+    linarith only [h5,h6,mul_le_mul_of_nonneg_right gap
+      (show 0 ≤ A^(τ-1)*x^(-τ) by positivity)]
+  exact (mul_le_mul_of_nonneg_left h7 hr.le).trans (mul_le_of_le_one_left (by positivity) hr'.le)
+
+theorem mesh_free {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+    {A u σ τ : ℝ} (hA : 8*(L:ℝ) ≤ A)
+    (hu : 0 < u) (hu' : u ≤ 1/8) (hz : 1-Real.exp (-(2^(L+1)*A)) ≤ (2:ℝ)^(-(2*u)))
+    (hs : nu m ≤ σ) (hs' : σ ≤ 1) (hτ : σ ≤ τ+u) (ht : nu m ≤ τ) (ht' : τ < 1)
+    (hp : SmoothPrior σ) : RightFree τ := by
+  have hL' : (1:ℝ) ≤ L := by exact_mod_cast hL
+  have ha : 0 < A := by linarith
+  obtain ⟨d,hd,hf⟩ := mesh_near hm hL hw hA hu hu' hz hs hs' hτ ht ht' hp
+  let C := 4*A^(τ-1) + d^(τ-1)
+  have hC : 0 < C := by unfold C; positivity
+  have h0 : 0 < 1-τ := by linarith
+  have h1 : 1-τ < 1/2 := by linarith [(nu_range hm).1]
+  have hg (x : ℝ) (hx : 0 < x) : F x ≤ C * x^(1-τ-1) := by
+    unfold C
+    rw [show 1-τ-1 = -τ by ring,add_mul]
+    by_cases he : x < d
+    · exact (hf x hx he).trans (le_add_of_nonneg_right (by positivity))
+    refine ((le_abs_self _).trans (F_envelope hx)).trans ?_
+    refine le_trans ?_ (le_add_of_nonneg_left (by positivity))
+    have hq := Real.rpow_le_rpow_of_nonpos hd (le_of_not_gt he) (by linarith : τ-1 ≤ 0)
+    refine le_trans ?_ (mul_le_mul_of_nonneg_right hq (by positivity : 0 ≤ x^(-τ)))
+    rw [← Real.rpow_add hx,show τ-1 + -τ = -1 by ring,Real.rpow_neg_one, one_div]
+  intro s hs
+  exact right_of_V h0 h1.le (V_of_one_sided h0 h1 hC hg) s (by linarith)
+
+#print axioms mesh_near
+#print axioms mesh_free
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+open scoped Topology
+
+theorem prior_advance {b u : ℝ} (hb : 1/2 ≤ b) (hb' : b ≤ 1)
+    (hu : 0 < u) (hf : RightFree b) :
+    ∃ σ : ℝ, b ≤ σ ∧ σ ≤ 1 ∧ σ ≤ b + u/2 ∧ SmoothPrior σ := by
+  by_cases h : 1 ≤ b + u/2
+  · exact ⟨1,hb',le_rfl,h,smooth_prior_one⟩
+  exact ⟨b+u/2,by linarith,by linarith,le_rfl,
+    fixed_row hb hf (by linarith) (by linarith)⟩
+
+theorem short_right {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L) :
+    RightFree (nu m) := by
+  obtain ⟨u,hu,hu',hz⟩ :=
+    mesh_gain_exists (Real.exp_pos (-((2:ℝ)^(L+1)*(8*(L:ℝ)))))
+  have hm' := nu_range hm
+  have step : ∀ n : ℕ, RightFree (max (nu m) (1-(n:ℝ)*u/2)) := by
+    intro n
+    induction n with
+    | zero =>
+      intro s hs
+      exact riemannZeta_ne_zero_of_one_le_re (by
+        have ht := (le_max_right _ _).trans hs.le
+        norm_num at ht
+        exact ht)
+    | succ n ih =>
+      let b := max (nu m) (1-(n:ℝ)*u/2)
+      let τ := max (nu m) (1-((n+1:ℕ):ℝ)*u/2)
+      have hb : nu m ≤ b := le_max_left _ _
+      have hb' : b ≤ 1 := max_le hm'.2.le (sub_le_self _ (by positivity))
+      have ht : nu m ≤ τ := le_max_left _ _
+      have ht' : τ < 1 := max_lt hm'.2 (sub_lt_self _ (by positivity))
+      have hd : b ≤ τ + u/2 := by
+        refine max_le (by linarith) ?_
+        have hh : 1-((n+1:ℕ):ℝ)*u/2 ≤ τ := le_max_right _ _
+        rw [Nat.cast_succ] at hh
+        linarith
+      obtain ⟨σ,hs,hs',hδ,hp⟩ := prior_advance (hm'.1.le.trans hb) hb' hu ih
+      exact mesh_free hm hL hw le_rfl hu hu' hz (hb.trans hs) hs' (by linarith)
+        ht ht' hp
+  obtain ⟨n,hn⟩ := exists_nat_gt (2/u)
+  rw [div_lt_iff₀ hu] at hn
+  have he : 1-(n:ℝ)*u/2 ≤ nu m := by linarith
+  simpa only [max_eq_left he] using step n
+
+theorem short_small {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+    {c : ℝ} (hc : 0 < c) :
+    ∃ d : ℝ, 0 < d ∧ ∀ x : ℝ, 0 < x → x < d → F x ≤ c*x^(-nu m) := by
+  have hm' := nu_range hm
+  have ht : Tendsto (fun A : ℝ => 4 * A^(nu m-1)) atTop (𝓝 0) := by
+    simpa [neg_sub] using (tendsto_rpow_neg_atTop (by linarith : 0 < 1-nu m)).const_mul (4:ℝ)
+  obtain ⟨A,hA,hc'⟩ := ((eventually_ge_atTop (8*(L:ℝ))).and
+    (ht.eventually (gt_mem_nhds hc))).exists
+  obtain ⟨u,hu,hu',hz⟩ := mesh_gain_exists (Real.exp_pos (-((2:ℝ)^(L+1)*A)))
+  obtain ⟨σ,hs,hs',hδ,hp⟩ := prior_advance hm'.1.le hm'.2.le hu (short_right hm hL hw)
+  obtain ⟨d,hd,hf⟩ := mesh_near hm hL hw hA hu hu' hz hs hs' (by linarith)
+    le_rfl hm'.2 hp
+  exact ⟨d,hd,fun x hx he => (hf x hx he).trans
+    (mul_le_mul_of_nonneg_right hc'.le (by positivity))⟩
+
+def SparseWindows : Prop :=
+  ∀ m : ℕ, 2 ≤ m → ∃ L : ℕ, 1 ≤ L ∧ ShortOften m L
+
+theorem W_of_sparse_windows (hw : SparseWindows) : W := by
+  intro m hm
+  obtain ⟨L,hL,ht⟩ := hw (2*m) (by omega)
+  have hf := short_right (show 2 ≤ 2*m by omega) hL ht
+  have hn : nu (2*m) < nu m := by
+    have hh := nu_double (show 1 ≤ m by omega)
+    linarith [show (0:ℝ) < 1/(2*((2*m:ℕ):ℝ)) by positivity]
+  obtain ⟨H,hH⟩ := eventually_atTop.1 (free_to_twoSided
+    (nu_range (show 2 ≤ 2*m by omega)).1.le hf hm hn)
+  exact ⟨max H 1,le_max_right _ _,fun h hh => WAt_of_twoSided hm (hH h
+    ((le_max_left _ _).trans hh))⟩
+
+theorem sparse_windows_iff_RH : SparseWindows ↔ RiemannHypothesis := by
+  refine ⟨fun h => RH_of_W (W_of_sparse_windows h),?_⟩
+  intro hr m hm
+  obtain ⟨H,_,hH⟩ := W_of_RH hr m hm
+  refine ⟨1,le_rfl,eventually_atTop.2 ⟨H,fun k hk =>
+    ⟨k,le_rfl,by omega,fun j hj hj' => ?_⟩⟩⟩
+  rw [Nat.div_one] at hj'
+  exact (WAt_iff hm).mp (hH k hk) j hj (by omega)
+
+#check short_right
+#check short_small
+#check W_of_sparse_windows
+#check sparse_windows_iff_RH
+
+#print axioms short_right
+#print axioms short_small
+#print axioms W_of_sparse_windows
+#print axioms sparse_windows_iff_RH
 end RoundTwo
 end
