@@ -40,6 +40,8 @@ import Mathlib.NumberTheory.LSeries.Dirichlet
 import Mathlib.Analysis.InnerProductSpace.Harmonic.Constructions
 import Mathlib.Analysis.Complex.Harmonic.Analytic
 import Mathlib.Analysis.Complex.BorelCaratheodory
+import Mathlib.Analysis.MellinInversion
+import Mathlib.Analysis.Complex.CauchyIntegral
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -3410,7 +3412,7 @@ theorem regularZeta_inv_strip {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
   have hw : w.re = 2 := rfl
   have hwi : w.im = s.im := rfl
   have hze : z = ((s.re - 2 : ℝ) : ℂ) := by
-    ext <;> simp [z, w]
+    apply Complex.ext <;> simp [z, w]
   have hz : ‖z‖ ≤ 2-σ := by
     rw [hze, norm_real, Real.norm_eq_abs, abs_of_nonpos (by linarith : s.re - 2 ≤ 0)]
     linarith
@@ -3445,5 +3447,185 @@ theorem regularZeta_inv_strip {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
 
 #print axioms disk_inv_bound
 #print axioms regularZeta_inv_strip
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset
+
+def Lright (s : ℂ) := (riemannZeta (2*s) * (s-1)) / regularZeta s
+
+theorem Lright_eq {s : ℂ} (hs : 1 < s.re) : Lright s = Lsum s := by
+  have h1 : s ≠ 1 := by rintro rfl; simp at hs
+  rw [Lright, div_eq_iff (regularZeta_ne_line hs.le), regularZeta_eq (ne_zero_of_one_lt_re hs) h1,
+    ← Lsum_mul hs]
+  ring
+
+theorem Lright_diff {b : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    {s : ℂ} (hs : b < s.re) : DifferentiableAt ℂ Lright s := by
+  have hn : 2*s ≠ 1 := by
+    intro h
+    have hh := congrArg Complex.re h
+    rw [two_mul, add_re, one_re] at hh
+    linarith
+  have h0 := ne_zero_of_re_pos (by linarith : 0 < s.re)
+  exact (((differentiableAt_riemannZeta hn).comp s (differentiableAt_id.const_mul 2)).mul
+    (differentiableAt_id.sub_const 1)).div (regularZeta_diff h0)
+      (regularZeta_free (by linarith) hr hs)
+
+theorem Lright_growth {b σ : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (hl : b < σ) (hu : σ < 2) :
+    ∃ C : ℝ, 0 < C ∧ ∃ k : ℕ, ∀ s : ℂ, σ ≤ s.re → s.re ≤ 2 →
+      ‖Lright s‖ ≤ C * stripBase s.im ^ k := by
+  obtain ⟨C,hC,k,hk⟩ := regularZeta_inv_strip hb hr hl hu
+  have hp := dirMajor_pos (2*σ)
+  refine ⟨dirMajor (2*σ) * 3 * C, by positivity, k+1, ?_⟩
+  intro s h1 h2
+  have hz : ‖riemannZeta (2*s)‖ ≤ dirMajor (2*σ) :=
+    zeta_major (by linarith) (by rw [two_mul, add_re]; linarith)
+  have hs : ‖s-1‖ ≤ 3 * stripBase s.im := by
+    have hn := norm_sub_le s (1:ℂ)
+    rw [norm_one] at hn
+    linarith [strip_norm (by linarith : 0 ≤ s.re) h2, stripBase_one s.im]
+  have ht := stripBase_pos s.im
+  rw [Lright, div_eq_mul_inv, norm_mul, norm_mul, pow_succ]
+  calc
+    _ ≤ dirMajor (2*σ) * (3 * stripBase s.im) * (C * stripBase s.im ^ k) := by
+      gcongr
+      exact hk s h1 h2
+    _ = _ := by ring
+
+def smoothDen (d : ℕ) (s : ℂ) := ∏ j ∈ range (d+1), (s + j)
+
+def smoothK (d : ℕ) (s : ℂ) := (Nat.factorial d : ℂ) / smoothDen d s
+
+def smoothC (d : ℕ) : ℝ := (Nat.factorial d : ℝ) * 3^(d+1)
+
+theorem smoothC_pos (d : ℕ) : 0 < smoothC d :=
+  mul_pos (Nat.cast_pos.mpr (Nat.factorial_pos _)) (by positivity)
+
+theorem smoothDen_ne (d : ℕ) {s : ℂ} (hs : 0 < s.re) : smoothDen d s ≠ 0 := by
+  refine prod_ne_zero_iff.mpr (fun j _ => ne_zero_of_re_pos ?_)
+  rw [add_re, natCast_re]
+  positivity
+
+theorem smoothK_diff (d : ℕ) {s : ℂ} (hs : 0 < s.re) :
+    DifferentiableAt ℂ (smoothK d) s := by
+  unfold smoothK
+  refine (differentiableAt_const _).div ?_ (smoothDen_ne d hs)
+  unfold smoothDen
+  fun_prop
+
+theorem smoothDen_bound (d : ℕ) {s : ℂ} (hs : 1/2 ≤ s.re) :
+    stripBase s.im ^ (d+1) ≤ 3^(d+1) * ‖smoothDen d s‖ := by
+  have h (j : ℕ) : stripBase s.im ≤ 3 * ‖s+j‖ := by
+    have h1 := re_le_norm (s+j)
+    have h2 := abs_im_le_norm (s+j)
+    rw [add_re, natCast_re] at h1
+    rw [add_im, natCast_im, add_zero] at h2
+    unfold stripBase
+    linarith [Nat.cast_nonneg (α := ℝ) j]
+  rw [smoothDen, Complex.norm_prod]
+  have he := prod_le_prod (s := range (d+1)) (fun j _ => (stripBase_pos s.im).le) (fun j _ => h j)
+  simpa only [prod_mul_distrib, prod_const, card_range] using he
+
+theorem smoothK_bound (d : ℕ) {s : ℂ} (hs : 1/2 ≤ s.re) :
+    ‖smoothK d s‖ * stripBase s.im ^ (d+1) ≤ smoothC d := by
+  have h0 : 0 < ‖smoothDen d s‖ :=
+    norm_pos_iff.mpr (smoothDen_ne d (by linarith))
+  rw [smoothK, norm_div, Complex.norm_natCast, div_mul_eq_mul_div, div_le_iff₀ h0,
+      smoothC, mul_assoc]
+  exact mul_le_mul_of_nonneg_left (smoothDen_bound d hs) (Nat.cast_nonneg _)
+
+theorem strip_major {k : ℕ} {s : ℂ} (hs : 1/2 ≤ s.re) {f : ℂ} {C : ℝ}
+    (h : ‖f‖ ≤ C * stripBase s.im ^ k) :
+    ‖smoothK (k+1) s * f‖ ≤ (smoothC (k+1) * C) * (1 + s.im ^ 2)⁻¹ := by
+  have hb : 1 + s.im ^ 2 ≤ stripBase s.im ^ 2 := by
+    unfold stripBase
+    nlinarith [sq_abs s.im, abs_nonneg s.im]
+  have hp := stripBase_pos s.im
+  have hC : 0 ≤ C := nonneg_of_mul_nonneg_left ((norm_nonneg f).trans h) (by positivity)
+  rw [norm_mul, ← div_eq_mul_inv, le_div_iff₀ (by positivity)]
+  calc
+    _ ≤ ‖smoothK (k+1) s‖ * (C * stripBase s.im ^ k) * stripBase s.im ^ 2 := by gcongr
+    _ = (‖smoothK (k+1) s‖ * stripBase s.im ^ (k+1+1)) * C := by
+      rw [show k+1+1 = k+2 by omega, pow_add]
+      ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right (smoothK_bound (k+1) hs) hC
+
+#print axioms Lright_growth
+#print axioms smoothK_bound
+#print axioms strip_major
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Set Filter MeasureTheory Complex
+open scoped Topology Interval
+
+def line (a t : ℝ) : ℂ := ↑a + ↑t * I
+
+theorem line_re (a t : ℝ) : (line a t).re = a := by
+  simp [line, mul_re]
+
+theorem line_im (a t : ℝ) : (line a t).im = t := by
+  simp [line, mul_im]
+
+theorem line_int {f : ℂ → ℂ} {a C : ℝ}
+    (hd : ∀ z : ℂ, z.re = a → DifferentiableAt ℂ f z)
+    (hb : ∀ z : ℂ, z.re = a → ‖f z‖ ≤ C * (1+z.im^2)⁻¹) :
+    Integrable (fun t : ℝ => f (line a t)) := by
+  have hc : Continuous (fun t : ℝ => f (line a t)) := by
+    have hl : Continuous (line a) := by unfold line; fun_prop
+    exact continuous_iff_continuousAt.mpr fun t =>
+      (hd (line a t) (line_re a t)).continuousAt.comp hl.continuousAt
+  refine (integrable_inv_one_add_sq.const_mul C).mono' hc.aestronglyMeasurable ?_
+  exact Eventually.of_forall fun t => by simpa only [line_im] using hb (line a t) (line_re a t)
+
+theorem edge_limit {a b C : ℝ} (hab : a ≤ b) {f : ℂ → ℂ}
+    (hb : ∀ z : ℂ, a ≤ z.re → z.re ≤ b → ‖f z‖ ≤ C * (1+z.im^2)⁻¹)
+    (g : ℝ → ℝ) (hg : ∀ t, (g t)^2 = t^2) :
+    Tendsto (fun t => ∫ x in a..b, f (line x (g t))) atTop (𝓝 0) := by
+  have hp : Tendsto (fun t : ℝ => 1+t^2) atTop atTop := by
+    apply tendsto_atTop_mono' atTop _ tendsto_id
+    exact Eventually.of_forall fun t => by nlinarith [sq_nonneg (t-1)]
+  have hc : Tendsto (fun t : ℝ => C * (1+t^2)⁻¹ * |b-a|) atTop (𝓝 0) := by
+    simpa using ((tendsto_inv_atTop_zero.comp hp).const_mul C).mul_const |b-a|
+  rw [tendsto_zero_iff_norm_tendsto_zero]
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hc
+    (Eventually.of_forall fun _ => norm_nonneg _) (Eventually.of_forall fun t => ?_)
+  refine intervalIntegral.norm_integral_le_of_norm_le_const (fun x hx => ?_)
+  rw [uIoc_of_le hab] at hx
+  have he := hb (line x (g t)) (by rw [line_re]; exact hx.1.le)
+    (by rw [line_re]; exact hx.2)
+  rwa [line_im, hg] at he
+
+theorem vertical_shift {a b C : ℝ} (hab : a ≤ b) {f : ℂ → ℂ}
+    (hd : ∀ z : ℂ, a ≤ z.re → z.re ≤ b → DifferentiableAt ℂ f z)
+    (hb : ∀ z : ℂ, a ≤ z.re → z.re ≤ b → ‖f z‖ ≤ C * (1+z.im^2)⁻¹) :
+    (∫ t : ℝ, f (line b t)) = ∫ t : ℝ, f (line a t) := by
+  have ha' := line_int (a := a) (f := f) (C := C)
+    (fun z h => hd z h.ge (h.le.trans hab)) (fun z h => hb z h.ge (h.le.trans hab))
+  have hb' := line_int (a := b) (f := f) (C := C)
+    (fun z h => hd z (hab.trans h.ge) h.le) (fun z h => hb z (hab.trans h.ge) h.le)
+  have ht := ((edge_limit hab hb (fun t => -t) (fun _ => neg_sq _)).sub
+    (edge_limit hab hb (fun t => t) (fun _ => rfl))).add
+      ((intervalIntegral_tendsto_integral hb' tendsto_neg_atTop_atBot tendsto_id).const_mul I)
+  have ht' := (intervalIntegral_tendsto_integral ha' tendsto_neg_atTop_atBot tendsto_id).const_mul I
+  rw [sub_zero, zero_add] at ht
+  apply mul_left_cancel₀ I_ne_zero
+  refine tendsto_nhds_unique (ht.congr' (Eventually.of_forall fun t => ?_)) ht'
+  have hh := integral_boundary_rect_eq_zero_of_differentiableOn f ⟨a,-t⟩ ⟨b,t⟩ (by
+    intro z hz
+    have hzr : z.re ∈ [[a,b]] := hz.1
+    rw [uIcc_of_le hab] at hzr
+    exact (hd z hzr.1 hzr.2).differentiableWithinAt)
+  simp only [smul_eq_mul] at hh
+  exact sub_eq_zero.mp hh
+
+#print axioms line_int
+#print axioms vertical_shift
 end RoundTwo
 end
