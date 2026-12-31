@@ -7201,7 +7201,7 @@ open scoped Topology
 
 theorem mesh_gain_exists {l : ℝ} (hl : 0 < l) :
     ∃ u : ℝ, 0 < u ∧ u ≤ 1/8 ∧ 1-l ≤ (2:ℝ)^(-(2*u)) := by
-  have ht : Continuous (fun z : ℝ => (2:ℝ)^(-(2*z))) := by fun_prop
+  have ht : Continuous (fun z : ℝ => (2:ℝ)^(-(2*z))) := by fun_prop (disch := norm_num)
   have h : ∀ᶠ z : ℝ in 𝓝[>] (0:ℝ), 1-l < (2:ℝ)^(-(2*z)) :=
     (ht.continuousAt.continuousWithinAt.tendsto).eventually
       (lt_mem_nhds (by simp; linarith : 1-l < (2:ℝ)^(-(2*(0:ℝ)))))
@@ -7495,5 +7495,331 @@ theorem sparse_windows_iff_RH : SparseWindows ↔ RiemannHypothesis := by
 #print axioms short_small
 #print axioms W_of_sparse_windows
 #print axioms sparse_windows_iff_RH
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset
+
+structure UpperProfile (w : ℝ → ℝ) : Prop where
+  nonneg : ∀ t : ℝ, 0 < t → 0 ≤ w t
+  large : ∀ t : ℝ, 1 ≤ t → 1 ≤ w t
+  bound : ∀ t : ℝ, 0 < t → |K t| ≤ w t
+  rise : ∀ x t : ℝ, 1 ≤ x → 0 < t → x * (V (x*t) - V ((x+1)*t)) ≤ w (x*t)
+  scale : ∀ x t : ℝ, 1 ≤ x → 0 < t → w (x*t)/(x*(x+1)) ≤ w t * major x
+
+theorem profile_gap {w : ℝ → ℝ} (p : UpperProfile w) {t : ℝ} (ht : 0 < t)
+    (n : ℕ) (hn : 1 ≤ n) (hv : V (n*t) ≤ 55 * w (n*t)) :
+    gap t n ≤ 56*w t * major n := by
+  have hn' : (1:ℝ) ≤ n := by exact_mod_cast hn
+  have hp : (0:ℝ) < n := by linarith
+  have h1 := p.rise _ t hn' ht
+  have h2 := p.scale _ t hn' ht
+  unfold gap U
+  rw [Nat.cast_add,Nat.cast_one,mul_assoc]
+  refine le_trans ?_ (mul_le_mul_of_nonneg_left h2 (by norm_num : (0:ℝ) ≤ 56))
+  field_simp
+  linarith
+
+theorem profile_upper {w : ℝ → ℝ} (p : UpperProfile w) {t : ℝ} (ht : 0 < t) :
+    V t ≤ 55 * w t := by
+  obtain ⟨k,hk⟩ := pow_unbounded_of_one_lt (1/t) (show (1:ℝ)<2 by norm_num)
+  rw [div_lt_iff₀ ht] at hk
+  induction k generalizing t with
+  | zero =>
+    rw [pow_zero,one_mul] at hk
+    have hh := ((le_abs_self _).trans (V_envelope ht)).trans ((div_le_one ht).mpr hk.le)
+    linarith [p.large t hk.le]
+  | succ k ih =>
+    have hn (i : ℕ) : gap t (2*i+2) ≤ 56*w t * major ((2*i+2:ℕ):ℝ) := by
+      apply profile_gap p ht _ (by omega)
+      have hb : (2:ℝ) ≤ ((2*i+2:ℕ):ℝ) := by exact_mod_cast (by omega : 2 ≤ 2*i+2)
+      apply ih _ (by positivity)
+      rw [pow_succ,mul_assoc] at hk
+      exact hk.trans_le <| mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_right hb ht.le) (by positivity)
+    have he := major_HasSum (mul_nonneg (by norm_num) (p.nonneg t ht)) (gap_sums ht).2 hn
+    linarith [(abs_le.mp (p.bound t ht)).2]
+
+theorem profile_both {w : ℝ → ℝ} (p : UpperProfile w) {t : ℝ} (ht : 0 < t) :
+    |V t| ≤ 111 * w t := by
+  have hfirst : gap t 1 ≤ (V t+w t)/2 := by
+    have hh := p.rise 1 t le_rfl ht
+    norm_num [gap,U] at hh ⊢
+    linarith
+  have hsum : HasSum (fun j : ℕ => gap t (2*(j+1)+1)) (K t-gap t 1) := by
+    simpa only [sum_range_one,mul_zero,zero_add] using
+      (hasSum_nat_add_iff' (f := fun i => gap t (2*i+1)) 1).mpr (gap_sums ht).1
+  have hw := p.nonneg t ht
+  have hn (i : ℕ) : gap t (2*(i+1)+1) ≤ 56*w t * major ((2*i+2:ℕ):ℝ) := by
+    have hi : 1 ≤ 2*(i+1)+1 := by omega
+    refine (profile_gap p ht _ hi (profile_upper p (by positivity))).trans ?_
+    have hn' : ((2*i+2:ℕ):ℝ) ≤ ((2*(i+1)+1:ℕ):ℝ) := by
+      exact_mod_cast (by omega : 2*i+2 ≤ 2*(i+1)+1)
+    exact mul_le_mul_of_nonneg_left (major_mono (by positivity) hn') (by positivity)
+  have he := major_HasSum (by positivity : 0 ≤ 56*w t) hsum hn
+  rw [abs_le]
+  constructor <;> linarith [(abs_le.mp (p.bound t ht)).1,profile_upper p ht]
+
+#print axioms profile_upper
+#print axioms profile_both
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real
+
+theorem power_profile {a b A B : ℝ} (ha' : a ≤ 1/2)
+    (hb : 0 < b) (hb' : b ≤ 1/2) (hA : 0 < A) (hB : 1 ≤ B)
+    (hk : ∀ t : ℝ, 0 < t → |K t| ≤ B * t^b)
+    (hf : ∀ t : ℝ, 0 < t → F t ≤ A*a*t^(a-1) + B*b*t^(b-1)) :
+    UpperProfile (fun t => A*t^a + B*t^b) := by
+  have hB0 : 0 < B := by linarith
+  refine ⟨fun t ht => by positivity,?_,?_,?_,?_⟩
+  · intro t ht
+    have ht' : 0 < t := by linarith
+    exact le_add_of_nonneg_of_le (by positivity)
+      (one_le_mul_of_one_le_of_one_le hB (Real.one_le_rpow ht hb.le))
+  · intro t ht
+    exact (hk t ht).trans (le_add_of_nonneg_left (by positivity))
+  · have hd (x : ℝ) (hx : 0 < x) :
+        HasDerivAt (fun u : ℝ => V u + A*u^a + B*u^b)
+        (-F x + A*a*x^(a-1) + B*b*x^(b-1)) x := by
+      have h := ((hasDerivAt_V hx).add
+        ((Real.hasDerivAt_rpow_const (p := a) (Or.inl hx.ne')).const_mul A)).add
+        ((Real.hasDerivAt_rpow_const (p := b) (Or.inl hx.ne')).const_mul B)
+      rwa [← mul_assoc,← mul_assoc] at h
+    have hm : MonotoneOn (fun x : ℝ => V x + A*x^a + B*x^b) (Set.Ioi 0) := by
+      refine monotoneOn_of_hasDerivWithinAt_nonneg
+        (f' := fun x => -F x + A*a*x^(a-1) + B*b*x^(b-1))
+        (convex_Ioi _) (fun x hx => (hd x hx).continuousAt.continuousWithinAt)
+        (fun x hx => (hd x (interior_subset hx)).hasDerivWithinAt) ?_
+      intro x hx
+      linarith [hf x (interior_subset hx)]
+    intro x t hx ht
+    have hx' : 0 < x := by linarith
+    have he := hm (show x*t ∈ Set.Ioi (0:ℝ) from mul_pos hx' ht)
+      (show (x+1)*t ∈ Set.Ioi (0:ℝ) from mul_pos (by linarith) ht)
+      (show x*t ≤ (x+1)*t by linarith)
+    have hp (c : ℝ) (hc : c ≤ 1/2) :
+        x * (((x+1)*t)^c - (x*t)^c) ≤ (x*t)^c := by
+      rw [Real.mul_rpow (by positivity : 0 ≤ x+1) ht.le,Real.mul_rpow hx'.le ht.le,
+        ← sub_mul,← mul_assoc]
+      have hh := pow_rise (show c ≤ 1 by linarith) hx'
+      rw [le_div_iff₀ hx',mul_comm] at hh
+      exact mul_le_mul_of_nonneg_right hh (by positivity)
+    linarith only [mul_le_mul_of_nonneg_left he hx'.le,mul_le_mul_of_nonneg_left (hp a ha') hA.le,
+      mul_le_mul_of_nonneg_left (hp b hb') hB0.le]
+  · intro x t hx ht
+    have hx0 : 0 < x := by linarith
+    rw [Real.mul_rpow hx0.le ht.le,Real.mul_rpow hx0.le ht.le,add_div,add_mul]
+    have hp (c D : ℝ) (hc : c ≤ 1/2) (hD : 0 < D) :
+        D * (x^c * t^c)/(x*(x+1)) ≤ D*t^c*major x := by
+      refine le_trans ?_ (mul_le_mul_of_nonneg_left (major_pow hc hx)
+        (by positivity : 0 ≤ D*t^c))
+      exact le_of_eq (by ring)
+    exact add_le_add (hp a A ha' hA) (hp b B hb' hB0)
+
+theorem profile_two_powers {a b : ℝ} (ha : 0 < a) (hab : a < b) (hb' : b < 1/2)
+    (hsmall : ∀ c : ℝ, 0 < c → ∃ d : ℝ, 0 < d ∧ ∀ t : ℝ, 0 < t → t < d →
+      F t ≤ c * t^(a-1)) {e : ℝ} (he : 0 < e) :
+    ∃ C : ℝ, 1 ≤ C ∧ ∀ t : ℝ, 0 < t → |V t| ≤ e*t^a + C*t^b := by
+  have hb := ha.trans hab
+  let A := e/111
+  have hA : 0 < A := by unfold A; positivity
+  obtain ⟨δ,hδ,hf⟩ := hsmall (A*a) (by positivity)
+  obtain ⟨D,hD,hk⟩ := K_bound hb hb'
+  let B := 1 + D + δ^(-b)/b
+  have hg : 0 < δ^(-b)/b := by positivity
+  have hB : 1 ≤ B := by unfold B;linarith
+  have hB0 : 0 < B := by linarith
+  have hk' (t : ℝ) (ht : 0 < t) : |K t| ≤ B * t^b :=
+    (hk t ht).trans (mul_le_mul_of_nonneg_right (by unfold B;linarith) (by positivity))
+  have hf' (t : ℝ) (ht : 0 < t) : F t ≤ A*a*t^(a-1) + B*b*t^(b-1) := by
+    by_cases h : t < δ
+    · exact (hf t ht h).trans (le_add_of_nonneg_right (by positivity))
+    have hp : t^(-b) ≤ B*b := by
+      refine (Real.rpow_le_rpow_of_nonpos hδ (le_of_not_gt h) (neg_nonpos.mpr hb.le)).trans ?_
+      rw [← div_le_iff₀ hb]
+      unfold B
+      linarith
+    refine ((le_abs_self _).trans (F_envelope ht)).trans (le_trans ?_
+      (le_add_of_nonneg_left (by positivity)))
+    refine le_trans ?_ (mul_le_mul_of_nonneg_right hp (by positivity : 0 ≤ t^(b-1)))
+    rw [← Real.rpow_add ht,show -b+(b-1)=-1 by ring,Real.rpow_neg_one,one_div]
+  have hp := power_profile (by linarith) hb hb'.le hA hB hk' hf'
+  refine ⟨111*B,by linarith,fun t ht => (profile_both hp ht).trans ?_⟩
+  unfold A
+  exact le_of_eq (by ring)
+
+#print axioms power_profile
+#print axioms profile_two_powers
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set MeasureTheory Filter
+
+def topMass : ℝ := ∫ t in Ioi (1:ℝ), t^(-(3/2:ℝ))
+
+theorem profile_mass {a : ℝ} (ha : -1 < a) :
+    ∫ t in Ioc (0:ℝ) 1, t^a = 1/(a+1) := by
+  rw [← intervalIntegral.integral_of_le zero_le_one,integral_rpow (Or.inl ha),
+    Real.one_rpow,Real.zero_rpow (by linarith : a+1 ≠ 0),sub_zero]
+
+theorem profile_integral {a b A B : ℝ} (ha : -1 < a) (hb : -1 < b) {z : ℂ}
+    (hz : z.re ≤ 3/2) (hf : ∀ t : ℝ, 0 < t → t ≤ 1 →
+      ‖vIntegrand z t‖ ≤ A*t^a + B*t^b) :
+    ‖J z‖ ≤ A/(a+1) + B/(b+1) + topMass := by
+  have hi (c : ℝ) (hc : -1 < c) : IntegrableOn (fun t : ℝ => t^c) (Ioc 0 1) :=
+    (intervalIntegral.intervalIntegrable_rpow' (a := 0) (b := 1) hc).1
+  have hA := (hi a ha).const_mul A
+  have hB := (hi b hb).const_mul B
+  have hk := integrableOn_Ioi_rpow_of_lt (show -(3/2:ℝ) < -1 by norm_num) zero_lt_one
+  have hs : Ioc (0:ℝ) 1 ⊆ Ioi 0 := fun _ h => h.1
+  have ht : Ioi (1:ℝ) ⊆ Ioi 0 := Ioi_subset_Ioi zero_le_one
+  have hm := (vIntegrand_cont z).aestronglyMeasurable measurableSet_Ioi
+  have hx : ∀ᵐ t ∂volume.restrict (Ioc (0:ℝ) 1), ‖vIntegrand z t‖ ≤ A*t^a + B*t^b := by
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioc] with t h
+    exact hf t h.1 h.2
+  have hy : ∀ᵐ t ∂volume.restrict (Ioi (1:ℝ)), ‖vIntegrand z t‖ ≤ t^(-(3/2:ℝ)) := by
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with t h
+    exact vIntegrand_tail hz h
+  have hi0 : IntegrableOn (vIntegrand z) (Ioc 0 1) :=
+    (hA.add hB).mono' (hm.mono_set hs) hx
+  have hi1 : IntegrableOn (vIntegrand z) (Ioi 1) := hk.mono' (hm.mono_set ht) hy
+  have he : J z = ∫ t in Ioi 0, vIntegrand z t := by
+    simp only [J,mellin,vIntegrand,smul_eq_mul]
+  have hdis : Disjoint (Ioc (0:ℝ) 1) (Ioi 1) :=
+    Set.disjoint_left.mpr fun _ h h' => not_lt.mpr h.2 h'
+  rw [he,← Ioc_union_Ioi_eq_Ioi zero_le_one,setIntegral_union hdis measurableSet_Ioi hi0 hi1]
+  refine (norm_add_le _ _).trans (add_le_add ?_ (norm_integral_le_of_norm_le hk hy))
+  refine (norm_integral_le_of_norm_le (hA.add hB) hx).trans ?_
+  rw [integral_add hA hB,integral_const_mul,integral_const_mul,profile_mass ha,profile_mass hb]
+  exact le_of_eq (by ring)
+
+theorem profile_J {a b e C : ℝ} (hab : a < b) (hC : 1 ≤ C)
+    (hv : ∀ t : ℝ, 0 < t → |V t| ≤ e*t^a + C*t^b) {z : ℂ}
+    (hz : 1-a < z.re) (hz' : z.re ≤ 3/2) :
+    ‖J z‖ ≤ e/(z.re-(1-a)) + C/(b-a) + topMass := by
+  have hh (t : ℝ) (ht : 0 < t) (_ : t ≤ 1) :
+      ‖vIntegrand z t‖ ≤ e*t^(z.re-2+a) + C*t^(z.re-2+b) := by
+    rw [vIntegrand_norm z ht,Real.rpow_add ht,Real.rpow_add ht]
+    exact (mul_le_mul_of_nonneg_left (hv t ht) (by positivity :
+      0 ≤ t^(z.re-2))).trans (le_of_eq (by ring))
+  refine (profile_integral (by linarith : -1 < z.re-2+a)
+    (by linarith : -1 < z.re-2+b) hz' hh).trans ?_
+  rw [show z.re-2+a+1=z.re-(1-a) by ring]
+  have hC' : 0 ≤ C := by linarith
+  gcongr <;> linarith
+
+#print axioms profile_integral
+#print axioms profile_J
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set Filter
+open scoped Topology
+
+theorem boundary_witness {a : ℝ} (ha : 0 < a) (ha' : a < 1/2)
+    {s : ℂ} (hs : s.re = 1-a) (hz : riemannZeta s = 0)
+    (hv : VEstimate a) :
+    ∃ m : ℝ, 0 < m ∧ ∃ d : ℝ, 0 < d ∧ ∀ x : ℝ, 0 < x → x < d →
+      m ≤ x*‖J (s+x)‖ := by
+  have hr : 1/2 < s.re := by linarith
+  have hpos : 0 < s.re := by linarith
+  have hn : s ≠ 1 := by rintro rfl; norm_num at hs;linarith
+  have hz' : regularZeta s = 0 := by
+    rw [regularZeta_eq (ne_zero_of_re_pos hpos) hn,hz,mul_zero]
+  let f := dslope regularZeta s
+  have hd : ContinuousAt f s := continuousAt_dslope_same.mpr
+    (regularZeta_diff (ne_zero_of_re_pos hpos))
+  have hsig : 0 < ‖blockSignal s‖ := norm_pos_iff.mpr
+    (mul_ne_zero (Gamma_ne_zero_of_re_pos hpos)
+      (riemannZeta_ne_zero_of_one_le_re (by rw [two_mul,add_re];linarith)))
+  let M := ‖f s‖+1
+  have hM : 0 < M := by unfold M; positivity
+  have hg : ∀ᶠ z : ℂ in 𝓝 s, ‖f z‖ < M :=
+    hd.norm.eventually (gt_mem_nhds (by unfold M; linarith))
+  have hp : ∀ᶠ z : ℂ in 𝓝 s, ‖blockSignal s‖/2 < ‖blockSignal z‖ :=
+    (blockSignal_diff hr).continuousAt.norm.eventually (lt_mem_nhds (by linarith))
+  obtain ⟨d,h0,hd⟩ := Metric.eventually_nhds_iff.mp (hg.and hp)
+  refine ⟨(‖blockSignal s‖/2)/M,by positivity,min d (1/2),by positivity,?_⟩
+  intro x hx hxd
+  let z : ℂ := s+x
+  have hz0 : z-s = x := by unfold z;ring
+  have hre : z.re = 1-a+x := by rw [show z=s+x by rfl,add_re,ofReal_re,hs]
+  have hd' : dist z s < d := by
+    rw [dist_eq_norm,hz0,norm_real,Real.norm_of_nonneg hx.le]
+    exact (lt_min_iff.mp hxd).1
+  obtain ⟨hf,hb⟩ := hd hd'
+  have hprod : regularZeta z * J z = blockSignal z :=
+    band_product (by linarith : 1/2 ≤ 1-a) (by linarith) J (J_diff hv) J_product
+      (s := z) ⟨show 1-a < z.re by linarith,show z.re < 2 by
+        linarith [(lt_min_iff.mp hxd).2]⟩
+  have he : (z-s)*f z = regularZeta z := by
+    simpa only [smul_eq_mul,hz',sub_zero] using sub_smul_dslope regularZeta s z
+  change (‖blockSignal s‖/2)/M ≤ x*‖J z‖
+  rw [div_le_iff₀ hM]
+  refine hb.le.trans ?_
+  rw [← hprod,← he,hz0,norm_mul,norm_mul,norm_real,Real.norm_of_nonneg hx.le,
+    mul_right_comm x]
+  exact mul_le_mul_of_nonneg_left hf.le (by positivity)
+
+theorem closed_boundary {a : ℝ} (ha : 0 < a) (ha' : a < 1/2)
+    (hsmall : ∀ c : ℝ, 0 < c → ∃ d : ℝ, 0 < d ∧ ∀ t : ℝ, 0 < t → t < d →
+      F t ≤ c * t^(a-1)) {s : ℂ} (hs : s.re = 1-a) :
+    riemannZeta s ≠ 0 := by
+  intro hz
+  obtain ⟨b,hab,hb⟩ := exists_between ha'
+  obtain ⟨D,hD,hv⟩ := profile_two_powers ha hab hb hsmall zero_lt_one
+  have hV : VEstimate a := by
+    refine ⟨1+D,?_⟩
+    intro t ht
+    by_cases h : t ≤ 1
+    · have hp := mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_ge ht h hab.le)
+        (by linarith : 0 ≤ D)
+      linarith [hv t ht]
+    have hp := le_of_not_ge h
+    refine (V_envelope ht).trans ?_
+    exact ((div_le_one ht).mpr hp).trans
+      (one_le_mul_of_one_le_of_one_le (by linarith) (Real.one_le_rpow hp ha.le))
+  obtain ⟨m,hm,d,hd,hw⟩ := boundary_witness ha ha' hs hz hV
+  obtain ⟨C,hC,hb'⟩ := profile_two_powers ha hab hb hsmall (show 0 < m/2 by positivity)
+  let R := |C/(b-a)+topMass| + 1
+  have hR : 0 < R := by unfold R; positivity
+  obtain ⟨x,hx,hx'⟩ := exists_between (show 0 < min d (min (1/2) (m/2/R)) by positivity)
+  obtain ⟨hx1,hx2⟩ := lt_min_iff.mp hx'
+  obtain ⟨hx3,hx4⟩ := lt_min_iff.mp hx2
+  have hre : (s+x).re = 1-a+x := by rw [add_re,ofReal_re,hs]
+  have hj := profile_J hab hC hb'
+    (show 1-a < (s+x).re by linarith) (by linarith)
+  rw [hre,add_sub_cancel_left,add_assoc] at hj
+  have hq : C/(b-a)+topMass ≤ R := by unfold R;linarith [le_abs_self (C/(b-a)+topMass)]
+  have hu := (hw x hx hx1).trans (mul_le_mul_of_nonneg_left
+    (hj.trans (add_le_add (le_refl _) hq)) hx.le)
+  rw [mul_add,mul_div_cancel₀ _ hx.ne'] at hu
+  rw [lt_div_iff₀ hR] at hx4
+  linarith
+
+theorem short_closed {m L : ℕ} (hm : 2 ≤ m) (hL : 1 ≤ L) (hw : ShortOften m L)
+    {s : ℂ} (hs : nu m ≤ s.re) : riemannZeta s ≠ 0 := by
+  rcases hs.eq_or_lt with he|ht
+  · refine closed_boundary (alpha_range hm).1 (alpha_range hm).2 ?_ he.symm
+    intro c hc
+    rw [show alpha m-1 = -nu m by unfold nu;ring]
+    exact short_small hm hL hw hc
+  exact short_right hm hL hw s ht
+
+#check short_closed
+
+#print axioms boundary_witness
+#print axioms closed_boundary
+#print axioms short_closed
 end RoundTwo
 end
