@@ -13953,3 +13953,141 @@ end MatchGate
 #print axioms MatchGate.cheap_L_iff_RH
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset ShortGate
+
+namespace ResidGate
+
+def jump (n k : ℕ) : ℂ :=
+  if k = 0 then 0 else 1 - (if n ∣ k then (n:ℂ) else 0)
+
+def col (n k : ℕ) : ℂ := ↑(k % n)
+
+theorem counted {n : ℕ} (hn : 1 ≤ n) (k : ℕ) :
+    (∑ j ∈ Icc 1 k, if n ∣ j then (n:ℂ) else 0) =
+      (↑(k/n):ℂ)*n := by
+  have he := multiples (Nat.cast_nonneg (α := ℝ) k) hn (fun _ => (n:ℂ))
+  rw [Nat.floor_natCast,Nat.floor_div_natCast,Nat.floor_natCast,
+    sum_const,Nat.card_Icc,Nat.add_sub_cancel,nsmul_eq_mul] at he
+  exact he.symm
+
+theorem jump_prefix {n : ℕ} (hn : 1 ≤ n) (k : ℕ) :
+    (∑ j ∈ range (k+1), jump n j) = col n k := by
+  have he : Icc 1 k = Ico 1 (k+1) := by ext i; rw [mem_Icc,mem_Ico]; omega
+  have hz : jump n 0 = 0 := by simp [jump]
+  have h : (∑ j ∈ Icc 1 k, jump n j) = (∑ j ∈ range (k+1), jump n j) := by
+    rw [he,sum_Ico_eq_sub _ (by omega : 1 ≤ k+1),sum_range_one,hz,sub_zero]
+  rw [← h]
+  have hj : (∑ j ∈ Icc 1 k, jump n j) =
+      ∑ j ∈ Icc 1 k, (1 - (if n ∣ j then (n:ℂ) else 0)) := by
+    refine sum_congr rfl fun j hj => ?_
+    have hj' := (mem_Icc.mp hj).1
+    rw [jump,if_neg (by omega)]
+  rw [hj,sum_sub_distrib,counted hn,sum_const,nsmul_eq_mul,mul_one,
+    Nat.card_Icc,Nat.add_sub_cancel,sub_eq_iff_eq_add,col,mul_comm]
+  exact_mod_cast (Nat.mod_add_div k n).symm
+
+end ResidGate
+
+#print axioms ResidGate.counted
+#print axioms ResidGate.jump_prefix
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset ShortGate
+
+namespace ResidGate
+
+def score (M : ℕ) (w u : ℕ → ℂ) :=
+  w M*u M - ∑ k ∈ Icc 1 (M-1), (w (k+1)-w k)*u k
+
+theorem score_const {M : ℕ} (hm : 1 ≤ M) (w : ℕ → ℂ) :
+    score M w (fun _ => 1) = w 1 := by
+  have he : Icc 1 (M-1) = Ico 1 M := by ext i; rw [mem_Icc,mem_Ico]; omega
+  simp only [score,mul_one,he,sum_Ico_sub _ hm]
+  ring
+
+theorem score_col {M n : ℕ} (hm : 1 ≤ M) (hn : 1 ≤ n) (w : ℕ → ℂ) :
+    score M w (col n) = ∑ k ∈ Icc 1 M, w k * jump n k := by
+  have h := sum_Ioc_by_parts w (jump n) (show 0 < M from hm)
+  have h0 : jump n 0 = 0 := by simp [jump]
+  simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,
+    jump_prefix hn,sum_range_one,h0,mul_zero,sub_zero,col,Nat.zero_mod,
+    Nat.cast_zero] at h
+  exact h.symm
+
+def probe (s : ℂ) (M k : ℕ) := wave s ((M:ℝ)/k)
+
+theorem score_probe (s : ℂ) {M n : ℕ} (hm : 1 ≤ M) (hn : 1 ≤ n) :
+    score M (probe s M) (col n) = comb s M - n * comb s ((M:ℝ)/n) := by
+  have he := multiples (Nat.cast_nonneg (α := ℝ) M) hn (probe s M)
+  simp only [probe,Nat.cast_mul,div_mul_eq_div_div,Nat.floor_natCast] at he
+  rw [score_col hm hn, comb, comb,Nat.floor_natCast,he,mul_sum,← sum_sub_distrib]
+  refine sum_congr rfl fun k hk => ?_
+  have hk' := (mem_Icc.mp hk).1
+  rw [jump,if_neg (by omega),probe]
+  split <;> ring
+
+end ResidGate
+
+#print axioms ResidGate.score_const
+#print axioms ResidGate.score_col
+#print axioms ResidGate.score_probe
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset ShortGate
+
+namespace ResidGate
+
+def remTerm (N : ℕ) (c : ℕ → ℝ) (k : ℕ) : ℝ :=
+  1 - ∑ n ∈ Icc 1 N, c n * (↑(k % n) : ℝ)
+
+def size (N : ℕ) (c : ℕ → ℝ) : ℝ :=
+  1 + ∑ n ∈ Icc 1 N, |c n| * n
+
+def energy (M N : ℕ) (c : ℕ → ℝ) :=
+  ∑ k ∈ Icc 1 (M-1), (remTerm N c k / k)^2
+
+theorem one_size (N : ℕ) (c : ℕ → ℝ) : 1 ≤ size N c :=
+  le_add_of_nonneg_right (sum_nonneg fun n _ => by positivity)
+
+theorem rem_le (N : ℕ) (c : ℕ → ℝ) (k : ℕ) : |remTerm N c k| ≤ size N c := by
+  unfold remTerm size
+  refine (abs_sub _ _).trans ?_
+  rw [abs_one]
+  refine add_le_add le_rfl ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun n hn => ?_))
+  rw [abs_mul,Nat.abs_cast]
+  exact mul_le_mul_of_nonneg_left
+    (Nat.cast_le.mpr (Nat.mod_lt k (show 0 < n from (mem_Icc.mp hn).1)).le) (abs_nonneg _)
+
+theorem score_rem {M : ℕ} (hm : 1 ≤ M) (w : ℕ → ℂ) (N : ℕ) (c : ℕ → ℝ) :
+    score M w (fun k => remTerm N c k) =
+      w 1 - ∑ n ∈ Icc 1 N, (c n:ℂ)*score M w (col n) := by
+  have h1 := score_const hm w
+  simp only [score,remTerm,ofReal_sub,ofReal_one,ofReal_sum,ofReal_mul,
+    ofReal_natCast,mul_sub,mul_one,mul_sum,sum_sub_distrib,col] at h1 ⊢
+  have he : (∑ n ∈ Icc 1 N, w M*((c n:ℂ)*↑(M % n))) =
+      ∑ n ∈ Icc 1 N, (c n:ℂ)*(w M*↑(M % n)) :=
+    sum_congr rfl fun _ _ => by ring
+  have hx : (∑ k ∈ Icc 1 (M-1), ∑ n ∈ Icc 1 N, (w (k+1)-w k)*
+      ((c n:ℂ)*↑(k % n))) =
+      ∑ k ∈ Icc 1 (M-1), ∑ n ∈ Icc 1 N, (c n:ℂ)*((w (k+1)-w k)*↑(k % n)) := by
+    refine sum_congr rfl fun _ _ => ?_
+    exact sum_congr rfl fun _ _ => by ring
+  rw [he,hx,sum_comm (s := Icc 1 N) (t := Icc 1 (M-1)),← h1]
+  ring
+
+end ResidGate
+
+#print axioms ResidGate.one_size
+#print axioms ResidGate.rem_le
+#print axioms ResidGate.score_rem
+end RoundTwo
+end
