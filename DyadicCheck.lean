@@ -19372,7 +19372,6 @@ theorem pairInt_iff {m n : ℕ} (hm : 1 ≤ m) :
   have he : (2+1/(m:ℝ))*(m:ℝ) = ((2*m+1:ℕ):ℝ) := by
     push_cast
     field_simp
-    <;> ring
   have hr : ((n:ℝ)^(2+1/(m:ℝ)))^m = (n:ℝ)^(2*m+1) := by
     rw [← Real.rpow_mul_natCast (by positivity),he,Real.rpow_natCast]
   rw [← Int.cast_le (R := ℝ), Int.cast_pow,Int.cast_max,Int.cast_zero, pairInt_cast,
@@ -19424,7 +19423,7 @@ theorem test_of_pair (h : PairBound (1/2)) : PairTest := by
   have he : 2+1/(m:ℝ) = u+(2*a+1) := by
     unfold a u
     field_simp
-    <;> ring
+    ring
   obtain ⟨K,_,hK⟩ := h a (by unfold a; linarith) (by unfold a; linarith)
   have ht : Tendsto (fun n : ℕ => (n:ℝ)^u) atTop atTop :=
     (tendsto_rpow_atTop hu).comp tendsto_natCast_atTop_atTop
@@ -19501,5 +19500,313 @@ end PairGate
 #print axioms PairGate.pair_of_test
 #print axioms PairGate.RH_iff_test
 #print axioms PairGate.W_iff_test
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+def thin (t : ℝ) (n : ℕ) : ℝ := if n = 0 then 0 else heat n t
+
+def row (t : ℝ) (n : ℕ) : ℝ := if n = 0 then 0 else F (n*t)
+
+def theta (t : ℝ) := ∑' k : ℕ, thin t (k*k)
+
+def oscill (t : ℝ) := theta t - 2 * theta (2*t)
+
+theorem thin_double {t : ℝ} (ht : 0 < t) :
+    Summable (fun p : ℕ × ℕ => thin t (p.1*p.2) * (liouville p.2 : ℝ)) := by
+  have hh := (heat_sum ht).norm
+  have hd := (summable_mul_of_summable_norm hh hh).mul_left (exp t)
+  apply Summable.of_norm_bounded hd
+  rintro ⟨a,b⟩
+  change ‖thin t (a*b) * (liouville b : ℝ)‖ ≤ exp t * (heat a t * heat b t)
+  rcases eq_or_ne (a*b) 0 with h|h
+  · rw [thin,if_pos h,zero_mul,norm_zero]
+    unfold heat
+    positivity
+  have ha : 0 < a := Nat.pos_of_ne_zero (left_ne_zero_of_mul h)
+  have hb : 0 < b := Nat.pos_of_ne_zero (right_ne_zero_of_mul h)
+  have h1 : 1 ≤ (a:ℝ) := by exact_mod_cast (show 1 ≤ a from ha)
+  have h2 : 1 ≤ (b:ℝ) := by exact_mod_cast (show 1 ≤ b from hb)
+  rw [thin,if_neg h,Real.norm_eq_abs,abs_mul,abs_of_nonneg (show 0 ≤ heat (a*b) t
+    from (exp_pos _).le)]
+  refine (mul_le_of_le_one_right (exp_pos _).le (liouville_abs b)).trans ?_
+  unfold heat
+  rw [← Real.exp_add, ← Real.exp_add, Nat.cast_mul]
+  apply Real.exp_le_exp.mpr
+  nlinarith [mul_nonneg (mul_nonneg (sub_nonneg.mpr h1) (sub_nonneg.mpr h2)) ht.le]
+
+theorem row_eq {t : ℝ} (ht : 0 < t) (n : ℕ) :
+    row t n = ∑' b : ℕ, thin t (n*b) * (liouville b : ℝ) := by
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp [row,thin]
+  rw [row,if_neg hn,F_series (by positivity)]
+  refine tsum_congr fun b => ?_
+  rcases eq_or_ne b 0 with rfl|hb
+  · simp
+  rw [thin,if_neg (mul_ne_zero hn hb),heat,heat,Nat.cast_mul,
+      show -(b:ℝ)*(n*t) = -((n:ℝ)*b)*t by ring,mul_comm]
+
+theorem row_sum {t : ℝ} (ht : 0 < t) : HasSum (row t) (theta t) := by
+  have hh := thin_double ht
+  rw [show row t = fun n => ∑' b : ℕ, thin t (n*b) * (liouville b : ℝ) by
+        funext n; exact row_eq ht n]
+  exact hh.prod.hasSum_iff.mpr (square_transfer (thin t) (by simp [thin]) hh)
+
+theorem oscill_sum {t : ℝ} (ht : 0 < t) :
+    HasSum (fun j : ℕ => F (((2*j+1:ℕ):ℝ)*t) - F (((2*j+2:ℕ):ℝ)*t)) (oscill t) := by
+  have hs := (row_sum ht).summable
+  have he : Summable (fun j : ℕ => row t (2*j)) :=
+    hs.comp_injective (by intro i j hij; change 2*i = 2*j at hij; omega)
+  have ho : Summable (fun j : ℕ => row t (2*j+1)) :=
+    hs.comp_injective (by intro i j hij; change 2*i+1 = 2*j+1 at hij; omega)
+  have hE : (∑' j : ℕ, row t (2*j)) = theta (2*t) := by
+    rw [← (row_sum (show 0 < 2*t by positivity)).tsum_eq]
+    refine tsum_congr fun j => ?_
+    simp [row, show 2*(j:ℝ)*t = (j:ℝ)*(2*t) by ring]
+  have hO := tsum_even_add_odd (f := row t) he ho
+  rw [hE,(row_sum ht).tsum_eq] at hO
+  have he' : HasSum (fun j : ℕ => row t (2*j+2)) (theta (2*t)) := by
+    have hzero : row t (2*0) = 0 := by simp [row]
+    rw [he.tsum_eq_zero_add,hzero,zero_add] at hE
+    simpa only [mul_add,mul_one] using ((summable_nat_add_iff 1).mpr he).hasSum_iff.mpr hE
+  have ho' : HasSum (fun j : ℕ => row t (2*j+1)) (theta t-theta (2*t)) :=
+    ho.hasSum_iff.mpr (by linarith)
+  have h := ho'.sub he'
+  rw [show theta t-theta (2*t)-theta (2*t) = oscill t by unfold oscill; ring] at h
+  simpa [row] using h
+
+end WaveGate
+
+#print axioms WaveGate.thin_double
+#print axioms WaveGate.row_eq
+#print axioms WaveGate.row_sum
+#print axioms WaveGate.oscill_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem F_cont : ContinuousOn F (Set.Ioi 0) := by
+  intro t ht
+  have hp : 0 < t := ht
+  have hc : ContinuousOn (fun y => ∑' n : ℕ, (liouville n : ℝ)*heat n y) (Set.Ioi (t/2)) := by
+    refine continuousOn_tsum (f := fun n y => (liouville n : ℝ)*heat n y) ?_
+      (heat_sum (half_pos hp)) ?_
+    · intro n
+      unfold heat
+      fun_prop
+    · intro n x hx
+      have h0 : 0 ≤ heat n x := (exp_pos _).le
+      rw [Real.norm_eq_abs,abs_mul,abs_of_nonneg h0]
+      refine (mul_le_of_le_one_left h0 (liouville_abs n)).trans ?_
+      exact Real.exp_le_exp.mpr (mul_le_mul_of_nonpos_left hx.le
+        (neg_nonpos.mpr (Nat.cast_nonneg n)))
+  have h1 := hc.congr (fun x hx => F_series ((half_pos hp).trans hx))
+  exact (h1.continuousAt (isOpen_Ioi.mem_nhds (show t ∈ Set.Ioi (t/2)
+    from half_lt_self hp))).continuousWithinAt
+
+def mass (a : ℝ) := ∑' k : ℕ, 1/(k:ℝ)^(2*a)
+
+theorem mass_zero (a : ℝ) : 0 ≤ mass a := tsum_nonneg fun i => by positivity
+
+theorem theta_term {a t : ℝ} (ha : 1/2 < a) (hb : a < 1)
+    (ht : 0 < t) (k : ℕ) :
+    |thin t (k*k)| ≤ (1/(k:ℝ)^(2*a))*t^(-a) := by
+  rcases eq_or_ne k 0 with rfl|hk
+  · rw [thin,if_pos (by decide),abs_zero]
+    positivity
+  have hk' : 0 < (k:ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hk)
+  let u : ℝ := (k:ℝ)*k*t
+  have hu : 0 < u := by unfold u; positivity
+  have he : u^a ≤ exp u := by
+    refine le_trans ?_ (Real.add_one_le_exp u)
+    rcases le_total u 1 with h|h
+    · exact (Real.rpow_le_one hu.le h (by linarith)).trans (le_add_of_nonneg_left hu.le)
+    · have hm := Real.rpow_le_rpow_of_exponent_le h hb.le
+      rw [Real.rpow_one] at hm
+      linarith
+  rw [thin,if_neg (mul_ne_zero hk hk),heat,Nat.cast_mul,neg_mul,
+    abs_of_pos (exp_pos _), Real.exp_neg]
+  have h : ((k:ℝ)*k*t)^a = (k:ℝ)^(2*a)*t^a := by
+    rw [Real.mul_rpow (by positivity) ht.le, Real.rpow_mul hk'.le,Real.rpow_two,sq]
+  rw [Real.rpow_neg ht.le,one_div,← mul_inv,← h]
+  simpa only [one_div,u] using one_div_le_one_div_of_le (Real.rpow_pos_of_pos hu a) he
+
+end WaveGate
+
+#print axioms WaveGate.F_cont
+#print axioms WaveGate.mass_zero
+#print axioms WaveGate.theta_term
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem theta_bound {a t : ℝ} (ha : 1/2 < a) (hb : a < 1) (ht : 0 < t) :
+    |theta t| ≤ mass a * t^(-a) := by
+  have h : Summable (fun k : ℕ => 1/(k:ℝ)^(2*a)) :=
+    Real.summable_one_div_nat_rpow.mpr (by linarith)
+  have hh := h.mul_right (t^(-a))
+  have he (k : ℕ) : ‖thin t (k*k)‖ ≤ (1/(k:ℝ)^(2*a))*t^(-a) := by
+    rw [Real.norm_eq_abs]
+    exact theta_term ha hb ht k
+  have hs : Summable (fun k : ℕ => thin t (k*k)) := Summable.of_norm_bounded hh he
+  rw [theta,← Real.norm_eq_abs,mass,← tsum_mul_right]
+  exact (norm_tsum_le_tsum_norm hs.norm).trans (hs.norm.tsum_le_tsum he hh)
+
+theorem oscill_bound {a t : ℝ} (ha : 1/2 < a) (hb : a < 1) (ht : 0 < t) :
+    |oscill t| ≤ 3 * mass a * t^(-a) := by
+  have h1 := theta_bound ha hb ht
+  have h2 := (theta_bound ha hb (show 0 < 2*t by positivity)).trans
+    (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_nonpos ht
+      (by linarith : t ≤ 2*t) (by linarith : -a ≤ 0)) (mass_zero a))
+  rw [oscill]
+  refine (abs_sub _ _).trans ?_
+  rw [abs_mul,abs_of_pos (by norm_num : (0:ℝ)<2)]
+  linarith
+
+end WaveGate
+
+#print axioms WaveGate.theta_bound
+#print axioms WaveGate.oscill_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+def wedge (y : ℝ) (n : ℕ) := (n:ℝ) * (max (y-n) 0)^2 / y^2
+
+def tooth (y : ℝ) := ∑' j : ℕ, (wedge y (2*j+1) - wedge y (2*j+2))
+
+theorem wedge_zero {y : ℝ} {n : ℕ} (h : y ≤ n) : wedge y n = 0 := by
+  simp [wedge,max_eq_right (sub_nonpos.mpr h)]
+
+theorem wedge_major {y : ℝ} (hy : 0 < y) (n : ℕ) :
+    0 ≤ wedge y n ∧ wedge y n ≤ n := by
+  refine ⟨by unfold wedge; positivity,?_⟩
+  rw [wedge,div_le_iff₀ (by positivity)]
+  exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (le_max_right _ _)
+    (max_le (sub_le_self y (Nat.cast_nonneg n)) hy.le) _) (Nat.cast_nonneg n)
+
+theorem wedge_exact {y : ℝ} {n : ℕ} (hy : 0 < y) (h : (n:ℝ) ≤ y) :
+    wedge y n * y^2 = (n:ℝ)*(y-n)^2 := by
+  rw [wedge,max_eq_left (sub_nonneg.mpr h),div_mul_cancel₀ _ (by positivity)]
+
+theorem tooth_fin (k : ℕ) {y : ℝ} (hy : 0 < y) (hk : 2*(k:ℝ) ≤ y) :
+    (∑ j ∈ range k, (wedge y (2*j+1) - wedge y (2*j+2))) * y^2 =
+      (k:ℝ)*(k+1-(y-2*k-1)^2) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [Nat.cast_succ] at hk ⊢
+    have ho : ((2*k+1:ℕ):ℝ) ≤ y := by push_cast; linarith
+    have he : ((2*k+2:ℕ):ℝ) ≤ y := by push_cast; linarith
+    rw [sum_range_succ,add_mul,ih (by linarith),sub_mul,wedge_exact hy ho,wedge_exact hy he]
+    push_cast
+    ring
+
+theorem tooth_tail {k : ℕ} {y : ℝ} (hk : y ≤ 2*(k:ℝ)+2) :
+    HasSum (fun j : ℕ => wedge y (2*j+1) - wedge y (2*j+2))
+      ((∑ j ∈ range k, (wedge y (2*j+1) - wedge y (2*j+2))) + wedge y (2*k+1)) := by
+  have he : wedge y (2*k+2) = 0 := wedge_zero (by push_cast; exact hk)
+  rw [show (∑ j ∈ range k, (wedge y (2*j+1) - wedge y (2*j+2))) + wedge y (2*k+1) =
+     ∑ j ∈ range (k+1), (wedge y (2*j+1) - wedge y (2*j+2)) by
+        rw [sum_range_succ,he,sub_zero]]
+  apply hasSum_sum_of_ne_finset_zero
+  intro j hj
+  have h : (k:ℝ)+1 ≤ j := by exact_mod_cast (le_of_not_gt (mt mem_range.mpr hj))
+  rw [wedge_zero (n := 2*j+1) (by push_cast; linarith),
+      wedge_zero (n := 2*j+2) (by push_cast; linarith),sub_zero]
+
+theorem tooth_sum (y : ℝ) :
+    HasSum (fun j : ℕ => wedge y (2*j+1) - wedge y (2*j+2)) (tooth y) := by
+  let k := ⌊y/2⌋₊
+  have h : y/2 < (k:ℝ)+1 := Nat.lt_floor_add_one (y/2)
+  exact (tooth_tail (k := k) (y := y) (by linarith)).summable.hasSum
+
+end WaveGate
+
+#print axioms WaveGate.wedge_zero
+#print axioms WaveGate.wedge_major
+#print axioms WaveGate.wedge_exact
+#print axioms WaveGate.tooth_fin
+#print axioms WaveGate.tooth_tail
+#print axioms WaveGate.tooth_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem tooth_pin {k : ℕ} {y : ℝ} (hy : 0 < y) (hl : 2*(k:ℝ) ≤ y)
+    (hu : y ≤ 2*(k:ℝ)+2) :
+    (k:ℝ)^2 ≤ tooth y * y^2 ∧ tooth y * y^2 ≤ ((k:ℝ)+1)^2 := by
+  have hk : 0 ≤ (k:ℝ) := Nat.cast_nonneg k
+  have he := (tooth_sum y).unique (tooth_tail hu)
+  rw [he,add_mul,tooth_fin k hy hl]
+  have hs : (y-2*(k:ℝ)-1)^2 ≤ 1 := by nlinarith
+  have hs0 : 0 ≤ (y-2*(k:ℝ)-1)^2 := sq_nonneg _
+  rcases le_total y ((2*k+1:ℕ):ℝ) with h|h
+  · rw [wedge_zero h,zero_mul,add_zero]
+    constructor
+    · nlinarith [mul_le_mul_of_nonneg_left hs hk]
+    · nlinarith [mul_nonneg hk hs0]
+  · rw [wedge_exact hy h]
+    push_cast
+    constructor
+    · nlinarith [mul_nonneg hk hs0]
+    · nlinarith [mul_le_mul_of_nonneg_left hs hk]
+
+theorem tooth_control {y : ℝ} (hy : 1 ≤ y) :
+    0 ≤ tooth y ∧ |tooth y - 1/4| ≤ 4/y := by
+  let k := ⌊y/2⌋₊
+  have hp : 0 < y := by linarith
+  have h1 : (k:ℝ) ≤ y/2 := Nat.floor_le (by positivity)
+  have h2 : y/2 < (k:ℝ)+1 := Nat.lt_floor_add_one (y/2)
+  obtain ⟨h3,h4⟩ := tooth_pin (k := k) hp (by linarith) (by linarith)
+  have h5 := pow_le_pow_left₀ (Nat.cast_nonneg k) h1 2
+  have h6 := pow_le_pow_left₀ (by positivity) h2.le 2
+  constructor
+  · exact nonneg_of_mul_nonneg_left ((sq_nonneg _).trans h3) (by positivity)
+  · have he : 4/y * y^2 = 4*y := by field_simp
+    rw [abs_le]
+    constructor
+    · apply le_of_mul_le_mul_right _ (sq_pos_of_pos hp)
+      rw [neg_mul,he]
+      nlinarith
+    · apply le_of_mul_le_mul_right _ (sq_pos_of_pos hp)
+      rw [he]
+      nlinarith
+
+theorem tooth_high {y : ℝ} (hy : 32 ≤ y) : 1/8 ≤ tooth y := by
+  have hh := (abs_le.mp (tooth_control (y := y) (by linarith)).2).1
+  have hl : 4/y ≤ 1/8 := (div_le_iff₀ (by linarith : 0 < y)).mpr (by linarith)
+  linarith
+
+end WaveGate
+
+#print axioms WaveGate.tooth_pin
+#print axioms WaveGate.tooth_control
+#print axioms WaveGate.tooth_high
 end RoundTwo
 end
