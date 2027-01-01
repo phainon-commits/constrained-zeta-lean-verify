@@ -20595,3 +20595,277 @@ end WaveGate
 #print axioms WaveGate.W_iff_minus
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate PairGate
+
+namespace GridGate
+
+def sweep (n : ℕ) := (D 2 n : ℝ)
+
+theorem sweep_succ (n : ℕ) : sweep (n+1) = sweep n + partialL (n+1) := by
+  have h : D 2 (n+1) = D 2 n + D 1 (n+1) := sum_range_succ _ _
+  rw [sweep,sweep,partialL_D,h,Int.cast_add]
+
+theorem sweep_sum (n : ℕ) : sweep n = ∑ i ∈ range (n+1), partialL i := by
+  induction n with
+  | zero => simp [sweep,D,partialL_zero]
+  | succ n ih => rw [sweep_succ,ih,sum_range_succ (n := n+1)]
+
+theorem sweep_heat {t : ℝ} (ht : 0 < t) :
+    HasSum (fun n => sweep n * heat n t) (F t * scale t ^ 2) := by
+  have hs := partialL_heat ht
+  have he := heat_cauchy (f := partialL) (g := fun _ => 1) hs.summable (heat_unit ht)
+  rw [hs.tsum_eq] at he
+  simpa only [one_mul,mul_one,sweep_sum,heat_total ht,pow_two,mul_assoc] using he
+
+theorem sweep_weight {a t K : ℝ} (ha : 0 < a) (ha' : a < 1) (ht : 0 < t) (hK : 0 < K)
+    (n : ℕ) (h : sweep n ≤ K*(n:ℝ)^a * ((n:ℝ)+1)) :
+    sweep n * heat n t ≤ (4*K*t^(-a)) * (((n:ℝ)+1)*heat n (t/2)) := by
+  have hq : heat n (t/2) * heat n (t/2) = heat n t := by
+    simp only [heat,← Real.exp_add]
+    congr 1
+    ring
+  have hb : K*((n:ℝ)^a * heat n (t/2)) ≤ 4*K*t^(-a) := by
+    have hu := WaveGate.heat_down (show t/4 ≤ t/2 by linarith) n
+    have hc := (mul_le_mul_of_nonneg_left hu (Real.rpow_nonneg (Nat.cast_nonneg n) a)).trans
+      (damp_power ha ha' ht n)
+    simpa only [← mul_assoc,mul_comm K (4:ℝ)] using mul_le_mul_of_nonneg_left hc hK.le
+  calc
+    _ ≤ K*(n:ℝ)^a * ((n:ℝ)+1) * heat n t := mul_le_mul_of_nonneg_right h (exp_pos _).le
+    _ = K*((n:ℝ)^a * heat n (t/2)) * (((n:ℝ)+1)*heat n (t/2)) := by rw [← hq]; ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right hb (mul_nonneg (by positivity) (exp_pos _).le)
+
+end GridGate
+
+#print axioms GridGate.sweep_succ
+#print axioms GridGate.sweep_sum
+#print axioms GridGate.sweep_heat
+#print axioms GridGate.sweep_weight
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate PairGate
+
+namespace GridGate
+
+theorem transform_of_sweep {a K : ℝ} (ha : 0 < a) (ha' : a < 1) (hK : 0 < K)
+    (h : ∀ n : ℕ, sweep n ≤ K*(n:ℝ)^a*((n:ℝ)+1)) (t : ℝ) (ht : 0 < t) :
+    F t ≤ 16*K*t^(-a) := by
+  have h1 := sweep_heat ht
+  have h2 := (heat_linear (half_pos ht)).mul_left (4*K*t^(-a))
+  have h3 := h1.summable.tsum_le_tsum
+      (fun n => sweep_weight ha ha' ht hK n (h n)) h2.summable
+  rw [h1.tsum_eq,h2.tsum_eq] at h3
+  apply le_of_mul_le_mul_right _ (pow_pos (scale_pos ht) 2)
+  calc
+    _ ≤ (4*K*t^(-a)) * scale (t/2)^2 := h3
+    _ ≤ (4*K*t^(-a)) * (2 * scale t)^2 :=
+       mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (scale_pos (half_pos ht)).le
+         (scale_double ht) 2) (by positivity)
+    _ = _ := by ring
+
+theorem right_of_sweep {a K : ℝ} (ha : 1/2 < a) (ha' : a < 1) (hK : 0 < K)
+    (h : ∀ n : ℕ, sweep n ≤ K*(n:ℝ)^a * ((n:ℝ)+1)) : RightFree a := by
+  have hv : VEstimate (1-a) := by
+    apply V_of_one_sided (by linarith) (by linarith) (show 0 < 16*K by positivity)
+    intro t ht
+    rw [show 1-a-1 = -a by ring]
+    exact transform_of_sweep (by linarith) ha' hK h t ht
+  exact fun s hs => right_of_V (by linarith) (by linarith) hv s (by linarith)
+
+def Sample (a d K : ℝ) : Prop :=
+  ∀ N : ℕ, ∃ n : ℕ, n ≤ N ∧ ((N-n:ℕ) : ℝ) ≤ K*(N:ℝ)^(1-d) ∧
+                    sweep n ≤ K*(N:ℝ)^a * ((N:ℝ)+1)
+
+def SparseSweep (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → a < 1 → ∃ d K : ℝ, 0 < d ∧ d < 1 ∧ 0 < K ∧ Sample a d K
+
+theorem prefix_zero : PrefixPower (fun n => liouville n) 1 := by
+  intro a ha
+  refine ⟨1,one_pos,fun n => ?_⟩
+  rw [← partialL_range,one_mul]
+  exact (partialL_bound n).trans (by
+    have hh := Real.rpow_le_rpow_of_exponent_le (by simp : 1 ≤ (n:ℝ)+1) ha.le
+    rw [Real.rpow_one] at hh
+    linarith)
+
+end GridGate
+
+#print axioms GridGate.transform_of_sweep
+#print axioms GridGate.right_of_sweep
+#print axioms GridGate.prefix_zero
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate PairGate
+
+namespace GridGate
+
+theorem prefix_top {a K : ℝ} (ha : 0 < a) (hK : 0 < K)
+    (hf : ∀ i : ℕ, |((∑ n ∈ range (i+1), liouville n : ℤ) : ℝ)| ≤ K*((i:ℝ)+1)^a)
+    {N i : ℕ} (hN : 0 < N) (hi : i ≤ N) :
+    partialL i ≤ K*(2:ℝ)^a*(N:ℝ)^a := by
+  have hx : 1 ≤ (N:ℝ) := by exact_mod_cast (show 1 ≤ N by omega)
+  refine (le_abs_self _).trans ?_
+  rw [partialL_range,mul_assoc,← Real.mul_rpow (by norm_num) (Nat.cast_nonneg N)]
+  have hi' : (i:ℝ) ≤ N := Nat.cast_le.mpr hi
+  exact (hf i).trans (mul_le_mul_of_nonneg_left
+     (Real.rpow_le_rpow (by positivity) (by linarith) ha.le) hK.le)
+
+theorem sweep_gap {N n : ℕ} (hle : n ≤ N) {M : ℝ} (hm : ∀ i : ℕ, i ≤ N → partialL i ≤ M) :
+    sweep N - sweep n ≤ ((N-n:ℕ):ℝ) * M := by
+  rw [sweep_sum,sweep_sum,← sum_Ico_eq_sub _ (Nat.succ_le_succ hle)]
+  calc
+    _ ≤ ∑ _i ∈ Ico (n+1) (N+1), M := sum_le_sum fun i hi =>
+      hm i (Nat.le_of_lt_succ (mem_Ico.mp hi).2)
+    _ = _ := by rw [sum_const,Nat.card_Ico,nsmul_eq_mul,Nat.add_sub_add_right]
+
+theorem sparse_of_prefix {b : ℝ} (hb : 1/2 ≤ b)
+    (h : PrefixPower (fun n => liouville n) b) : SparseSweep b := by
+  intro a ha _
+  obtain ⟨K,hK,hf⟩ := h a ha
+  have ha' : 0 < a := by linarith
+  refine ⟨1/2,K*(2:ℝ)^a,by norm_num,by norm_num,by positivity,fun N => ?_⟩
+  refine ⟨N,le_rfl,by rw [Nat.sub_self,Nat.cast_zero]; positivity,?_⟩
+  rcases eq_or_ne N 0 with rfl|hN
+  · simp [sweep,D,Real.zero_rpow ha'.ne']
+  rw [sweep_sum]
+  calc
+    _ ≤ ∑ _i ∈ range (N+1), K*(2:ℝ)^a*(N:ℝ)^a := sum_le_sum fun i hi =>
+      prefix_top ha' hK hf (Nat.pos_of_ne_zero hN) (Nat.le_of_lt_succ (mem_range.mp hi))
+    _ = _ := by rw [sum_const,card_range,nsmul_eq_mul,Nat.cast_succ,mul_comm]
+
+end GridGate
+
+#print axioms GridGate.prefix_top
+#print axioms GridGate.sweep_gap
+#print axioms GridGate.sparse_of_prefix
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate PairGate
+
+namespace GridGate
+
+theorem sample_step {a d K b : ℝ} (ha : 1/2 < a) (ha' : a < 1)
+    (hd : 0 < d) (hK : 0 < K) (hs : Sample a d K)
+    (hb : 1/2 ≤ b) (hb' : b ≤ 1) (hp : PrefixPower (fun n => liouville n) b) :
+    RightFree (max a (b-d/2)) := by
+  let c := max a (b-d/2)
+  let u := b+d/2
+  obtain ⟨J,hJ,hf⟩ := hp u (by unfold u; linarith)
+  have hu : 0 < u := by unfold u; linarith
+  have hca : a ≤ c := le_max_left _ _
+  have hcb : b-d/2 ≤ c := le_max_right _ _
+  have hc' : c < 1 := max_lt ha' (by linarith)
+  apply right_of_sweep (ha.trans_le hca) hc'
+    (show 0 < K+K*(J*(2:ℝ)^u) by positivity)
+  intro N
+  rcases eq_or_ne N 0 with rfl|hN
+  · simp [sweep,D,Real.zero_rpow (show 0 < c by linarith).ne']
+  have hN' := Nat.pos_of_ne_zero hN
+  have hx : 1 ≤ (N:ℝ) := by exact_mod_cast (show 1 ≤ N by omega)
+  have hx' : 0 < (N:ℝ) := by linarith
+  obtain ⟨n,hn,hgap,hsum⟩ := hs N
+  let M := J*(2:ℝ)^u
+  have hm : 0 < M := by unfold M; positivity
+  have ht : sweep N - sweep n ≤ K*M*(N:ℝ)^c*((N:ℝ)+1) := by
+    calc
+      _ ≤ ((N-n:ℕ):ℝ)*(M*(N:ℝ)^u) :=
+        sweep_gap hn (fun i hi => prefix_top hu hJ hf hN' hi)
+      _ ≤ K*(N:ℝ)^(1-d)*(M*(N:ℝ)^u) := mul_le_mul_of_nonneg_right hgap (by positivity)
+      _ = K*M*(N:ℝ)^((1-d)+u) := by rw [Real.rpow_add hx']; ring
+      _ ≤ K*M*(N:ℝ)^(c+1) := mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow_of_exponent_le hx (by unfold u; linarith)) (by positivity)
+      _ = K*M*(N:ℝ)^c*N := by rw [Real.rpow_add hx',Real.rpow_one]; ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left (by linarith) (by positivity)
+  have hn' : sweep n ≤ K*(N:ℝ)^c*((N:ℝ)+1) := hsum.trans
+    (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow_of_exponent_le hx hca) hK.le) (by positivity))
+  change sweep N ≤ (K+K*M)*(N:ℝ)^c*((N:ℝ)+1)
+  linarith only [ht,hn']
+
+end GridGate
+
+#print axioms GridGate.sample_step
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate PairGate
+
+namespace GridGate
+
+theorem right_of_sample {a d K : ℝ} (ha : 1/2 < a) (ha' : a < 1)
+    (hd : 0 < d) (hK : 0 < K) (hs : Sample a d K) : RightFree a := by
+  have step (b : ℝ) (hb : 1/2 ≤ b) (hb' : b ≤ 1)
+      (hp : PrefixPower (fun n => liouville n) b) :
+      RightFree (max a (b-d/2)) := sample_step ha ha' hd hK hs hb hb' hp
+  have boot (n : ℕ) : PrefixPower (fun k => liouville k) (max a (1-(n:ℝ)*(d/2))) := by
+    induction n with
+    | zero => simpa [max_eq_right ha'.le] using prefix_zero
+    | succ n ih =>
+      let b := max a (1-(n:ℝ)*(d/2))
+      have hb : 1/2 ≤ b := ha.le.trans (le_max_left _ _)
+      have hb' : b ≤ 1 := max_le ha'.le (sub_le_self _ (by positivity))
+      have he : max a (1-((n+1:ℕ):ℝ)*(d/2)) = max a (b-d/2) := by
+        rw [Nat.cast_add,Nat.cast_one]
+        unfold b
+        rcases le_total a (1-(n:ℝ)*(d/2)) with h|h
+        · rw [max_eq_right h]
+          congr 1
+          ring
+        · rw [max_eq_left h,max_eq_left (show 1-((n:ℝ)+1)*(d/2) ≤ a by linarith),
+            max_eq_left (show a-d/2 ≤ a by linarith)]
+      rw [he]
+      exact liouville_power (ha.le.trans (le_max_left _ _)) (max_lt ha' (by linarith))
+        (step b hb hb' ih)
+  obtain ⟨n,hn⟩ := exists_nat_gt ((1-a)/(d/2))
+  have hl := (div_lt_iff₀ (by linarith : 0 < d/2)).mp hn
+  have h := boot n
+  rw [max_eq_left (show 1-(n:ℝ)*(d/2) ≤ a by linarith)] at h
+  have hh := step a ha.le ha'.le h
+  rwa [max_eq_left (show a-d/2 ≤ a by linarith)] at hh
+
+theorem right_of_sparse {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1)
+    (hs : SparseSweep b) : RightFree b := by
+  intro s h
+  obtain ⟨a,ha,hq⟩ := exists_between (lt_min h hb')
+  have h1 := hq.trans_le (min_le_right _ _)
+  have h2 := hq.trans_le (min_le_left _ _)
+  obtain ⟨d,K,hd,_,hK,hf⟩ := hs a ha h1
+  exact right_of_sample (hb.trans_lt ha) h1 hd hK hf s h2
+
+theorem right_iff_sparse {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ SparseSweep b :=
+  ⟨fun h => sparse_of_prefix hb (liouville_power hb hb' h),right_of_sparse hb hb'⟩
+
+theorem RH_iff_sparse : RiemannHypothesis ↔ SparseSweep (1/2) :=
+  ⟨fun h => (right_iff_sparse le_rfl (by norm_num)).mp (right_of_RH h),
+    fun h => RH_of_right (right_of_sparse le_rfl (by norm_num) h)⟩
+
+theorem W_iff_sparse : W ↔ SparseSweep (1/2) := W_iff_RH.trans RH_iff_sparse
+
+#check Sample
+#check SparseSweep
+#check right_of_sample
+#check W_iff_sparse
+
+end GridGate
+
+#print axioms GridGate.right_of_sample
+#print axioms GridGate.right_of_sparse
+#print axioms GridGate.right_iff_sparse
+#print axioms GridGate.RH_iff_sparse
+#print axioms GridGate.W_iff_sparse
+end RoundTwo
+end
