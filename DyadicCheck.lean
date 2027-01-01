@@ -4217,8 +4217,12 @@ theorem weight_mul {d m : ℕ} (hd : 0 < d) (hm : 0 < m) (Y : ℕ) (t : ℝ) :
     Real.log_mul (by positivity) (by positivity), Complex.ofReal_add,
     mul_add,Complex.exp_add]
   by_cases h : d.Coprime Y.factorial
-  · by_cases h' : m.Coprime Y.factorial <;> simp [h,h']
-  · simp [h]
+  · by_cases h' : m.Coprime Y.factorial
+    · rw [if_pos (And.intro h h'), if_pos h, if_pos h']
+    · rw [if_neg (show ¬ (d.Coprime Y.factorial ∧ m.Coprime Y.factorial)
+          from fun hdm => h' hdm.2), if_neg h',mul_zero]
+  · rw [if_neg (show ¬ (d.Coprime Y.factorial ∧ m.Coprime Y.factorial)
+        from fun hdm => h hdm.1), if_neg h,zero_mul]
 
 end RoughGate
 
