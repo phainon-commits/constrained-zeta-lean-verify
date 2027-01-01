@@ -57,6 +57,7 @@ import Mathlib.Data.Rat.BigOperators
 import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.NumberTheory.Chebyshev
 import Mathlib.Algebra.BigOperators.Module
+import Mathlib.Analysis.Complex.ExponentialBounds
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -6205,5 +6206,329 @@ end NewtonGate
 #print axioms NewtonGate.price_small
 #print axioms NewtonGate.cumPrice_log
 #print axioms NewtonGate.cumulative_endpoint
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def level : ℕ → ℕ → ℝ
+  | 0 => fun n => -Real.log (price n:ℝ)
+  | d+1 => cesaro (level d)
+
+def correction (n : ℕ) := level 0 n - values data n
+def startValue (x : ℝ) := data x + ∑ n ∈ Finset.range 2, correction n * rise n x
+
+theorem correction_zero {n : ℕ} (hn : 2 ≤ n) : correction n = 0 := by
+  rw [correction, level, data_log hn, sub_self]
+
+theorem level_sum {x : ℝ} (hx : 0 < x) (hu : x < 1/2) (d : ℕ) :
+    HasSum (fun n => level d n * rise n x) (startValue x / (1-x)^d) := by
+  induction d with
+  | zero =>
+    have hp : HasSum (fun n => correction n * rise n x)
+        (∑ n ∈ Finset.range 2, correction n * rise n x) := by
+      apply hasSum_sum_of_ne_finset_zero
+      intro n hn
+      simp only [Finset.mem_range,not_lt] at hn
+      rw [correction_zero hn, zero_mul]
+    rw [pow_zero,div_one]
+    refine ((data_series x hx hu).add hp).congr_fun fun n => ?_
+    simp only [correction]
+    ring
+  | succ d ih =>
+    rw [pow_succ,← div_div,level]
+    exact cesaro_sum hx (by linarith) ih
+
+theorem base_real {x : ℝ} (hx : x < 1/2) :
+    (startValue x:ℂ) = sheet x + block correction 2 x := by
+  rw [startValue,sheet_real hx]
+  simp [block,poly_real]
+
+theorem level_total {x : ℝ} (hx : 0 < x) (hu : x < 1/2) (d : ℕ) :
+    total (level d) x = (sheet x + block correction 2 x) / (1-x)^d := by
+  have h := Complex.hasSum_ofReal.mpr (level_sum hx hu d)
+  simp only [ofReal_mul, ← poly_real,ofReal_div, ofReal_pow,ofReal_sub,ofReal_one,
+    base_real hu] at h
+  exact h.tsum_eq
+
+theorem level_complete {d : ℕ} (hp : ∀ᶠ n in atTop, 0 ≤ level d n)
+    (t : ℝ) (ht : 0 < t) (ht' : t < 3/4) :
+    Summable (fun n => level d n * rise n t) := by
+  rcases lt_or_ge t (1/2) with h|h
+  · exact (level_sum ht h d).summable
+  obtain ⟨N,hN⟩ := eventually_atTop.mp hp
+  obtain ⟨c,hc,hc'⟩ := exists_between (by linarith : (t+1/4)/2 < 1/2)
+  obtain ⟨u,hu,hu'⟩ := exists_between hc'
+  refine extend_sum hN (by linarith : 0 < c) hu (level_sum (by linarith) hu' d).summable
+    (G := fun z => (sheet z + block correction 2 z)/(1-z)^d) (r := c-1/4)
+    ?_ ?_ (by linarith) (by linarith)
+  · intro z hz
+    obtain ⟨hz1,hz2⟩ := sheet_ball hc' hz
+    have hn : (1:ℂ)-z ≠ 0 := sub_ne_zero.mpr (fun h0 => by
+      rw [← h0, one_re] at hz2
+      norm_num at hz2)
+    have hd1 := sheet_diff hz1
+    have hd2 := block_diff correction 2
+    apply DifferentiableAt.differentiableWithinAt
+    fun_prop
+  · filter_upwards [lt_mem_nhds (by linarith : 0 < c), gt_mem_nhds hc'] with x hx hx'
+    exact level_total hx hx' d
+
+end NewtonGate
+
+#print axioms NewtonGate.level_sum
+#print axioms NewtonGate.level_total
+#print axioms NewtonGate.level_complete
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem level_identity {d : ℕ} (hp : ∀ᶠ n in atTop, 0 ≤ level d n)
+    {z : ℂ} (hz : z.re < 3/4) :
+    target z * Complex.exp ((1-z)^d * total (level d) z - block correction 2 z) = 1 := by
+  let U := {w : ℂ | w.re < 3/4}
+  let f := fun w => target w * Complex.exp
+    ((1-w)^d * total (level d) w - block correction 2 w)
+  have hU : IsOpen U := isOpen_lt continuous_re continuous_const
+  have hg : AnalyticOnNhd ℂ target U :=
+    DifferentiableOn.analyticOnNhd
+      (fun _ hw => (target_diff hw).differentiableWithinAt) hU
+  have ha : AnalyticOnNhd ℂ (total (level d)) U :=
+    total_analytic (by norm_num) (level_complete hp)
+  have hf : AnalyticOnNhd ℂ f U := by
+    intro w hw
+    have h1 : AnalyticAt ℂ (fun z => (1-z)^d) w :=
+      (analyticAt_const.sub analyticAt_id).pow _
+    exact (hg w hw).mul (((h1.mul (ha w hw)).sub
+      ((block_diff correction 2).analyticAt w)).cexp)
+  have hm : ((1/4:ℝ):ℂ) ∈ U := by
+    change (((1/4:ℝ):ℂ)).re < 3/4
+    norm_num
+  refine hf.eqOn_of_preconnected_of_eventuallyEq
+    (g := fun _ => 1) analyticOnNhd_const (convex_halfSpace_re_lt _).isPreconnected
+    hm (near_real (hf _ hm) analyticAt_const ?_) (show z ∈ U from hz)
+  filter_upwards [lt_mem_nhds (by norm_num : (0:ℝ) < 1/4),
+    gt_mem_nhds (by norm_num : (1/4:ℝ) < 1/2)] with x hx hx'
+  have hn : (1:ℂ)-x ≠ 0 := by
+    rw [← ofReal_one, ← ofReal_sub, ofReal_ne_zero]
+    linarith
+  unfold f
+  rw [level_total hx hx' d, mul_div_cancel₀ _ (pow_ne_zero d hn),add_sub_cancel_right,
+    sheet_real hx',target_real hx']
+
+theorem RH_of_level {d : ℕ} (hp : ∀ᶠ n in atTop, 0 ≤ level d n) : RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs h0
+  have h1 : s ≠ 1 := by
+    rintro rfl
+    exact riemannZeta_ne_zero_of_one_le_re (by simp) h0
+  have hz : (1-s/2).re < 3/4 := by rw [sub_re, one_re, div_ofNat_re]; linarith
+  have hh := level_identity hp hz
+  rw [target, show point (1-s/2) = s by unfold point; ring,
+    regularZeta_eq (ne_zero_of_re_pos (by linarith)) h1, h0] at hh
+  simp at hh
+
+theorem W_of_level {d : ℕ} (hp : ∀ᶠ n in atTop, 0 ≤ level d n) : W :=
+  W_of_RH (RH_of_level hp)
+
+#check RH_of_level
+#check W_of_level
+
+end NewtonGate
+
+#print axioms NewtonGate.level_identity
+#print axioms NewtonGate.RH_of_level
+#print axioms NewtonGate.W_of_level
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def ticket (N : ℕ) : ℕ → ℕ → ℚ
+  | 0 => price
+  | d+1 => fun n => (∏ j ∈ Finset.range (n+1), ticket N d j)^((N+1).factorial/(n+1))
+
+def passes (N d : ℕ) : Prop := ∀ n ≤ N, ticket N d n ≤ 1
+
+theorem ticket_pos (N d n : ℕ) : 0 < (ticket N d n:ℝ) := by
+  induction d generalizing n with
+  | zero => exact price_pos n
+  | succ d ih =>
+    rw [ticket, Rat.cast_pow, Rat.cast_prod]
+    exact pow_pos (Finset.prod_pos fun j _ => ih j) _
+
+theorem ticket_unit {n N : ℕ} (h : n ≤ N) :
+    (((N+1).factorial/(n+1):ℕ):ℝ) = ((N+1).factorial:ℝ)/((n:ℝ)+1) := by
+  apply (eq_div_iff (by positivity : (n:ℝ)+1 ≠ 0)).mpr
+  exact_mod_cast Nat.div_mul_cancel
+    (Nat.dvd_factorial (Nat.succ_pos n) (Nat.succ_le_succ h))
+
+theorem ticket_log (d : ℕ) {n N : ℕ} (h : n ≤ N) :
+    Real.log (ticket N d n:ℝ) = -((N+1).factorial:ℝ)^d * level d n := by
+  induction d generalizing n with
+  | zero => rw [ticket,level,pow_zero]; ring
+  | succ d ih =>
+    rw [ticket, Rat.cast_pow, Rat.cast_prod, Real.log_pow,
+        Real.log_prod (fun j _ => (ticket_pos N d j).ne'),ticket_unit h]
+    rw [Finset.sum_congr rfl (g := fun j => -((N+1).factorial:ℝ)^d * level d j)
+      (fun j hj => ih (by simp only [Finset.mem_range] at hj; omega))]
+    rw [← Finset.mul_sum, level, cesaro, prefixA, pow_succ]
+    ring
+
+theorem ticket_iff (d : ℕ) {n N : ℕ} (h : n ≤ N) :
+    ticket N d n ≤ 1 ↔ 0 ≤ level d n := by
+  have he : ticket N d n ≤ 1 ↔ Real.log (ticket N d n:ℝ) ≤ 0 := by
+    rw [Real.log_nonpos_iff (ticket_pos _ _ _).le]
+    norm_cast
+  have hp : 0 < ((N+1).factorial:ℝ)^d := pow_pos (Nat.cast_pos.mpr (Nat.factorial_pos _)) _
+  rw [he,ticket_log d h,neg_mul,neg_nonpos]
+  exact mul_nonneg_iff_of_pos_left hp
+
+theorem passes_iff (N d : ℕ) :
+    passes N d ↔ ∀ n ≤ N, 0 ≤ level d n := by
+  unfold passes
+  exact forall_congr' fun _ => forall_congr' fun h => ticket_iff d h
+
+theorem passes_mono {N d e : ℕ} (h : passes N d) (hle : d ≤ e) :
+    passes N e := by
+  induction e, hle using Nat.le_induction with
+  | base => exact h
+  | succ e he ih =>
+    rw [passes_iff] at ih ⊢
+    intro n hn
+    rw [level,cesaro,prefixA]
+    refine div_nonneg (Finset.sum_nonneg fun j hj => ih j ?_) (by positivity)
+    simp only [Finset.mem_range] at hj
+    omega
+
+def finiteDepth : Prop :=
+  ∃ D : ℕ, ∀ M : ℕ, ∃ N ≥ M, ∃ d ≤ D, passes N d
+
+theorem RH_of_finiteDepth (h : finiteDepth) : RiemannHypothesis := by
+  obtain ⟨D,hD⟩ := h
+  apply RH_of_level (d := D)
+  filter_upwards with n
+  obtain ⟨N,hn,d,hd,hp⟩ := hD n
+  exact (passes_iff N D).mp (passes_mono hp hd) n hn
+
+theorem W_of_finiteDepth (h : finiteDepth) : W := W_of_RH (RH_of_finiteDepth h)
+
+#check finiteDepth
+#check RH_of_finiteDepth
+#check W_of_finiteDepth
+
+end NewtonGate
+
+#print axioms NewtonGate.ticket_pos
+#print axioms NewtonGate.ticket_log
+#print axioms NewtonGate.ticket_iff
+#print axioms NewtonGate.passes_iff
+#print axioms NewtonGate.passes_mono
+#print axioms NewtonGate.RH_of_finiteDepth
+#print axioms NewtonGate.W_of_finiteDepth
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem price_zero : price 0 = 1/4 := by
+  norm_num [price,exponent,bern,Nat.factorial]
+
+theorem price_one : price 1 = 60/7 := by
+  have hb : bernoulli 4 = -1/30 :=
+    (bernoulli_eq_bernoulli'_of_ne_one (by norm_num : 4 ≠ 1)).trans bernoulli'_four
+  norm_num [price,Finset.prod_range_succ,exponent,bern,Nat.factorial,hb]
+
+theorem base_level_bound (n : ℕ) : 1-256*(n:ℝ) ≤ level 0 n := by
+  rw [level]
+  rcases n with _|n
+  · rw [price_zero, show ((1/4:ℚ):ℝ) = ((2:ℝ)^2)⁻¹ by norm_num,
+      Real.log_inv,Real.log_pow]
+    push_cast
+    linarith [Real.log_two_gt_d9]
+  rcases n with _|n
+  · rw [price_one]
+    have hh := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 60/7)
+    push_cast
+    linarith
+  have hn : 2 ≤ n.succ.succ := by omega
+  have hn' : (2:ℝ) ≤ n.succ.succ := by exact_mod_cast hn
+  have hl : (1/2:ℝ) ≤ Real.log n.succ.succ :=
+    le_trans (by linarith [Real.log_two_gt_d9] : (1/2:ℝ) ≤ Real.log 2)
+      (Real.log_le_log (by norm_num) hn')
+  have hs : 1 ≤ Real.sqrt n.succ.succ := Real.one_le_sqrt.mpr (by linarith)
+  have hd : 1/2 ≤ Real.sqrt n.succ.succ * Real.log n.succ.succ := by
+    nlinarith
+  have h4 := (le_abs_self _).trans (price_bound hn)
+  have hu := h4.trans (div_le_div_of_nonneg_left (by norm_num)
+    (by norm_num : (0:ℝ) < 1/2) hd)
+  linarith
+
+theorem natural_moment (n : ℕ) :
+    (∑ j ∈ Finset.range (n+1), (j:ℝ)) = (n:ℝ)*((n:ℝ)+1)/2 := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Finset.sum_range_succ _ (n+1),ih,Nat.cast_succ]
+    ring
+
+theorem level_bound (d n : ℕ) :
+    1-256*(n:ℝ)/2^d ≤ level d n := by
+  induction d generalizing n with
+  | zero => simpa using base_level_bound n
+  | succ d ih =>
+    rw [level,cesaro,prefixA]
+    calc
+      _ = (∑ j ∈ Finset.range (n+1), (1-256*(j:ℝ)/2^d))/((n:ℝ)+1) := by
+        rw [Finset.sum_sub_distrib,Finset.sum_const, Finset.card_range,
+          nsmul_eq_mul, Nat.cast_succ,← Finset.sum_div,← Finset.mul_sum,natural_moment,
+          pow_succ]
+        field_simp
+        ring
+      _ ≤ _ := div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => ih j) (by positivity)
+
+theorem uniform_pass {N d : ℕ} (h : 256*N ≤ 2^d) : passes N d := by
+  rw [passes_iff]
+  intro n hn
+  refine (sub_nonneg.mpr ((div_le_one (by positivity : (0:ℝ) < 2^d)).mpr ?_)).trans
+    (level_bound d n)
+  exact_mod_cast (Nat.mul_le_mul_left 256 hn).trans h
+
+theorem passes_exist (N : ℕ) : ∃ d, passes N d := by
+  obtain ⟨d,hd⟩ := pow_unbounded_of_one_lt (256*N) (by decide : (1:ℕ) < 2)
+  exact ⟨d,uniform_pass hd.le⟩
+
+#check uniform_pass
+#check passes_exist
+
+end NewtonGate
+
+#print axioms NewtonGate.price_zero
+#print axioms NewtonGate.price_one
+#print axioms NewtonGate.base_level_bound
+#print axioms NewtonGate.level_bound
+#print axioms NewtonGate.uniform_pass
+#print axioms NewtonGate.passes_exist
 end RoundTwo
 end
