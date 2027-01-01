@@ -21688,7 +21688,7 @@ theorem one_term (a : ℕ → ℝ) (h n i : ℕ) (hi : i < n) :
   let k := n-1-i
   have hk : n-i=k+1 := by unfold k; omega
   have he : (k:ℝ)+1=(n:ℝ)-i := by
-    rw [← Nat.cast_succ,← hk,Nat.cast_sub hi.le]
+    rw [← Nat.cast_sub hi.le,hk,Nat.cast_add,Nat.cast_one]
   have hb := baseRatio h (k+1)
   rw [Nat.cast_succ,he] at hb
   have hp : 0 < (i:ℝ)+1 := by positivity
@@ -21831,5 +21831,397 @@ end HarmGate
 #print axioms HarmGate.test_iff_drop
 #print axioms HarmGate.W_iff_drop
 #print axioms HarmGate.RH_iff_drop
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+theorem balance (a : ℕ → ℝ) {h n : ℕ} (hh : 0 < h) (hn : 0 < n) :
+    ((n:ℝ)+h) * means a h n =
+    (n:ℝ) * means a h (n-1) + (h:ℝ) * means a (h-1) n := by
+  have hp : 0 < (n:ℝ) := Nat.cast_pos.mpr hn
+  have hs : 0 < (n:ℝ)+h := by positivity
+  have hv := rise_eq_drop a hh hn
+  rw [rise,drop, mul_left_comm] at hv
+  have ht := mul_left_cancel₀ hs.ne' hv
+  rw [div_mul_eq_mul_div,eq_div_iff hp.ne'] at ht
+  linarith
+
+theorem cross (a : ℕ → ℝ) {h n : ℕ} (hh : 0 < h) (hn : 0 < n) :
+    rise a h n = (h:ℝ)*(means a (h-1) n - means a h (n-1)) := by
+  unfold rise
+  linarith [balance a hh hn]
+
+theorem weight_rows (a : ℕ → ℝ) (h n : ℕ) :
+    weight a h (n+1) = rows (h+1) (fun i => a i / ((i:ℝ)+1)) n := by
+  rw [rows_kernel,weight,Nat.add_sub_cancel]
+
+theorem weight_rec (a : ℕ → ℝ) (h n : ℕ) :
+    weight a (h+1) (n+1) = weight a (h+1) n + weight a h (n+1) := by
+  cases n with
+  | zero => simp [weight,baseZero]
+  | succ n => rw [weight_rows,weight_rows,weight_rows,rows_rec]
+
+theorem weight_eq (a : ℕ → ℝ) (h n : ℕ) :
+    weight a h n = baseRow h n * means a h n := by
+  rw [means,mul_div_cancel₀ _ (baseRow_pos _ _).ne']
+
+theorem weight_mul_balance (a : ℕ → ℝ) (h n : ℕ) :
+    baseRow (h+1) (n+1)*means a (h+1) (n+1) =
+    baseRow (h+1) n * means a (h+1) n + baseRow h (n+1) * means a h (n+1) := by
+  rw [← weight_eq,← weight_eq,← weight_eq,weight_rec]
+
+#check cross
+
+end HarmGate
+
+#print axioms HarmGate.balance
+#print axioms HarmGate.cross
+#print axioms HarmGate.weight_rows
+#print axioms HarmGate.weight_rec
+#print axioms HarmGate.weight_eq
+#print axioms HarmGate.weight_mul_balance
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+theorem square_id (p q b u v w : ℝ) (hb : b = p+q) (ha : b*w=p*u+q*v) :
+    p*u^2+q*v^2-b*w^2 = p*(w-u)*(v-u) := by
+  linear_combination -(v+w) * ha + v*w*hb
+
+theorem local_square (a : ℕ → ℝ) (h n : ℕ) :
+    baseRow (h+1) n * (means a (h+1) n)^2 +
+    baseRow h (n+1) * (means a h (n+1))^2 -
+    baseRow (h+1) (n+1) * (means a (h+1) (n+1))^2 =
+      baseRow (h+1) n * (rise a (h+1) (n+1))^2 /
+        (((h:ℝ)+1)*((n:ℝ)+1+((h:ℝ)+1))) := by
+  rw [square_id _ _ _ _ _ _ (baseRec h n) (weight_mul_balance a h n)]
+  have hr := cross a (Nat.succ_pos h) (Nat.succ_pos n)
+  rw [Nat.succ_sub_one,Nat.succ_sub_one,Nat.cast_succ] at hr
+  have hs : rise a (h+1) (n+1) =
+      ((n:ℝ)+1+((h:ℝ)+1)) * (means a (h+1) (n+1)-means a (h+1) n) := by
+    rw [rise,Nat.succ_sub_one,Nat.cast_succ,Nat.cast_succ]
+  rw [eq_div_iff (by positivity),sq]
+  conv_rhs =>
+    arg 2
+    lhs
+    rw [hr]
+  conv_rhs =>
+    arg 2
+    rhs
+    rw [hs]
+  ring
+
+def squareData (a : ℕ → ℝ) (n : ℕ) : ℝ :=
+  ((n:ℝ)+1) * ((means a 0 (n+1))^2 - (means a 0 n)^2)
+
+def gap (a : ℕ → ℝ) (h n : ℕ) : ℝ :=
+  weight (squareData a) h n - baseRow h n * (means a h n)^2
+
+theorem gap_start (a : ℕ → ℝ) (n : ℕ) : gap a 0 n = 0 := by
+  have hp (i : ℕ) : ((i:ℝ)+1) ≠ 0 := by positivity
+  have he : weight (squareData a) 0 n =
+      ∑ i ∈ range n, ((means a 0 (i+1))^2 - (means a 0 i)^2) := by
+    unfold weight
+    refine sum_congr rfl fun i _ => ?_
+    rw [squareData,mul_div_cancel_left₀ _ (hp i)]
+    exact mul_one _
+  rw [gap,he,sum_range_sub (fun i => (means a 0 i)^2)]
+  have hz : means a 0 0 = 0 := by simp [means,weight]
+  simp [hz,baseRow,rows]
+
+theorem gap_left (a : ℕ → ℝ) (h : ℕ) : gap a h 0 = 0 := by
+  simp [gap,means,weight]
+
+theorem gap_rec (a : ℕ → ℝ) (h n : ℕ) :
+    gap a (h+1) (n+1) = gap a (h+1) n + gap a h (n+1) +
+      baseRow (h+1) n * (rise a (h+1) (n+1))^2 /
+         (((h:ℝ)+1)*((n:ℝ)+1+((h:ℝ)+1))) := by
+  rw [← local_square]
+  unfold gap
+  rw [weight_rec]
+  ring
+
+end HarmGate
+
+#print axioms HarmGate.square_id
+#print axioms HarmGate.local_square
+#print axioms HarmGate.gap_start
+#print axioms HarmGate.gap_left
+#print axioms HarmGate.gap_rec
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+theorem base_first (n : ℕ) : baseRow 1 n = (n:ℝ)+1 := by
+  simp [baseRow,rows,inc,pref]
+
+theorem gap_energy (n : ℕ) :
+    gap liouvilleSeq 1 n = RawGate.energy 0 (n+1) := by
+  induction n with
+  | zero => simp [gap_left,RawGate.energy]
+  | succ n ih =>
+    have h := gap_rec liouvilleSeq 0 n
+    have hr := rise_ratio liouvilleSeq 1 (Nat.succ_pos n)
+    rw [Nat.succ_sub_one,← D_cast,← partialL_D,base_first] at hr
+    rw [gap_start,hr,base_first,Nat.cast_zero,zero_add,add_zero] at h
+    rw [h,ih]
+    unfold RawGate.energy
+    rw [Nat.add_sub_cancel,Nat.add_sub_cancel, sum_Icc_succ_top (by omega : 1 ≤ n+1)]
+    congr 1
+    rw [zero_mul,add_zero,sq_abs,Nat.cast_succ]
+    field_simp
+
+theorem energy_gap (N : ℕ) :
+    RawGate.energy 0 N = gap liouvilleSeq 1 (N-1) := by
+  cases N with
+  | zero => simp [RawGate.energy,gap_left]
+  | succ n => rw [Nat.succ_sub_one,gap_energy]
+
+theorem first_average (a : ℕ → ℝ) (n : ℕ) :
+    ∑ i ∈ range (n+1), means a 0 i = weight a 1 n := by
+  induction n with
+  | zero => simp [means,weight]
+  | succ n ih =>
+    rw [sum_range_succ,ih,weight_rec a 0 n]
+    simp [means,baseRow,rows]
+
+theorem square_average (a : ℕ → ℝ) (n : ℕ) :
+    ∑ i ∈ range (n+1), (means a 0 i)^2 = weight (squareData a) 1 n := by
+  rw [← first_average]
+  refine sum_congr rfl fun i _ => ?_
+  have h := gap_start a i
+  rw [gap,sub_eq_zero] at h
+  rw [means (squareData a),h]
+  simp [baseRow,rows]
+
+def variance (a : ℕ → ℝ) (N : ℕ) (c : ℝ) :=
+  ∑ i ∈ range N, (means a 0 i - c)^2
+
+theorem variance_split (a : ℕ → ℝ) (N : ℕ) (c : ℝ) :
+    variance a N c = gap a 1 (N-1) + N * (means a 1 (N-1) - c)^2 := by
+  cases N with
+  | zero => simp [variance,gap_left]
+  | succ n =>
+    rw [variance,Nat.succ_sub_one]
+    simp_rw [sub_sq]
+    rw [sum_add_distrib,sum_sub_distrib,← sum_mul,← mul_sum,first_average,
+       square_average,sum_const,card_range,nsmul_eq_mul,weight_eq a 1,gap,base_first,
+       Nat.cast_succ]
+    ring
+
+end HarmGate
+
+#print axioms HarmGate.base_first
+#print axioms HarmGate.gap_energy
+#print axioms HarmGate.energy_gap
+#print axioms HarmGate.first_average
+#print axioms HarmGate.square_average
+#print axioms HarmGate.variance_split
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+def Fit (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+             ∃ c : ℝ, variance liouvilleSeq N c ≤ (N:ℝ)^(2*a-1)
+
+theorem variational (N : ℕ) :
+    IsLeast (Set.range (variance liouvilleSeq N)) (RawGate.energy 0 N) := by
+  constructor
+  · refine ⟨means liouvilleSeq 1 (N-1),?_⟩
+    rw [variance_split,energy_gap,sub_self]
+    ring
+  rintro _ ⟨c,rfl⟩
+  rw [variance_split,energy_gap]
+  exact le_add_of_nonneg_right (by positivity)
+
+theorem square_iff_fit (b : ℝ) : RawGate.SparseSquare b ↔ Fit b := by
+  constructor
+  · intro h a ha L
+    obtain ⟨N,hn,he⟩ := h a ha L
+    obtain ⟨c,hc⟩ := (variational N).1
+    exact ⟨N,hn,c,hc.le.trans he⟩
+  · intro h a ha L
+    obtain ⟨N,hn,c,hc⟩ := h a ha L
+    exact ⟨N,hn,((variational N).2 (Set.mem_range_self c)).trans hc⟩
+
+theorem RH_iff_fit : RiemannHypothesis ↔ Fit (1/2) :=
+  RawGate.RH_iff_square.trans (square_iff_fit _)
+
+theorem W_iff_fit : W ↔ Fit (1/2) :=
+  RawGate.W_iff_square.trans (square_iff_fit _)
+
+#check Fit
+#check variational
+#check W_iff_fit
+
+end HarmGate
+
+#print axioms HarmGate.variational
+#print axioms HarmGate.square_iff_fit
+#print axioms HarmGate.RH_iff_fit
+#print axioms HarmGate.W_iff_fit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+theorem row_kernel_L (d n : ℕ) : (D (d+2) (n+1) : ℝ) =
+    ∑ i ∈ range (n+1), partialL (i+1) * baseRow d (n-i) := by
+  rw [D_cast,rows,rows_kernel]
+  refine sum_congr rfl fun i _ => ?_
+  rw [partialL_D,D_cast]
+  rfl
+
+theorem row_kernel_base (d n : ℕ) : baseRow (d+2) n =
+    ∑ i ∈ range (n+1), ((i:ℝ)+1) * baseRow d (n-i) := by
+  change rows (d+1) (inc (fun _ => 1)) n = _
+  rw [rows_kernel]
+  simp [inc,pref]
+
+theorem base_tail (d k m : ℕ) :
+    ((m:ℝ)+1) * baseRow d k ≤ baseRow (d+1) (k+m) := by
+  induction m with
+  | zero =>
+    simp only [Nat.cast_zero,zero_add,one_mul,Nat.add_zero]
+    cases k with
+    | zero => rw [baseZero,baseZero]
+    | succ k =>
+      rw [baseRec]
+      exact le_add_of_nonneg_left (baseRow_pos _ _).le
+  | succ m ih =>
+    rw [Nat.add_succ,baseRec,Nat.cast_succ,add_mul]
+    exact add_le_add ih (by rw [one_mul]; exact baseRow_mono_index d (by omega))
+
+theorem cell_le (d n i : ℕ) (hi : i ∈ range (n+1)) :
+    ((i:ℝ)+1+1)*baseRow d (n-i) ≤ baseRow (d+1) (n+1) := by
+  have h := base_tail d (n-i) (i+1)
+  rw [Nat.cast_succ,show n-i+(i+1) = n+1 by have := mem_range.mp hi; omega] at h
+  exact h
+
+end HarmGate
+
+#print axioms HarmGate.row_kernel_L
+#print axioms HarmGate.row_kernel_base
+#print axioms HarmGate.base_tail
+#print axioms HarmGate.cell_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+theorem energy_shift (n : ℕ) :
+    RawGate.energy 0 (n+1) =
+      ∑ i ∈ range n, (partialL (i+1))^2 / (((i:ℝ)+1)*((i:ℝ)+1+1)) := by
+  induction n with
+  | zero => simp [RawGate.energy]
+  | succ n ih =>
+    unfold RawGate.energy at ih ⊢
+    rw [Nat.add_sub_cancel] at ih
+    rw [Nat.add_sub_cancel,sum_Icc_succ_top (by omega : 1 ≤ n+1),ih,sum_range_succ]
+    simp only [zero_mul,add_zero,sq_abs,Nat.cast_succ]
+
+def diag (i : ℕ) := ((i:ℝ)+1)*((i:ℝ)+1+1)
+
+theorem projected (d n : ℕ) :
+    (D (d+2) (n+1):ℝ)^2 ≤ RawGate.energy 0 (n+2) *
+        (baseRow (d+1) (n+1) * baseRow (d+2) n) := by
+  let u (i : ℕ) := partialL (i+1) / √(diag i)
+  let v (i : ℕ) := √(diag i) * baseRow d (n-i)
+  have hp (i) : 0 < diag i := by unfold diag; positivity
+  have he : ∑ i ∈ range (n+1), u i * v i = (D (d+2) (n+1):ℝ) := by
+    rw [row_kernel_L]
+    refine sum_congr rfl fun i _ => ?_
+    unfold u v
+    rw [← mul_assoc,div_mul_cancel₀ _ (Real.sqrt_pos.2 (hp i)).ne']
+  have hu : ∑ i ∈ range (n+1), (u i)^2 = RawGate.energy 0 (n+2) := by
+    rw [energy_shift (n+1)]
+    refine sum_congr rfl fun i _ => ?_
+    unfold u
+    rw [div_pow,Real.sq_sqrt (hp i).le]
+    rfl
+  have hv : ∑ i ∈ range (n+1), (v i)^2 ≤
+        baseRow (d+1) (n+1) * baseRow (d+2) n := by
+    rw [row_kernel_base d n,mul_sum]
+    refine sum_le_sum fun i hi => ?_
+    unfold v
+    rw [mul_pow,Real.sq_sqrt (hp i).le]
+    refine le_trans (b := (((i:ℝ)+1+1)*baseRow d (n-i)) *
+        (((i:ℝ)+1)*baseRow d (n-i))) ?_ ?_
+    · exact le_of_eq (by unfold diag; ring)
+    exact mul_le_mul_of_nonneg_right (cell_le d n i hi)
+      (mul_nonneg (by positivity) (baseRow_pos _ _).le)
+  rw [← he,← hu]
+  exact (sum_mul_sq_le_sq_mul_sq _ u v).trans
+    (mul_le_mul_of_nonneg_left hv (sum_nonneg fun _ _ => sq_nonneg _))
+
+end HarmGate
+
+#print axioms HarmGate.energy_shift
+#print axioms HarmGate.projected
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+theorem point_bound {h N : ℕ} (hh : 2 ≤ h) (hn : 0 < N) :
+    (N:ℝ) * (rise liouvilleSeq h N)^2 ≤ (h:ℝ) * RawGate.energy 0 (N+1) := by
+  rw [ratio_original hn, div_pow,← mul_div_assoc]
+  obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hn.ne'
+  obtain ⟨d,rfl⟩ := Nat.exists_eq_add_of_le' hh
+  rw [B_cast,div_le_iff₀ (pow_pos (baseRow_pos _ _) _),Nat.cast_succ]
+  have hb := base_swap (d+1) n
+  rw [← Nat.cast_succ (d+1)] at hb
+  refine (mul_le_mul_of_nonneg_left (projected d n) (by positivity : 0 ≤ (n:ℝ)+1)).trans ?_
+  apply le_of_eq
+  change ((n:ℝ)+1)*(RawGate.energy 0 (n+2) * (baseRow (d+1) (n+1)*baseRow (d+2) n)) =
+        (↑(d+2:ℕ):ℝ)*RawGate.energy 0 (n+2)*(baseRow (d+2) n)^2
+  linear_combination (RawGate.energy 0 (n+2) * baseRow (d+2) n) * hb
+
+theorem point_fit {h N : ℕ} (hh : 2 ≤ h) (hn : 0 < N) (c : ℝ) :
+    (N:ℝ) * (drop liouvilleSeq h N)^2 ≤ (h:ℝ) * variance liouvilleSeq (N+1) c := by
+  rw [← rise_eq_drop _ (by omega : 0 < h) hn]
+  exact (point_bound hh hn).trans (mul_le_mul_of_nonneg_left
+    ((variational (N+1)).2 (Set.mem_range_self c)) (Nat.cast_nonneg _))
+
+#check point_bound
+#check point_fit
+
+end HarmGate
+
+#print axioms HarmGate.point_bound
+#print axioms HarmGate.point_fit
 end RoundTwo
 end
