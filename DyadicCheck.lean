@@ -8599,7 +8599,9 @@ theorem adds.lag_add {y : ℝ} {f g : ℕ → ℝ} (h : adds y f g) (x : ℝ) (d
   induction d with
   | zero => simp only [lag,h.1,mul_zero,add_zero]
   | succ d ih =>
-    rw [lag,lag,h.2,ih]
+    rw [lag,h.2]
+    conv_rhs => lhs; rw [lag]
+    rw [ih]
     have hh : lag x f (d+1) = x * (g d + lag x g d) - y * lag x g d := by
       rw [lag] at ih
       linarith
@@ -8931,7 +8933,6 @@ theorem pair_step {t : ℝ} (ht : 0 < t) (hu : t ≤ 1) (n : ℕ) :
   unfold pairMass
   rw [half_step,rise_step n t]
   field_simp
-  ring
 
 theorem pair_total {t : ℝ} (ht : 0 < t) (hu : t ≤ 1) (N : ℕ) :
     (1/2-t) * (∑ j ∈ Finset.range (N+1), pairMass t j)
@@ -8939,7 +8940,7 @@ theorem pair_total {t : ℝ} (ht : 0 < t) (hu : t ≤ 1) (N : ℕ) :
   induction N with
   | zero =>
     norm_num [pairMass,half,rise]
-    <;> linarith
+    linarith
   | succ N ih =>
     rw [Finset.sum_range_succ _ (N+1),mul_add,Nat.cast_succ]
     have h := pair_step ht hu (N+1)
@@ -8962,25 +8963,25 @@ open scoped Topology
 
 namespace NewtonGate
 
-def slope : ℝ := 1999/2000
+def testSlope : ℝ := 1999/2000
 
-theorem slope_range : 0 < slope ∧ slope < 1 := by norm_num [slope]
+theorem slope_range : 0 < testSlope ∧ testSlope < 1 := by norm_num [testSlope]
 
 theorem pair_compensate (n : ℕ) :
-    960 * (∑ j ∈ Finset.range (n+1), pairMass (1-slope) j) ≤ 961 := by
-  have ht : 0 < 1-slope := by norm_num [slope]
-  have h := pair_total ht (by norm_num [slope]) n
-  have hh : 0 ≤ ((n:ℝ)+2) * pairMass (1-slope) (n+1) :=
+    960 * (∑ j ∈ Finset.range (n+1), pairMass (1-testSlope) j) ≤ 961 := by
+  have ht : 0 < 1-testSlope := by norm_num [testSlope]
+  have h := pair_total ht (by norm_num [testSlope]) n
+  have hh : 0 ≤ ((n:ℝ)+2) * pairMass (1-testSlope) (n+1) :=
     mul_nonneg (by positivity) (pair_nonneg ht _)
-  unfold slope at *
+  unfold testSlope at *
   linarith
 
-theorem tally_item {n d : ℕ} (hd : bill slope 0 (n+1) ≤ (d:ℝ)+1)
+theorem tally_item {n d : ℕ} (hd : bill testSlope 0 (n+1) ≤ (d:ℝ)+1)
     (j : ℕ) (hj : j ∈ Finset.range (n+1)) :
-    ((if j = 0 then (961:ℝ) else 0)-960*pairMass (1-slope) j)
-       * seriesRow slope 0 (n+1) (d+1) ≤
-          level 0 j * seriesRow slope j (n+1) (d+1) := by
-  have h0 : 0 ≤ seriesRow slope 0 (n+1) (d+1) := tally_nonneg slope_range.1.le _ _ _
+    ((if j = 0 then (961:ℝ) else 0)-960*pairMass (1-testSlope) j)
+       * seriesRow testSlope 0 (n+1) (d+1) ≤
+          level 0 j * seriesRow testSlope j (n+1) (d+1) := by
+  have h0 : 0 ≤ seriesRow testSlope 0 (n+1) (d+1) := tally_nonneg slope_range.1.le _ _ _
   by_cases hz : j = 0
   · subst j
     have hb := base_level_bound 0
@@ -8988,13 +8989,13 @@ theorem tally_item {n d : ℕ} (hd : bill slope 0 (n+1) ≤ (d:ℝ)+1)
     norm_num [pairMass,half,rise] at hb ⊢
     linarith
   rw [if_neg hz,zero_sub,pairMass]
-  have hi : 0 ≤ seriesRow slope j (n+1) (d+1) := tally_nonneg slope_range.1.le _ _ _
+  have hi : 0 ≤ seriesRow testSlope j (n+1) (d+1) := tally_nonneg slope_range.1.le _ _ _
   have hc := tally_compare slope_range.1.le slope_range.2 hd (mem_range.mp hj).le
   have hp := half_pos j
   linarith [mul_le_mul_of_nonneg_right (lower_half (Nat.pos_of_ne_zero hz)) hi,
     mul_le_mul_of_nonneg_left hc (by positivity : 0 ≤ 960 * half j)]
 
-theorem tally_positive {n d : ℕ} (hd : bill slope 0 (n+1) ≤ (d:ℝ)+1) :
+theorem tally_positive {n d : ℕ} (hd : bill testSlope 0 (n+1) ≤ (d:ℝ)+1) :
     0 ≤ level (d+2) n := by
   have h := sum_le_sum (tally_item hd)
   rw [tally_zero,← Finset.sum_mul,Finset.sum_sub_distrib,← Finset.mul_sum] at h
@@ -9016,7 +9017,7 @@ theorem better_pass {N d : ℕ}
   intro n hn
   apply tally_positive
   refine (bill_bound slope_range.1.le slope_range.2 hn).trans ?_
-  unfold slope
+  unfold testSlope
   norm_num
   linarith
 
