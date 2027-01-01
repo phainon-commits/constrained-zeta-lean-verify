@@ -47,6 +47,7 @@ import Mathlib.Analysis.Complex.LocallyUniformLimit
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 import Mathlib.Analysis.Complex.TaylorSeries
 import Mathlib.Analysis.Analytic.IsolatedZeros
+import Mathlib.Analysis.SpecialFunctions.Complex.LogDeriv
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4461,7 +4462,7 @@ theorem total_analytic {a : ℕ → ℝ} {r : ℝ} (hr : 0 < r)
   let U := {w : ℂ | w.re < b} ∩ {w : ℂ | ‖w‖ < R}
   have ho : IsOpen U := (isOpen_lt continuous_re continuous_const).inter
     (isOpen_lt continuous_norm continuous_const)
-  have hm : z ∈ U := ⟨hb, lt_add_one _⟩
+  have hm : z ∈ U := ⟨hb, lt_add_one ‖z‖⟩
   have hd : DifferentiableOn ℂ (total a) U := by
     refine Complex.differentiableOn_tsum_of_summable_norm
       (f := fun n w => (a n:ℂ)*poly n w) ((ha t hp ht').norm.mul_left C)
@@ -4476,5 +4477,203 @@ end NewtonGate
 
 #print axioms NewtonGate.rect_bound
 #print axioms NewtonGate.total_analytic
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def point (z : ℂ) := 2-2*z
+def target (z : ℂ) := (3/4-z) / 2 * regularZeta (point z)
+def data (x : ℝ) := -(Real.log (3/4-x) + Real.log (1/2-x) +
+    Real.log (riemannZeta ((2-2*x:ℝ):ℂ)).re)
+def sheet (z : ℂ) := -(log (3/4-z) + log (point z / 2) +
+    log (regularZeta (point z) / point z))
+
+theorem point_re (z : ℂ) : (point z).re = 2-2*z.re := by
+  simp [point, mul_re]
+
+theorem target_diff {z : ℂ} (hz : z.re < 3/4) : DifferentiableAt ℂ target z := by
+  have hp : point z ≠ 0 := ne_zero_of_re_pos (by rw [point_re]; linarith)
+  unfold target
+  exact (by fun_prop : DifferentiableAt ℂ (fun w : ℂ => (3/4-w)/2) z).mul
+    ((regularZeta_diff hp).comp z (by unfold point; fun_prop : DifferentiableAt ℂ point z))
+
+theorem sheet_diff {z : ℂ} (hz : ‖z-1/2‖ < 1/4) :
+    DifferentiableAt ℂ sheet z := by
+  have hpt : ‖point z - 1‖ < 1/2 := by
+    rw [show point z - 1 = -2*(z-1/2) by unfold point; ring,
+      norm_mul, norm_neg, Complex.norm_ofNat]
+    linarith
+  have hb : (1:ℝ)/2 < (point z).re := by
+    have h : (1-point z).re < 1/2 := (re_le_norm _).trans_lt (by rwa [norm_sub_rev])
+    rw [sub_re, one_re] at h
+    linarith
+  have hp : point z ≠ 0 := ne_zero_of_re_pos (by linarith)
+  have ha : 3/4-z ∈ slitPlane := by
+    apply mem_slitPlane_iff.mpr
+    left
+    rw [point_re] at hb
+    norm_num [sub_re]
+    linarith
+  have hd : point z / 2 ∈ slitPlane := by
+    apply mem_slitPlane_iff.mpr
+    left
+    simp only [div_ofNat_re]
+    linarith
+  have he : regularZeta (point z) / point z ∈ slitPlane := by
+    rw [regularZeta_formula (by linarith : 0 < (point z).re), mul_assoc,
+      ← mul_one_sub, mul_div_cancel_left₀ _ hp, sub_eq_add_neg]
+    refine mem_slitPlane_of_norm_lt_one ?_
+    rw [norm_neg, norm_mul]
+    nlinarith [fracMellin_bound hb.le, norm_nonneg (point z - 1)]
+  have hpd : DifferentiableAt ℂ point z := by unfold point; fun_prop
+  have hq : DifferentiableAt ℂ (fun w => regularZeta (point w) / point w) z :=
+    ((regularZeta_diff hp).comp z hpd).div hpd hp
+  exact ((((by fun_prop : DifferentiableAt ℂ (fun w : ℂ => 3/4-w) z).clog ha).add
+    ((hpd.div_const 2).clog hd)).add (hq.clog he)).neg
+
+theorem point_real (x : ℝ) : point x = ((2-2*x:ℝ):ℂ) := by simp [point]
+
+theorem regular_real {x : ℝ} (hx : x < 1/2) :
+    regularZeta (point x) =
+      (((2-2*x-1) * (riemannZeta ((2-2*x:ℝ):ℂ)).re : ℝ) : ℂ) := by
+  have hs : 1 < 2-2*x := by linarith
+  rw [point_real, regularZeta_eq (ofReal_ne_zero.mpr (by linarith))
+    (by exact_mod_cast hs.ne'), ofReal_mul, ofReal_sub, ofReal_one]
+  congr 1
+  exact (eq_re_of_ofReal_le (riemannZeta_pos_of_one_lt hs).le)
+
+theorem sheet_real {x : ℝ} (hx : x < 1/2) :
+    sheet x = (data x : ℂ) := by
+  have hs : 1 < 2-2*x := by linarith
+  have hz := riemannZeta_re_pos_of_one_lt hs
+  rw [sheet, regular_real hx, point_real,
+    show (3/4:ℂ)-x = ((3/4-x:ℝ):ℂ) by simp,
+    show ((2-2*x:ℝ):ℂ)/2 = (((2-2*x)/2:ℝ):ℂ) by simp, ← ofReal_div,
+    ← ofReal_log (by linarith : 0 ≤ 3/4-x),
+    ← ofReal_log (by linarith : 0 ≤ (2-2*x)/2),
+    ← ofReal_log (div_nonneg (mul_nonneg (sub_nonneg.mpr hs.le) hz.le) (by linarith)),
+    ← ofReal_add, ← ofReal_add, ← ofReal_neg]
+  unfold data
+  apply congrArg (fun y : ℝ => ((-y:ℝ):ℂ))
+  rw [add_assoc, ← Real.log_mul (by linarith : (2-2*x)/2 ≠ 0)
+    (by exact div_ne_zero (mul_ne_zero (by linarith) hz.ne') (by linarith)),
+    ← Real.log_mul (by linarith : 1/2-x ≠ 0) hz.ne']
+  have h : 2-2*x ≠ 0 := by linarith
+  field_simp
+  <;> ring
+
+theorem target_real {x : ℝ} (hx : x < 1/2) :
+    target x * exp (data x : ℂ) = 1 := by
+  have hs : 1 < 2-2*x := by linarith
+  have hz := riemannZeta_re_pos_of_one_lt hs
+  rw [target, regular_real hx, ← ofReal_exp, data, Real.exp_neg, Real.exp_add,
+    Real.exp_add, Real.exp_log (by linarith : 0 < 3/4-x),
+    Real.exp_log (by linarith : 0 < 1/2-x), Real.exp_log hz]
+  have h : ((3/4-x)*(1/2-x)*(riemannZeta ((2-2*x:ℝ):ℂ)).re) ≠ 0 :=
+    mul_ne_zero (mul_ne_zero (by linarith) (by linarith)) hz.ne'
+  have hm : (3/4-(x:ℂ))/2 *
+      (((2-2*x-1) * (riemannZeta ((2-2*x:ℝ):ℂ)).re : ℝ) : ℂ) =
+      (((3/4-x)*(1/2-x)*(riemannZeta ((2-2*x:ℝ):ℂ)).re : ℝ) : ℂ) := by
+    push_cast
+    ring
+  rw [hm, ofReal_inv, mul_inv_cancel₀ (ofReal_ne_zero.mpr h)]
+
+end NewtonGate
+
+#print axioms NewtonGate.target_diff
+#print axioms NewtonGate.sheet_diff
+#print axioms NewtonGate.sheet_real
+#print axioms NewtonGate.target_real
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def interpolates (a : ℕ → ℝ) : Prop :=
+  ∀ x : ℝ, 0 < x → x < 1/2 → HasSum (fun n => a n * rise n x) (data x)
+
+theorem total_data {a : ℕ → ℝ} (he : interpolates a) {x : ℝ} (hx : 0 < x)
+    (hx' : x < 1/2) : total a x = (data x : ℂ) := by
+  have h := Complex.hasSum_ofReal.mpr (he x hx hx')
+  simp only [ofReal_mul, ← poly_real] at h
+  exact h.tsum_eq
+
+theorem full_sum {a : ℕ → ℝ} (he : interpolates a)
+    (hp : ∀ᶠ n in atTop, 0 ≤ a n)
+    (t : ℝ) (ht : 0 < t) (ht' : t < 3/4) : Summable (fun n => a n * rise n t) := by
+  rcases lt_or_ge t (1/2) with h|h
+  · exact (he t ht h).summable
+  obtain ⟨N,hN⟩ := eventually_atTop.mp hp
+  obtain ⟨c,hc,hc'⟩ := exists_between (by linarith : (t+1/4)/2 < 1/2)
+  obtain ⟨u,hu,hu'⟩ := exists_between hc'
+  refine extend_sum hN (by linarith : 0 < c) hu (he u (by linarith) hu').summable
+    (G := sheet) (r := c-1/4) ?_ ?_ (by linarith) (by linarith)
+  · intro z hz
+    apply DifferentiableAt.differentiableWithinAt
+    apply sheet_diff
+    have hd : ‖(c:ℂ)-1/2‖ = 1/2-c := by
+      rw [show (c:ℂ)-1/2 = ((c-1/2:ℝ):ℂ) by simp, norm_real, Real.norm_eq_abs,
+        abs_of_neg (by linarith : c-1/2 < 0)]
+      ring
+    rw [mem_ball, dist_eq_norm] at hz
+    refine (norm_sub_le_norm_sub_add_norm_sub z (c:ℂ) (1/2)).trans_lt ?_
+    linarith
+  · filter_upwards [lt_mem_nhds (by linarith : 0 < c), gt_mem_nhds hc'] with x hx hx'
+    rw [total_data he hx hx', sheet_real hx']
+
+theorem identity {a : ℕ → ℝ} (he : interpolates a)
+    (hp : ∀ᶠ n in atTop, 0 ≤ a n) {z : ℂ} (hz : z.re < 3/4) :
+    target z * Complex.exp (total a z) = 1 := by
+  let U := {w : ℂ | w.re < 3/4}
+  let f := fun w => target w * Complex.exp (total a w)
+  have hU : IsOpen U := isOpen_lt continuous_re continuous_const
+  have hd : AnalyticOnNhd ℂ target U :=
+    DifferentiableOn.analyticOnNhd
+      (fun _ hw => (target_diff hw).differentiableWithinAt) hU
+  have ha : AnalyticOnNhd ℂ (total a) U :=
+    total_analytic (by norm_num) (full_sum he hp)
+  have hf : AnalyticOnNhd ℂ f U := fun w hw => (hd w hw).mul (ha w hw).cexp
+  have hm : ((1/4:ℝ):ℂ) ∈ U := by
+    change (((1/4:ℝ):ℂ)).re < 3/4
+    norm_num
+  refine hf.eqOn_of_preconnected_of_eventuallyEq
+    (g := fun _ => 1) analyticOnNhd_const (convex_halfSpace_re_lt _).isPreconnected
+    hm (near_real (hf _ hm) analyticAt_const ?_) (show z ∈ U from hz)
+  filter_upwards [lt_mem_nhds (by norm_num : (0:ℝ) < 1/4),
+    gt_mem_nhds (by norm_num : (1/4:ℝ) < 1/2)] with x hx hx'
+  unfold f
+  rw [total_data he hx hx', target_real hx']
+
+theorem RH_of_interpolates {a : ℕ → ℝ} (he : interpolates a)
+    (hp : ∀ᶠ n in atTop, 0 ≤ a n) : RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs h0
+  have h1 : s ≠ 1 := by
+    rintro rfl
+    exact riemannZeta_ne_zero_of_one_le_re (by simp) h0
+  have hz : (1-s/2).re < 3/4 := by rw [sub_re, one_re, div_ofNat_re]; linarith
+  have hh := identity he hp hz
+  rw [target, show point (1-s/2) = s by unfold point; ring,
+    regularZeta_eq (ne_zero_of_re_pos (by linarith)) h1, h0] at hh
+  simp at hh
+
+#check RH_of_interpolates
+
+end NewtonGate
+
+#print axioms NewtonGate.full_sum
+#print axioms NewtonGate.identity
+#print axioms NewtonGate.RH_of_interpolates
 end RoundTwo
 end
