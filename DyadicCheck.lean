@@ -19882,8 +19882,10 @@ def base (x v : ℝ) := (27/x^3) * (1/v^2)
 
 theorem base_int {x : ℝ} (hx : 0 < x) :
     IntegrableOn (base x) (Ioi x) := by
-  have h := (integrableOn_Ioi_rpow_of_lt (by norm_num : -(2:ℝ) < -1) hx).const_mul (27/x^3)
+  have h : IntegrableOn (fun v : ℝ => 27/x^3*v^(-(2:ℝ))) (Ioi x) :=
+    (integrableOn_Ioi_rpow_of_lt (by norm_num : -(2:ℝ) < -1) hx).const_mul (27/x^3)
   exact h.congr_fun (fun v hv => by
+    change 27/x^3*v^(-(2:ℝ)) = base x v
     rw [base,Real.rpow_neg (hx.trans hv).le,Real.rpow_two,one_div]) measurableSet_Ioi
 
 def Good (x : ℝ) (f : ℕ → ℝ → ℝ) : Prop :=
@@ -19891,7 +19893,7 @@ def Good (x : ℝ) (f : ℕ → ℝ → ℝ) : Prop :=
     ∀ v : ℝ, x < v → ‖f n v‖ ≤ 1/(n:ℝ)^2 * base x v
 
 theorem F_shrink {n : ℕ} (hn : 1 ≤ n) {x v : ℝ} (hx : 0 < x) (hv : n*x ≤ v) :
-    |F v|*(n:ℝ) ≤ 1/(n:ℝ)^2*(27/x^3) := by
+    |F v| * (n:ℝ) ≤ 1/(n:ℝ)^2*(27/x^3) := by
   have hn' : 1 ≤ (n:ℝ) := by exact_mod_cast hn
   have hp : 0 < (n:ℝ) := by linarith
   have h0 := mul_pos hp hx
@@ -20064,6 +20066,7 @@ theorem square_int {x : ℝ} (hx : 0 < x) :
     IntegrableOn (fun v : ℝ => 1/v^2) (Ioi x) := by
   apply (integrableOn_Ioi_rpow_of_lt (by norm_num : -(2:ℝ) < -1) hx).congr_fun _ measurableSet_Ioi
   intro v hv
+  change v^(-(2:ℝ)) = 1/v^2
   rw [Real.rpow_neg (hx.trans hv).le,Real.rpow_two,one_div]
 
 theorem square_total {x : ℝ} (hx : 0 < x) :
@@ -20071,6 +20074,7 @@ theorem square_total {x : ℝ} (hx : 0 < x) :
   have he : (∫ v in Ioi x, (1:ℝ)/v^2) = ∫ v in Ioi x, v^(-(2:ℝ)) := by
     apply setIntegral_congr_fun measurableSet_Ioi
     intro v hv
+    change 1/v^2 = v^(-(2:ℝ))
     rw [Real.rpow_neg (hx.trans hv).le,Real.rpow_two,one_div]
   rw [he,integral_Ioi_rpow_of_lt (by norm_num) hx,show -(2:ℝ)+1 = -1 by norm_num,
     Real.rpow_neg_one]
@@ -20102,7 +20106,7 @@ theorem wash_int {x : ℝ} (hx : 0 < x) : IntegrableOn (wash x) (Ioi x) := by
   have h2 : tooth (v/x) ≤ 5 := by
     have hm : 4/(v/x) ≤ 4 := div_le_self (by norm_num) h1
     linarith [(abs_le.mp hu).2]
-  rw [wash, Real.norm_eq_abs,abs_div,abs_mul,abs_of_nonneg hl,abs_of_nonneg (sq_nonneg _),
+  rw [wash, Real.norm_eq_abs,abs_div,abs_mul,abs_of_nonneg hl,abs_of_nonneg (sq_nonneg v),
     ← div_eq_mul_one_div]
   exact div_le_div_of_nonneg_right
     (mul_le_mul ((F_envelope hp).trans (one_div_le_one_div_of_le hx h.le)) h2 hl (by positivity))
@@ -20138,7 +20142,7 @@ theorem test_bound {a x : ℝ} (ha : 1/2 < a) (hb : a < 1) (hx : 0 < x) :
     have hh := (oscill_bound ha hb hp).trans (mul_le_mul_of_nonneg_left
       (Real.rpow_le_rpow_of_nonpos hx h.le (show -a ≤ 0 by linarith)) (by positivity))
     unfold raw g
-    rw [Real.norm_eq_abs,abs_div,abs_mul,abs_of_nonneg hl,abs_of_nonneg (sq_nonneg _),
+    rw [Real.norm_eq_abs,abs_div,abs_mul,abs_of_nonneg hl,abs_of_nonneg (sq_nonneg u),
       ← div_eq_mul_one_div]
     exact div_le_div_of_nonneg_right
       ((mul_le_of_le_one_right (abs_nonneg _) hu').trans hh) (sq_nonneg _)
@@ -20163,7 +20167,7 @@ theorem wash_sub {x t v : ℝ} (hx : 0 < x) (hxt : x ≤ t) (hv : t ≤ v)
     rw [show 8*t/v=4*t/v+4*t/v by ring]
     linarith
   rw [wash,wash,← sub_div,← mul_sub,Real.norm_eq_abs,abs_div,abs_mul,
-    abs_of_nonneg (sq_nonneg _),← div_eq_mul_one_div]
+    abs_of_nonneg (sq_nonneg v),← div_eq_mul_one_div]
   apply div_le_div_of_nonneg_right _ (sq_nonneg _)
   refine (mul_le_mul hf hh (abs_nonneg _) (by positivity)).trans ?_
   exact le_of_eq (by field_simp; ring)
@@ -20281,7 +20285,7 @@ theorem local_large {x t A : ℝ} (hx : 0 < x) (hxt : 32*x ≤ t) (hA : 0 < A)
   have ht : 0 < t := hx'.trans_le hxt
   have hle : x ≤ 32*x := by linarith
   have hi : IntegrableOn (fun v : ℝ => |wash x v|) (Ioc x t) :=
-    (wash_int hx).abs.mono_set Ioc_subset_Ioi_self
+    ((wash_int hx).mono_set Ioc_subset_Ioi_self).abs
   have hm : Ioc (32*x) t ⊆ Ioc x t := Set.Ioc_subset_Ioc_left hle
   have hh : IntegrableOn (fun v : ℝ => 1/v) (Ioc (32*x) t) := by
     have hc : ContinuousOn (fun v : ℝ => 1/v) (Set.Icc (32*x) t) :=
@@ -20430,5 +20434,164 @@ end WaveGate
 #print axioms WaveGate.scale_top
 #print axioms WaveGate.lower_size
 #print axioms WaveGate.upper_size
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+def MinusPair (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → a < 1 → ∃ K : ℝ, 0 < K ∧ ∀ n : ℕ,
+    -addPair n ≤ (K * (n:ℝ)^a)^2 * ((n:ℝ)+1)
+
+theorem short_side {a K x t : ℝ} (ha : 1/2 < a) (hb : a < 1) (hk : 0 < K)
+    (hf : ∀ n : ℕ, -addPair n ≤ (K*(n:ℝ)^a)^2*((n:ℝ)+1))
+    (hx : 0 < x) (ht : t = width*x) (ht' : t ≤ 1) :
+    size t ≤ (32*K + 3*mass a)*x^(-a)*(1/x) := by
+  have ha' : 0 < a := by linarith
+  have hxt : x ≤ t := by
+    rw [ht]
+    exact le_mul_of_one_le_left hx.le (by linarith [width_base])
+  have hp := hx.trans_le hxt
+  let B := 4*K*x^(-a)*scale (x/2)
+  have hB : 0 < B := mul_pos (by positivity) (scale_pos (half_pos hx))
+  have hm := mass_zero a
+  rcases le_or_gt (size t) (2*B) with h|h
+  · have hs : scale (x/2) ≤ 4/x := by
+      rw [le_div_iff₀ hx]
+      linarith [scale_top (half_pos hx) (by linarith)]
+    calc
+      _ ≤ 2*(4*K*x^(-a)*(4/x)) := h.trans
+        (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hs (by positivity)) (by norm_num))
+      _ = (32*K)*x^(-a)*(1/x) := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right
+        (by linarith) (by positivity)) (by positivity)
+  have hA : 0 < size t := by linarith
+  have hl (v : ℝ) (h1 : x ≤ v) (h2 : v ≤ t) : size t * v/4 ≤ |F v| := by
+    have hv := hx.trans_le h1
+    have hh : size t ^ 2 - size v ^ 2 ≤ B^2 := size_growth hx h1 h2 ha' hb hk hf
+    have hu : size t ≤ 2*size v := by
+      nlinarith [size_pos hv]
+    linarith [mul_le_mul_of_nonneg_right hu hv.le,upper_size hv (h2.trans ht')]
+  have hu (v : ℝ) (h1 : t ≤ v) : |F v| ≤ 2 * size t * v := by
+    have hv := hp.trans_le h1
+    have hh : size v ^ 2 - size t ^ 2 ≤ B^2 := size_growth hx hxt h1 ha' hb hk hf
+    have hg : size v ≤ 2*size t := by nlinarith [size_pos hv]
+    exact (lower_size hv).trans (mul_le_mul_of_nonneg_right hg hv.le)
+  refine (cone_bound hx ht hA hl hu ha hb).trans ?_
+  exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right
+    (by linarith) (by positivity)) (by positivity)
+
+end WaveGate
+
+#print axioms WaveGate.short_side
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem abs_of_minus {a K : ℝ} (ha : 1/2 < a) (hb : a < 1) (hk : 0 < K)
+    (hf : ∀ n : ℕ, -addPair n ≤ (K*(n:ℝ)^a)^2*((n:ℝ)+1)) :
+    ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → |F t| ≤ C*t^(-a) := by
+  have hm := mass_zero a
+  have hw := width_pos
+  let C := (32*K + 3*mass a)*width^a*width
+  have hc : 0 < C := by unfold C; positivity
+  refine ⟨C+1,by positivity,fun t ht => ?_⟩
+  rcases le_total t 1 with h|h
+  · have he : t = width * (t/width) := by field_simp
+    have hu := short_side ha hb hk hf (div_pos ht hw) he h
+    calc
+      _ ≤ size t*t := lower_size ht
+      _ ≤ (32*K + 3*mass a)*(t/width)^(-a)*(1/(t/width))*t :=
+        mul_le_mul_of_nonneg_right hu ht.le
+      _ = C*t^(-a) := by
+        unfold C
+        rw [Real.div_rpow ht.le hw.le, Real.rpow_neg hw.le]
+        field_simp
+      _ ≤ _ := mul_le_mul_of_nonneg_right (by linarith) (by positivity)
+  · refine (F_envelope ht).trans ?_
+    rw [one_div,← Real.rpow_neg_one]
+    exact (Real.rpow_le_rpow_of_exponent_le h (by linarith : -1 ≤ -a)).trans
+      (le_mul_of_one_le_left (by positivity) (by linarith))
+
+theorem right_of_minus {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) (h : MinusPair b) :
+    RightFree b := by
+  intro s hs
+  obtain ⟨a,ha,hq⟩ := exists_between (lt_min hs hb')
+  have h1 := hq.trans_le (min_le_right _ _)
+  have h2 := hq.trans_le (min_le_left _ _)
+  obtain ⟨K,hK,hf⟩ := h a ha h1
+  obtain ⟨C,hC,hg⟩ := abs_of_minus (hb.trans_lt ha) h1 hK hf
+  have hv : VEstimate (1-a) := by
+    apply V_of_one_sided (by linarith) (by linarith) hC
+    intro t ht
+    rw [show 1-a-1 = -a by ring]
+    exact (le_abs_self _).trans (hg t ht)
+  exact right_of_V (by linarith) (by linarith) hv s (by linarith)
+
+end WaveGate
+
+#print axioms WaveGate.abs_of_minus
+#print axioms WaveGate.right_of_minus
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem minus_of_prefix {b : ℝ} (hb : 1/2 ≤ b)
+    (h : PrefixPower (fun n => liouville n) b) : MinusPair b := by
+  intro a ha _
+  obtain ⟨K,hK,hf⟩ := h a ha
+  have hp : 0 < a := by linarith
+  refine ⟨K*(2:ℝ)^a,by positivity,fun n => ?_⟩
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp [addPair,partialL_zero,Real.zero_rpow hp.ne']
+  have hx : 1 ≤ (n:ℝ) := by exact_mod_cast (show 1 ≤ n by omega)
+  have he (i : ℕ) (hi : i ≤ n) : |partialL i| ≤ K*(2:ℝ)^a*(n:ℝ)^a := by
+    rw [partialL_range,mul_assoc,← Real.mul_rpow (by norm_num) (Nat.cast_nonneg n)]
+    have hi' : (i:ℝ) ≤ n := Nat.cast_le.mpr hi
+    exact (hf i).trans (mul_le_mul_of_nonneg_left
+       (Real.rpow_le_rpow (by positivity) (by linarith) hp.le) hK.le)
+  rw [addPair,← sum_neg_distrib]
+  calc
+    _ ≤ ∑ _i ∈ range (n+1), (K*(2:ℝ)^a*(n:ℝ)^a)^2 := by
+      refine sum_le_sum fun i hi => ?_
+      refine (le_abs_self _).trans ?_
+      rw [abs_neg,abs_mul,sq]
+      exact mul_le_mul (he i (Nat.le_of_lt_succ (mem_range.mp hi))) (he _ (Nat.sub_le _ _))
+        (abs_nonneg _) (by positivity)
+    _ = _ := by rw [sum_const,card_range,nsmul_eq_mul,Nat.cast_succ,mul_comm]
+
+theorem right_iff_minus {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ MinusPair b :=
+  ⟨fun h => minus_of_prefix hb (liouville_power hb hb' h),right_of_minus hb hb'⟩
+
+theorem RH_iff_minus : RiemannHypothesis ↔ MinusPair (1/2) :=
+  ⟨fun h => (right_iff_minus le_rfl (by norm_num)).mp (right_of_RH h),
+    fun h => RH_of_right (right_of_minus le_rfl (by norm_num) h)⟩
+
+theorem W_iff_minus : W ↔ MinusPair (1/2) := W_iff_RH.trans RH_iff_minus
+
+#check MinusPair
+#check W_iff_minus
+
+end WaveGate
+
+#print axioms WaveGate.minus_of_prefix
+#print axioms WaveGate.right_iff_minus
+#print axioms WaveGate.RH_iff_minus
+#print axioms WaveGate.W_iff_minus
 end RoundTwo
 end
