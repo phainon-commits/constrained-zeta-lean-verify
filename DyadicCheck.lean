@@ -17462,7 +17462,7 @@ def row (h n : ℕ) : ℝ := D h n
 
 theorem row_add (h n H : ℕ) :
     row (h+1) (n+H) - row (h+1) n = ∑ i ∈ range H, row h (n+i+1) := by
-  simp only [row, D, Int.cast_sum, sum_range_add, add_sub_cancel_left]
+  simp only [row, D, Int.cast_sum, Int.cast_add, sum_range_add, add_sub_cancel_left]
 
 def leap (H : ℕ) (f : ℕ → ℝ) : ℕ → ℕ → ℝ
   | 0, n => f n
@@ -17475,7 +17475,7 @@ theorem leap_step (H h d n : ℕ) :
   | succ d ih =>
     rw [leap,ih,ih,← sum_sub_distrib]
     refine sum_congr rfl fun i _ => ?_
-    rw [leap H (row h) (d+1),show n+H+i+1 = n+i+1+H by omega]
+    rw [show n+H+i+1 = n+i+1+H by omega,leap]
 
 theorem leap_upper (H : ℕ) (f : ℕ → ℝ) (d n : ℕ) {A : ℝ}
     (h : ∀ m, n ≤ m → m ≤ n+d*H → |f m| ≤ A) :
@@ -17704,7 +17704,6 @@ theorem loss {c x : ℝ} (hc : phaseWidth ≤ c) (W : Band c)
     _ = price/x^175 := by
       unfold price
       field_simp
-      <;> ring
     _ ≤ _ := div_le_div_of_nonneg_left price_pos.le (by positivity)
       (pow_le_pow_right₀ hx (by norm_num : 174 ≤ 175))
 
@@ -17729,7 +17728,6 @@ theorem row_174 {c x : ℝ} (hc : phaseWidth ≤ c) (W : Band c)
   have hh' : |row 174 (n+1)| ≤
       zoneOuter W * (174:ℝ)^2 * (173/x^348) * baseRow 174 n := by
     rw [row, D_cast]
-    change |rows 174 liouvilleSeq n| ≤ _
     simpa only [zoneOuter, Nat.cast_ofNat, show (173:ℝ)+1 = 174 by norm_num] using hh
   exact hh'.trans ((mul_le_mul (loss hc W hx hl) (base_simple 174 n)
     (baseRow_pos _ _).le (div_nonneg price_pos.le (by positivity))).trans_eq (by
@@ -17764,5 +17762,613 @@ end FlatRate
 #print axioms FlatRate.loss
 #print axioms FlatRate.row_174
 #print axioms FlatRate.first_from_band
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Moment
+
+namespace FlatRate
+
+def tax (U : ℝ) := 348 * 20 * (696*sizeConst) * (64*U) / phaseWidth
+
+theorem tax_pos {U : ℝ} (hU : 1 ≤ U) : 0 < tax U := by
+  have hp := phaseWidth_pos
+  have hS : 0 < sizeConst := by linarith [sizeConst_ge]
+  have hu := zero_lt_one.trans_le hU
+  unfold tax
+  positivity
+
+theorem size_pow {x : ℝ} (hx : 1 ≤ x) :
+    logSize (x^348) ≤ 696*sizeConst*(1+Real.log x) := by
+  have hs : 0 < sizeConst := by linarith [sizeConst_ge]
+  refine (logSize_refine (one_le_pow₀ hx : 1 ≤ x^348)).trans ?_
+  rw [Real.log_pow]
+  norm_num
+  linarith only [hs]
+
+theorem enough_width {K : ℕ} {U x L : ℝ}
+    (hU : 1 ≤ U) (hx : 1 ≤ x) (hh : 1 ≤ Real.log x)
+    (hl : 1+Real.log x ≤ 64*U*K*scale x)
+    (hn : tax U * (Real.log x * scale x) ≤ L) :
+    348 * Real.log x ≤ L * (width (phaseWidth*K) (x^348) / 20) := by
+  have hS : 0 < sizeConst := by linarith [sizeConst_ge]
+  have h1 := zero_lt_one.trans_le hh
+  have hp := phaseWidth_pos
+  have he : 0 < logSize (x^348) :=
+    zero_lt_one.trans_le (logSize_one (by positivity))
+  have hb := (size_pow hx).trans (mul_le_mul_of_nonneg_left hl (by positivity))
+  unfold tax at hn
+  rw [div_mul_eq_mul_div,div_le_iff₀ hp] at hn
+  have ht := mul_le_mul_of_nonneg_right hn (Nat.cast_nonneg (α := ℝ) K)
+  rw [width,← mul_div_assoc,← mul_div_assoc,le_div_iff₀ (by norm_num : (0:ℝ) < 20),
+    le_div_iff₀ he]
+  linarith only [mul_le_mul_of_nonneg_left hb
+    (show 0 ≤ 348*Real.log x*20 by positivity),ht]
+
+theorem band_control {U : ℝ} (hu : 1 ≤ U)
+    (hw : ∀ k : ℕ, ∀ T : ℝ, startHeight U (2^k) ≤ T →
+      WideAt (phaseWidth*(↑(2^k:ℕ):ℝ)) T)
+    {x : ℝ} (hx : 1 ≤ x) (hl : U ≤ Real.log x) (hz : 1 ≤ Real.log (Real.log x))
+    {n : ℕ} (hn : (173:ℝ)^2 ≤ n) (ht : x^348 ≤ (n:ℝ))
+    (he : tax U * (Real.log x * scale x) ≤ Real.log n) :
+    |(D 1 n:ℝ)| ≤ cost 173 price * ((n:ℝ)/x) := by
+  obtain ⟨k,hk,hr,hs⟩ := select_scale hu hl
+  let W : Band (phaseWidth*↑((2:ℕ)^k)) := ⟨startHeight U (2^k),(Real.exp_pos _).le,hw k⟩
+  have hc : phaseWidth ≤ phaseWidth*↑((2:ℕ)^k) :=
+    le_mul_of_one_le_right phaseWidth_pos.le (by exact_mod_cast hk)
+  exact first_from_band hc W hx
+    ((Real.le_log_iff_exp_le (zero_lt_one.trans_le hx)).mp hr) hn ht
+    (enough_width hu hx (hu.trans hl) (scale_ineq hu (hu.trans hl) hz hs) he)
+
+end FlatRate
+
+#print axioms FlatRate.tax_pos
+#print axioms FlatRate.size_pow
+#print axioms FlatRate.enough_width
+#print axioms FlatRate.band_control
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Moment
+
+namespace FlatRate
+
+def gain (L : ℝ) := (L^3 / Real.log L)^(1/5:ℝ)
+
+theorem gain_five {L : ℝ} (hl : 1 ≤ L) (hw : 1 ≤ Real.log L) :
+    gain L ^ 5 = L^3 / Real.log L := by
+  have hp := zero_lt_one.trans_le hl
+  have hq := zero_lt_one.trans_le hw
+  rw [gain,← Real.rpow_mul_natCast (by positivity)]
+  norm_num
+
+theorem gain_le {L : ℝ} (hl : 1 ≤ L) (hw : 1 ≤ Real.log L) :
+    gain L ≤ L := by
+  have hp := zero_lt_one.trans_le hl
+  have hq := zero_lt_one.trans_le hw
+  have hg : 0 ≤ gain L := by unfold gain; positivity
+  apply (pow_le_pow_iff_left₀ hg hp.le (by decide : (5:ℕ) ≠ 0)).mp
+  rw [gain_five hl hw]
+  exact (div_le_self (by positivity) hw).trans (pow_le_pow_right₀ hl (by decide))
+
+theorem gain_top : Tendsto gain atTop atTop := by
+  apply tendsto_atTop_mono' atTop _ (tendsto_rpow_atTop (by norm_num : (0:ℝ) < 1/5))
+  filter_upwards [eventually_ge_atTop 1, Real.tendsto_log_atTop.eventually_ge_atTop 1]
+    with L hl hw
+  have hp := zero_lt_one.trans_le hl
+  have hq := zero_lt_one.trans_le hw
+  apply Real.rpow_le_rpow hp.le _ (by norm_num)
+  rw [le_div_iff₀ hq]
+  have he : Real.log L ≤ L := by linarith [Real.log_le_sub_one_of_pos hp]
+  calc
+    _ ≤ L*L := mul_le_mul_of_nonneg_left he hp.le
+    _ = L^2 := (sq _).symm
+    _ ≤ _ := pow_le_pow_right₀ hl (by decide)
+
+theorem product_gain {L u : ℝ} (hl : 1 ≤ L) (hw : 1 ≤ Real.log L)
+    (hu : 1 ≤ u) (he : u ≤ gain L) :
+    gain L * scale (Real.exp u) ≤ L := by
+  have hp := zero_lt_one.trans_le hl
+  have hq := zero_lt_one.trans_le hw
+  have hn := zero_lt_one.trans_le hu
+  have hh := hn.trans_le he
+  have hm : 0 ≤ Real.log u := Real.log_nonneg hu
+  have hs : 0 ≤ scale (Real.exp u) := by unfold scale; rw [Real.log_exp]; positivity
+  apply (pow_le_pow_iff_left₀ (mul_nonneg hh.le hs) hp.le (by decide : (3:ℕ) ≠ 0)).mp
+  have hs' : scale (Real.exp u)^3 = u^2*Real.log u := by
+    rw [scale,Real.log_exp,← Real.rpow_mul_natCast (by positivity)]
+    norm_num
+  rw [mul_pow,hs']
+  calc
+    _ ≤ gain L^3 * (gain L^2 * Real.log L) := by
+      have h := he.trans (gain_le hl hw)
+      gcongr
+    _ = gain L^5 * Real.log L := by ring
+    _ = L^3 := by rw [gain_five hl hw,div_mul_cancel₀ _ hq.ne']
+
+end FlatRate
+
+#print axioms FlatRate.gain_five
+#print axioms FlatRate.gain_le
+#print axioms FlatRate.gain_top
+#print axioms FlatRate.product_gain
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Moment
+
+namespace FlatRate
+
+def slope (U : ℝ) := 1 / (348+tax U)
+
+theorem slope_ok {U : ℝ} (hu : 1 ≤ U) :
+    0 < slope U ∧ slope U ≤ 1 ∧ 348*slope U ≤ 1 ∧ tax U*slope U ≤ 1 := by
+  have hp := tax_pos hu
+  unfold slope
+  refine ⟨by positivity, (div_le_one (by positivity)).mpr (by linarith), ?_, ?_⟩ <;>
+    rw [← mul_div_assoc,div_le_one (by positivity)] <;> linarith
+
+theorem choose_level {U L : ℝ} (hu : 1 ≤ U) (hl : 1 ≤ L) (hw : 1 ≤ Real.log L)
+    (hm : U ≤ slope U * gain L) :
+    348 * (slope U * gain L) ≤ L ∧
+    tax U * (slope U * gain L * scale (Real.exp (slope U * gain L))) ≤ L := by
+  obtain ⟨hp,h1,h2,h3⟩ := slope_ok hu
+  have hr := zero_lt_one.trans_le (hu.trans hm)
+  have hg := pos_of_mul_pos_right hr hp.le
+  have hb := mul_le_of_le_one_left hg.le h1
+  have hs := product_gain hl hw (hu.trans hm) hb
+  have hn : 0 ≤ scale (Real.exp (slope U * gain L)) := by
+    rw [scale,Real.log_exp]
+    have hq := Real.log_nonneg (hu.trans hm)
+    positivity
+  constructor
+  · rw [← mul_assoc]
+    exact (mul_le_of_le_one_left hg.le h2).trans (gain_le hl hw)
+  · rw [mul_assoc (slope U),← mul_assoc (tax U)]
+    exact (mul_le_of_le_one_left (mul_nonneg hg.le hn) h3).trans hs
+
+theorem region :
+    ∃ k : ℝ, 0 < k ∧ ∀ᶠ L : ℝ in atTop, ∀ n : ℕ, L ≤ Real.log n →
+      |(D 1 n : ℝ)| ≤ cost 173 price * ((n:ℝ)/Real.exp (k*gain L)) := by
+  obtain ⟨U,hu,hw⟩ := sharp_bands
+  have hk := (slope_ok hu).1
+  have hg : Tendsto (fun L => slope U * gain L) atTop atTop :=
+    (tendsto_const_mul_atTop_of_pos hk).mpr gain_top
+  refine ⟨slope U,hk,?_⟩
+  filter_upwards [eventually_ge_atTop (1:ℝ), Real.tendsto_log_atTop.eventually_ge_atTop 1,
+    hg.eventually_ge_atTop U, (Real.tendsto_log_atTop.comp hg).eventually_ge_atTop 1,
+    Real.tendsto_exp_atTop.eventually_ge_atTop ((173:ℝ)^2)] with L hl hq hm hz hn
+  intro n h
+  have h0 : (0:ℝ) < n := by
+    by_contra! h'
+    rw [show (n:ℝ)=0 by linarith [Nat.cast_nonneg (α := ℝ) n],Real.log_zero] at h
+    linarith
+  obtain ⟨h1,h2⟩ := choose_level hu hl hq hm
+  have hr := zero_lt_one.trans_le (hu.trans hm)
+  refine band_control hu hw (Real.one_le_exp hr.le) (by rwa [Real.log_exp])
+    (by rw [Real.log_exp]; exact hz) (hn.trans ((Real.le_log_iff_exp_le h0).mp h)) ?_ ?_
+  · rw [← Real.log_le_log_iff (by positivity) h0,Real.log_pow,Real.log_exp]
+    norm_num
+    exact h1.trans h
+  · rw [Real.log_exp]
+    exact h2.trans h
+
+end FlatRate
+
+#print axioms FlatRate.slope_ok
+#print axioms FlatRate.choose_level
+#print axioms FlatRate.region
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+namespace FlatRate
+
+theorem rate_fixed {C k : ℝ} (hk : 0 < k) :
+    ∀ᶠ L : ℝ in atTop, ∀ X : ℝ, 0 ≤ X →
+      C * (X/Real.exp (k*gain L)) ≤ X*Real.exp (-(k/2*gain L)) := by
+  have ht : Tendsto (fun L => k/2*gain L) atTop atTop :=
+    (tendsto_const_mul_atTop_of_pos (half_pos hk)).mpr gain_top
+  filter_upwards [(Real.tendsto_exp_atTop.comp ht).eventually_ge_atTop C] with L hl
+  intro X hx
+  calc
+    _ ≤ Real.exp (k/2*gain L) * (X/Real.exp (k*gain L)) :=
+      mul_le_mul_of_nonneg_right hl (by positivity)
+    _ = _ := by
+      rw [div_eq_mul_inv,← Real.exp_neg, mul_left_comm,← Real.exp_add]
+      ring_nf
+
+theorem liouville_uniform :
+    ∃ k : ℝ, 0 < k ∧ ∀ᶠ L : ℝ in atTop, ∀ n : ℕ, L ≤ Real.log n →
+      |partialL n| ≤ (n:ℝ)*Real.exp (-(k*gain L)) := by
+  obtain ⟨k,hk,h⟩ := region
+  refine ⟨k/2,half_pos hk,?_⟩
+  filter_upwards [h,rate_fixed (C := cost 173 price) hk] with L h1 h2
+  intro n hn
+  rw [partialL_D]
+  exact (h1 n hn).trans (h2 _ (Nat.cast_nonneg n))
+
+theorem liouville_first_rate :
+    ∃ k : ℝ, 0 < k ∧ ∀ᶠ n : ℕ in atTop, |(D 1 n:ℝ)| ≤
+      (n:ℝ)*Real.exp (-(k*(((Real.log n)^3/Real.log (Real.log n))^(1/5:ℝ)))) := by
+  obtain ⟨k,hk,h⟩ := liouville_uniform
+  have ht : Tendsto (fun n : ℕ => Real.log (n:ℝ)) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  refine ⟨k,hk,?_⟩
+  filter_upwards [ht.eventually h] with n hn
+  rw [← partialL_D]
+  exact hn n le_rfl
+
+end FlatRate
+
+#print axioms FlatRate.rate_fixed
+#print axioms FlatRate.liouville_uniform
+#print axioms FlatRate.liouville_first_rate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction ShortGate
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace FlatRate
+
+theorem weighted_sum (f g : ArithmeticFunction ℤ) (N : ℕ)
+    {F : ℕ → ℝ} (hF : ∀ m, N < m → F m = 0) :
+    (∑ k ∈ Icc 1 N, ((f*g) k : ℝ)*F k) =
+      ∑ a ∈ Icc 1 N, ∑ b ∈ Icc 1 N, (f a : ℝ)*(g b : ℝ)*F (a*b) := by
+  let P := (Icc 1 N) ×ˢ (Icc 1 N)
+  let M := fun p : ℕ × ℕ => p.1*p.2
+  let H := fun p : ℕ × ℕ => (f p.1 : ℝ)*(g p.2 : ℝ)*F (M p)
+  let S := P.filter fun p => M p ≤ N
+  have hs (p : ℕ × ℕ) (hp : p ∈ S) : M p ∈ Icc 1 N := by
+    obtain ⟨hp,hb⟩ := mem_filter.mp hp
+    obtain ⟨ha,hc⟩ := mem_product.mp hp
+    exact mem_Icc.mpr ⟨Nat.mul_pos (mem_Icc.mp ha).1 (mem_Icc.mp hc).1,hb⟩
+  have he (k : ℕ) (hk : k ∈ Icc 1 N) :
+      (S.filter fun p => M p = k) = k.divisorsAntidiagonal := by
+    obtain ⟨h1,h2⟩ := mem_Icc.mp hk
+    ext p
+    rw [mem_filter,Nat.mem_divisorsAntidiagonal]
+    refine ⟨fun h => ⟨h.2,by omega⟩,fun h => ⟨?_,h.1⟩⟩
+    have hp : 0 < p.1*p.2 := h.1.symm ▸ (show 0 < k from h1)
+    have ha : 0 < p.1 := Nat.pos_of_ne_zero (left_ne_zero_of_mul hp.ne')
+    have hb : 0 < p.2 := Nat.pos_of_ne_zero (right_ne_zero_of_mul hp.ne')
+    have hl : p.1 ≤ k := Nat.le_of_dvd h1 ⟨p.2,h.1.symm⟩
+    have hr : p.2 ≤ k := Nat.le_of_dvd h1 ⟨p.1,by rw [mul_comm,h.1]⟩
+    exact mem_filter.mpr ⟨mem_product.mpr
+      ⟨mem_Icc.mpr ⟨ha,hl.trans h2⟩,mem_Icc.mpr ⟨hb,hr.trans h2⟩⟩,h.1.le.trans h2⟩
+  have he' : ∑ p ∈ S, H p = ∑ p ∈ P, H p := by
+    refine sum_subset (filter_subset _ _) fun p hp h => ?_
+    have hn : N < M p := lt_of_not_ge (fun hh => h (mem_filter.mpr ⟨hp,hh⟩))
+    simp [H,hF _ hn]
+  calc
+    _ = ∑ k ∈ Icc 1 N, ∑ p ∈ S with M p = k, H p := by
+      refine sum_congr rfl fun k hk => ?_
+      rw [he k hk,ArithmeticFunction.mul_apply, Int.cast_sum, sum_mul]
+      refine sum_congr rfl fun p hp => ?_
+      have hh : M p = k := (Nat.mem_divisorsAntidiagonal.mp hp).1
+      simp only [H,hh,Int.cast_mul]
+    _ = ∑ p ∈ S, H p := sum_fiberwise_of_maps_to hs H
+    _ = ∑ p ∈ P, H p := he'
+    _ = _ := by
+      unfold P
+      rw [sum_product]
+      <;> rfl
+
+end FlatRate
+
+#print axioms FlatRate.weighted_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction ShortGate
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace FlatRate
+
+theorem msum (n : ℕ) : sampleM n = ∑ j ∈ Icc 1 n, (μ j : ℝ) := by
+  have he : Icc 1 n = Ico 1 (n+1) := by ext i; rw [mem_Icc,mem_Ico]; omega
+  rw [sampleM,mertens,Int.cast_sum,he,sum_Ico_eq_sub _ (by omega : 1 ≤ n+1),sum_range_one]
+  simp
+
+theorem inner (N a : ℕ) (ha : 1 ≤ a) :
+    (∑ b ∈ Icc 1 N, (μ b : ℝ)*(if a*b ≤ N then (1:ℝ) else 0)) = sampleM (N/a) := by
+  have he : (Icc 1 N).filter (fun b => a*b ≤ N) = Icc 1 (N/a) := by
+    ext b
+    rw [mem_filter, mem_Icc, mem_Icc, Nat.le_div_iff_mul_le ha,Nat.mul_comm b]
+    constructor
+    · exact fun h => ⟨h.1.1,h.2⟩
+    · intro h
+      have hh : b ≤ a*b := Nat.le_mul_of_pos_left b ha
+      exact ⟨⟨h.1,hh.trans h.2⟩,h.2⟩
+  rw [msum,← he,sum_filter]
+  refine sum_congr rfl fun b _ => ?_
+  split <;> simp
+
+theorem lambda_square (N : ℕ) :
+    partialL N = ∑ k ∈ Icc 1 N, (squareCoeff k : ℝ)*sampleM (N/k) := by
+  have hi : squareCoeff * μ = liouville := by
+    rw [squareCoeff,mul_assoc,mul_comm (ζ : ArithmeticFunction ℤ) μ,
+      moebius_mul_coe_zeta,mul_one]
+  have hh := weighted_sum squareCoeff μ N
+    (F := fun m => if m ≤ N then 1 else 0) (fun m hm => if_neg hm.not_ge)
+  rw [hi] at hh
+  refine Eq.trans ?_ (hh.trans ?_)
+  · refine sum_congr rfl fun k hk => ?_
+    rw [if_pos (mem_Icc.mp hk).2, mul_one]
+  · refine sum_congr rfl fun k hk => ?_
+    rw [← inner N k (mem_Icc.mp hk).1,mul_sum]
+    exact sum_congr rfl fun i _ => mul_assoc _ _ _
+
+theorem square_avg (N : ℕ) :
+    partialL N = ∑ k ∈ Icc 1 N, sampleM (N/(k*k)) := by
+  let f := fun k => sampleM (N/k)
+  have h0 : f 0 = 0 := by simp [f,sample_zero]
+  have hs (k : ℕ) (hk : k ∉ Icc 1 N) : f k = 0 := by
+    rcases eq_or_ne k 0 with rfl|hn
+    · exact h0
+    have hp : N < k := by rw [mem_Icc] at hk; omega
+    rw [show f k = sampleM (N/k) from rfl,Nat.div_eq_of_lt hp,sample_zero]
+  have hh := squares_tsum f h0
+  have hz (k : ℕ) (hk : k ∉ Icc 1 N) : f (k*k) = 0 := by
+    apply hs
+    intro h
+    obtain ⟨h1,h2⟩ := mem_Icc.mp h
+    have h0' : 1 ≤ k := Nat.pos_of_ne_zero (left_ne_zero_of_mul (by omega : k*k ≠ 0))
+    exact hk (mem_Icc.mpr ⟨h0',(Nat.le_mul_of_pos_left k h0').trans h2⟩)
+  rw [tsum_eq_sum (s := Icc 1 N) (fun k hk => by rw [hs k hk,zero_mul]),tsum_eq_sum hz] at hh
+  rw [lambda_square]
+  refine Eq.trans ?_ hh
+  exact sum_congr rfl fun k _ => mul_comm _ _
+
+end FlatRate
+
+#print axioms FlatRate.msum
+#print axioms FlatRate.inner
+#print axioms FlatRate.lambda_square
+#print axioms FlatRate.square_avg
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction ShortGate
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace FlatRate
+
+theorem square_extend {n N : ℕ} (hn : n ≤ N) :
+    partialL n = ∑ k ∈ Icc 1 N, sampleM (n/(k*k)) := by
+  rw [square_avg]
+  refine sum_subset (Icc_subset_Icc le_rfl hn) fun k hk hh => ?_
+  have hp := (mem_Icc.mp hk).1
+  have h : n < k := by rw [mem_Icc] at hh; omega
+  rw [Nat.div_eq_of_lt (h.trans_le (Nat.le_mul_of_pos_left k hp)),sample_zero]
+
+theorem m_from_lambda (N : ℕ) :
+    sampleM N = ∑ k ∈ Icc 1 N, (μ k : ℝ)*partialL (N/(k*k)) := by
+  rcases eq_or_ne N 0 with rfl|hn
+  · simp [sample_zero]
+  have hs : 1 ≤ N := Nat.pos_of_ne_zero hn
+  let F := fun k : ℕ => sampleM (N/(k*k))
+  have hz (k : ℕ) (h : N < k) : F k = 0 := by
+    unfold F
+    rw [Nat.div_eq_of_lt (h.trans_le (Nat.le_mul_of_pos_left k (by omega))),sample_zero]
+  have hh := weighted_sum μ (ζ : ArithmeticFunction ℤ) N hz
+  rw [moebius_mul_coe_zeta] at hh
+  refine Eq.trans ?_ (hh.trans ?_)
+  · rw [sum_eq_single_of_mem 1 (mem_Icc.mpr ⟨le_rfl,hs⟩)]
+    · simp [F]
+    · intro k _ hk
+      simp [ArithmeticFunction.one_apply_ne hk]
+  · refine sum_congr rfl fun a _ => ?_
+    rw [square_extend (Nat.div_le_self N (a*a)),mul_sum]
+    refine sum_congr rfl fun b hb => ?_
+    have h : b ≠ 0 := Nat.ne_of_gt (mem_Icc.mp hb).1
+    rw [natCoe_apply,zeta_apply_ne h,Nat.cast_one,Int.cast_one,mul_one,
+      Nat.div_div_eq_div_mul,show a*a*(b*b) = (a*b)*(a*b) by ring]
+    <;> rfl
+
+end FlatRate
+
+#print axioms FlatRate.square_extend
+#print axioms FlatRate.m_from_lambda
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction ShortGate
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace FlatRate
+
+theorem m_restrict (N : ℕ) :
+    sampleM N = ∑ k ∈ Icc 1 (Nat.sqrt N), (μ k : ℝ)*partialL (N/(k*k)) := by
+  have hh : Nat.sqrt N ≤ N := by
+    have h := Nat.sqrt_le' N
+    nlinarith
+  rw [m_from_lambda]
+  symm
+  refine sum_subset (Icc_subset_Icc le_rfl hh) fun k hk hh' => ?_
+  have hp := (mem_Icc.mp hk).1
+  have h : Nat.sqrt N < k := by rw [mem_Icc] at hh'; omega
+  rw [Nat.div_eq_of_lt (Nat.sqrt_lt.mp h),partialL_zero,mul_zero]
+
+theorem m_shift {X Y : ℝ} (hX : 0 < X)
+    (hb : ∀ n : ℕ, |partialL n| ≤ (n:ℝ)/X+Y) (N : ℕ) :
+    |sampleM N| ≤ ((N:ℝ)/X)*(∑' i, sqWeight i)+(Nat.sqrt N:ℝ)*Y := by
+  rw [m_restrict]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  calc
+    _ ≤ ∑ k ∈ Icc 1 (Nat.sqrt N), ((N:ℝ)/X*sqWeight k+Y) := by
+      refine sum_le_sum fun k hk => ?_
+      have hm : |(μ k:ℝ)| ≤ 1 := by exact_mod_cast abs_moebius_le_one (n := k)
+      have h1 : (0:ℝ) < k := Nat.cast_pos.mpr (mem_Icc.mp hk).1
+      have hh : ((N/(k*k):ℕ):ℝ)*((k:ℝ)*k) ≤ N := by
+        exact_mod_cast Nat.div_mul_le_self N (k*k)
+      rw [abs_mul]
+      refine (mul_le_of_le_one_left (abs_nonneg _) hm).trans ((hb _).trans ?_)
+      refine add_le_add ?_ le_rfl
+      rw [sqWeight,Real.rpow_two,sq]
+      calc
+        _ ≤ ((N:ℝ)/(k*k))/X := div_le_div_of_nonneg_right
+          ((le_div_iff₀ (by positivity)).mpr hh) hX.le
+        _ = _ := by ring
+    _ = (N:ℝ)/X * (∑ k ∈ Icc 1 (Nat.sqrt N), sqWeight k) + (Nat.sqrt N:ℝ)*Y := by
+      rw [sum_add_distrib,← mul_sum,sum_const,nsmul_eq_mul,Nat.card_Icc]
+      simp
+    _ ≤ _ := add_le_add (mul_le_mul_of_nonneg_left
+      (sqWeight_sum.sum_le_tsum _ (fun _ _ => by unfold sqWeight; positivity))
+      (by positivity)) le_rfl
+
+end FlatRate
+
+#print axioms FlatRate.m_restrict
+#print axioms FlatRate.m_shift
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ShortGate
+
+namespace FlatRate
+
+theorem sqrt_exp {N : ℕ} {u L : ℝ} (hn : 0 < (N:ℝ)) (hu : u ≤ L)
+    (hl : 4*L ≤ Real.log N) :
+    (Nat.sqrt N:ℝ)*Real.exp L ≤ (N:ℝ)/Real.exp u := by
+  rw [le_div_iff₀ (Real.exp_pos _),mul_assoc,← Real.exp_add]
+  apply (pow_le_pow_iff_left₀ (by positivity) hn.le (by decide : (2:ℕ) ≠ 0)).mp
+  rw [mul_pow,← Real.exp_nat_mul]
+  have he : Real.exp ((↑(2:ℕ):ℝ)*(L+u)) ≤ N := by
+    rw [← Real.le_log_iff_exp_le hn]
+    norm_num
+    linarith
+  rw [sq (N:ℝ)]
+  exact mul_le_mul (by exact_mod_cast Nat.sqrt_le' N) he (by positivity) hn.le
+
+theorem extend_small {u L : ℝ}
+    (h : ∀ n : ℕ, L ≤ Real.log n → |partialL n| ≤ (n:ℝ)*Real.exp (-u))
+    (n : ℕ) : |partialL n| ≤ (n:ℝ)/Real.exp u + Real.exp L := by
+  rcases le_total L (Real.log n) with h1|h1
+  · rw [div_eq_mul_inv,← Real.exp_neg]
+    exact (h n h1).trans (le_add_of_nonneg_right (Real.exp_pos _).le)
+  · refine (partialL_bound n).trans (le_add_of_nonneg_of_le (by positivity) ?_)
+    rcases eq_or_ne n 0 with rfl|hn
+    · exact (Nat.cast_zero (R := ℝ)).le.trans (Real.exp_pos _).le
+    · exact (Real.log_le_iff_le_exp (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn))).mp h1
+
+theorem m_uniform :
+    ∃ k : ℝ, 0 < k ∧ ∀ᶠ L : ℝ in atTop, ∀ n : ℕ, 4*L ≤ Real.log n →
+      |sampleM n| ≤ (n:ℝ)*Real.exp (-(k*gain L)) := by
+  obtain ⟨p,hp,h⟩ := liouville_uniform
+  let k := min p 1
+  let C := (∑' i, sqWeight i)+1
+  have hk : 0 < k := lt_min hp zero_lt_one
+  refine ⟨k/2,half_pos hk,?_⟩
+  filter_upwards [h,rate_fixed (C := C) hk,eventually_ge_atTop 1,
+    Real.tendsto_log_atTop.eventually_ge_atTop 1] with L h1 h2 h3 h4
+  have hl := zero_lt_one.trans_le h3
+  have hw := zero_lt_one.trans_le h4
+  have hg : 0 ≤ gain L := by unfold gain; positivity
+  have hu : k*gain L ≤ L := (mul_le_of_le_one_left hg (min_le_right _ _)).trans (gain_le h3 h4)
+  have hb (n : ℕ) (hn : L ≤ Real.log n) :
+      |partialL n| ≤ (n:ℝ)*Real.exp (-(k*gain L)) := by
+    refine (h1 n hn).trans (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ?_) (by positivity))
+    exact neg_le_neg (mul_le_mul_of_nonneg_right (min_le_left _ _) hg)
+  intro n hn
+  rcases eq_or_ne n 0 with rfl|h0
+  · simp [sample_zero]
+  have ht : 0 < (n:ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero h0)
+  refine (m_shift (Real.exp_pos _) (extend_small hb) n).trans ?_
+  refine (add_le_add le_rfl (sqrt_exp ht hu hn)).trans ?_
+  exact le_trans (le_of_eq (by unfold C; ring)) (h2 (n:ℝ) ht.le)
+
+end FlatRate
+
+#print axioms FlatRate.sqrt_exp
+#print axioms FlatRate.extend_small
+#print axioms FlatRate.m_uniform
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter ShortGate
+
+namespace FlatRate
+
+theorem gain_four {L : ℝ} (hl : 1 ≤ L) (hw : 1 ≤ Real.log L) :
+    gain (4*L) ≤ 4*gain L := by
+  have hp := zero_lt_one.trans_le hl
+  have h1 : L ≤ 4*L := by linarith
+  have h2 := Real.log_le_log hp h1
+  have hq := zero_lt_one.trans_le hw
+  have hh := hq.trans_le h2
+  apply (pow_le_pow_iff_left₀ (by unfold gain; positivity)
+    (by unfold gain; positivity) (by decide : (5:ℕ) ≠ 0)).mp
+  rw [mul_pow (4:ℝ) _ 5,gain_five hl hw,gain_five (hl.trans h1) (hw.trans h2),mul_pow]
+  calc
+    _ ≤ 4^3 * L^3 / Real.log L :=
+      div_le_div_of_nonneg_left (by positivity) hq h2
+    _ = 4^3 * (L^3/Real.log L) := mul_div_assoc _ _ _
+    _ ≤ _ := mul_le_mul_of_nonneg_right (by norm_num) (by positivity)
+
+theorem m_rate :
+    ∃ k : ℝ, 0 < k ∧ ∀ᶠ n : ℕ in atTop,
+      |sampleM n| ≤ (n:ℝ)*Real.exp (-(k*gain (Real.log n))) := by
+  obtain ⟨k,hk,h⟩ := m_uniform
+  have ht : Tendsto (fun n : ℕ => Real.log (n:ℝ)) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  have hm : Tendsto (fun n : ℕ => Real.log (n:ℝ)/4) atTop atTop :=
+    ht.atTop_div_const (by norm_num)
+  refine ⟨k/4,by positivity,?_⟩
+  filter_upwards [hm.eventually h,hm.eventually_ge_atTop 1,
+    (Real.tendsto_log_atTop.comp hm).eventually_ge_atTop 1] with n hn h1 h2
+  have he : 4*(Real.log n/4) = Real.log n := by ring
+  have hh := gain_four h1 h2
+  rw [he] at hh
+  refine (hn n he.le).trans (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ?_) (by positivity))
+  linarith only [mul_le_mul_of_nonneg_left hh hk.le]
+
+theorem both :
+    ∃ k : ℝ, 0 < k ∧ ∀ᶠ n : ℕ in atTop, max |(D 1 n:ℝ)| |(mertens n:ℝ)| ≤
+      (n:ℝ)*Real.exp (-(k*(((Real.log n)^3/Real.log (Real.log n))^(1/5:ℝ)))) := by
+  obtain ⟨p,hp,h⟩ := liouville_first_rate
+  obtain ⟨q,hq,g⟩ := m_rate
+  have ht : Tendsto (fun n : ℕ => Real.log (n:ℝ)) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  refine ⟨min p q,lt_min hp hq,?_⟩
+  filter_upwards [h,g,ht.eventually_ge_atTop 1,
+    (Real.tendsto_log_atTop.comp ht).eventually_ge_atTop 1] with n h1 h2 h3 h4
+  change 1 ≤ Real.log (Real.log n) at h4
+  have hg : 0 ≤ gain (Real.log n) := by unfold gain; positivity
+  refine max_le (h1.trans (mul_le_mul_of_nonneg_left
+    (Real.exp_le_exp.mpr (neg_le_neg ?_)) (by positivity)))
+    (h2.trans (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (neg_le_neg ?_)) (by positivity)))
+  · exact mul_le_mul_of_nonneg_right (min_le_left _ _) hg
+  · exact mul_le_mul_of_nonneg_right (min_le_right _ _) hg
+
+#check both
+
+end FlatRate
+
+#print axioms FlatRate.gain_four
+#print axioms FlatRate.m_rate
+#print axioms FlatRate.both
 end RoundTwo
 end
