@@ -23372,3 +23372,325 @@ end TailGate
 #print axioms TailGate.RH_of_upper
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction DyadicCheck HarmGate
+
+namespace SawGate
+
+def saw (n k : ℕ) : ℝ := 1/2 - ((n:ℝ)/k - (↑(n/k:ℕ):ℝ))
+
+def full (n : ℕ) : ℝ := ∑ k ∈ Icc 1 n, (liouville k:ℝ) * saw n k
+
+def harm (n : ℕ) : ℝ := ∑ k ∈ Icc 1 n, (liouville k:ℝ) / k
+
+theorem squares (n : ℕ) :
+    (∑ i ∈ Icc 1 n, (squareCoeff i:ℝ)) = (Nat.sqrt n:ℝ) := by
+  let s := (Icc 1 (Nat.sqrt n)).image (fun k => k*k)
+  have hh (k : ℕ) : k ≤ Nat.sqrt n ↔ k*k ≤ n := by
+    rw [← not_lt,Nat.sqrt_lt,not_lt]
+  have hs : s ⊆ Icc 1 n := by
+    intro i hi
+    obtain ⟨k,hk,rfl⟩ := mem_image.mp hi
+    obtain ⟨hl,hu⟩ := mem_Icc.mp hk
+    exact mem_Icc.mpr ⟨Nat.mul_pos hl hl, (hh k).mp hu⟩
+  have he (i : ℕ) (hi : i ∈ Icc 1 n) (hn : i ∉ s) : (squareCoeff i:ℝ) = 0 := by
+    have hz : squareCoeff i = 0 := by
+      by_contra h
+      obtain ⟨k,rfl⟩ := squareCoeff_support i h
+      obtain ⟨hl,hu⟩ := mem_Icc.mp hi
+      have hk : 1 ≤ k := by
+        by_contra! h0
+        rw [show k = 0 by omega,zero_mul] at hl
+        omega
+      exact hn (mem_image.mpr ⟨k,mem_Icc.mpr ⟨hk,(hh k).mpr hu⟩,rfl⟩)
+    rw [hz,Int.cast_zero]
+  have hi : Set.InjOn (fun k : ℕ => k*k) ↑(Icc 1 (Nat.sqrt n)) := by
+    intro i _ j _ hij
+    change i*i = j*j at hij
+    nlinarith
+  rw [← sum_subset hs he]
+  unfold s
+  rw [sum_image hi]
+  calc
+    _ = ∑ _k ∈ Icc 1 (Nat.sqrt n), (1:ℝ) := by
+      refine sum_congr rfl fun k hk => ?_
+      rw [squareCoeff_on_squares k (Nat.ne_of_gt (mem_Icc.mp hk).1),Int.cast_one]
+    _ = _ := by simp [Nat.card_Icc]
+
+theorem floor_sum (n : ℕ) :
+    (∑ k ∈ Icc 1 n, (liouville k:ℝ) * (↑(n/k:ℕ):ℝ)) = (Nat.sqrt n:ℝ) := by
+  calc
+    _ = ∑ k ∈ Icc 1 n, ∑ _j ∈ Icc 1 (n/k), (liouville k:ℝ) := by
+      refine sum_congr rfl fun k _ => ?_
+      rw [sum_const,nsmul_eq_mul,Nat.card_Icc,Nat.add_sub_cancel,mul_comm]
+    _ = _ := by
+      rw [TailGate.exchange n (fun k _ => (liouville k:ℝ)),← squares]
+      refine sum_congr rfl fun i _ => ?_
+      rw [← liouville_divisors,Int.cast_sum]
+
+end SawGate
+
+#print axioms SawGate.squares
+#print axioms SawGate.floor_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction DyadicCheck HarmGate
+
+namespace SawGate
+
+theorem full_eq (n : ℕ) :
+    full n = partialL n / 2 - n * harm n + Nat.sqrt n := by
+  rw [full,partialL,harm,← floor_sum,mul_sum,Finset.sum_div,← sum_sub_distrib,
+    ← sum_add_distrib]
+  refine sum_congr rfl fun k _ => ?_
+  unfold saw
+  ring
+
+theorem harm_step (n : ℕ) : harm (n+1) =
+    harm n + (liouville (n+1):ℝ) / ((n:ℝ)+1) := by
+  rw [harm,sum_Icc_succ_top (Nat.succ_pos n),harm,Nat.cast_succ]
+
+theorem harm_eq (n : ℕ) : harm n = means liouvilleSeq 0 n := by
+  induction n with
+  | zero => simp [harm,means,weight]
+  | succ n ih =>
+    rw [harm_step,ih,liouville_succ]
+    simp [means,weight,baseRow,rows,sum_range_succ]
+
+def prev (n : ℕ) : ℝ := harm n - partialL n / n
+
+theorem scale (n : ℕ) : n * prev n = n * harm n - partialL n := by
+  cases n with
+  | zero => simp [partialL_zero]
+  | succ n =>
+    rw [prev,mul_sub,mul_div_cancel₀ _ (by positivity : (n.succ:ℝ) ≠ 0)]
+
+theorem average (n : ℕ) : ((n:ℝ)+1)*prev (n+1) = n * prev n + harm n := by
+  rw [← Nat.cast_succ,scale,scale,harm_step,partialL_succ,Nat.cast_succ,mul_add,
+    mul_div_cancel₀ _ (by positivity : (n:ℝ)+1 ≠ 0)]
+  ring
+
+def drift (n : ℕ) : ℝ := (Nat.sqrt n:ℝ)/n
+
+def datum (n : ℕ) : ℝ := full n / n
+
+theorem center (n : ℕ) : harm n + prev n = 2*(drift n - datum n) := by
+  cases n with
+  | zero => simp [harm,prev,datum,drift]
+  | succ n =>
+    rw [prev,datum,full_eq,drift]
+    field_simp
+    ring
+
+end SawGate
+
+#print axioms SawGate.full_eq
+#print axioms SawGate.harm_step
+#print axioms SawGate.harm_eq
+#print axioms SawGate.scale
+#print axioms SawGate.average
+#print axioms SawGate.center
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction DyadicCheck HarmGate
+
+namespace SawGate
+
+def store (c : ℝ) (n : ℕ) : ℝ := n * (prev n - c)^2
+
+theorem increment {t x y z : ℝ} (ht : 1 ≤ t) (hz : (t+1)*z = t*y+x) :
+    (t+1)*z^2-t*y^2 ≤ x*y+(x^2-y^2)/2 := by
+  have he : (t+1)*(x*y+(x^2-y^2)/2-((t+1)*z^2-t*y^2)) =
+      (t-1)*(x-y)^2/2 := by
+    linear_combination -((t+1)*z+t*y+x) * hz
+  have h := mul_nonneg (sub_nonneg.mpr ht) (sq_nonneg (x-y))
+  exact sub_nonneg.mp (nonneg_of_mul_nonneg_right
+    (by rw [he]; exact half_nonneg h) (by linarith : 0 < t+1))
+
+theorem increment_bound (c : ℝ) (n : ℕ) :
+    store c (n+1)-store c n ≤ (harm n-c)*(prev n-c)+
+       ((harm n-c)^2-(prev n-c)^2)/2 := by
+  rcases eq_or_ne n 0 with rfl|hn
+  · have h : prev 1 = harm 0 := by simpa using average 0
+    rw [store,store,h,show prev 0 = harm 0 by simp [prev]]
+    simp only [Nat.cast_zero,Nat.cast_one]
+    exact le_of_eq (by ring)
+  rw [store,store,Nat.cast_succ]
+  exact increment (by exact_mod_cast Nat.one_le_iff_ne_zero.mpr hn : 1 ≤ (n:ℝ))
+    (by linarith only [average n] :
+     ((n:ℝ)+1)*(prev (n+1)-c) = n*(prev n-c)+(harm n-c))
+
+theorem both (c : ℝ) (n : ℕ) :
+    (harm n-c)^2+3*(store c (n+1)-store c n) ≤
+        24*((datum n+c)^2+(drift n)^2) ∧
+    (datum n+c)^2+2*(store c (n+1)-store c n) ≤
+        6*(harm n-c)^2+2*(drift n)^2 := by
+  let x := harm n-c
+  let y := prev n-c
+  let u := datum n+c
+  let d := drift n
+  have hi : store c (n+1)-store c n ≤ x*y+(x^2-y^2)/2 := increment_bound c n
+  have hc : x+y = 2*(d-u) := by unfold x y d u; linarith only [center n]
+  have h1 : (x+y)^2 ≤ 8*(u^2+d^2) := by
+    rw [hc]
+    linarith only [sq_nonneg (u+d)]
+  have h2 : u^2 ≤ 2*d^2+(x+y)^2/2 := by
+    rw [hc]
+    linarith only [sq_nonneg (2*d-u)]
+  constructor
+  · change x^2+3*(store c (n+1)-store c n) ≤ 24*(u^2+d^2)
+    linarith only [hi,h1,sq_nonneg (x+3*y)]
+  · change u^2+2*(store c (n+1)-store c n) ≤ 6*x^2+2*d^2
+    linarith only [hi,h2,sq_nonneg (3*x-y)]
+
+end SawGate
+
+#print axioms SawGate.increment
+#print axioms SawGate.increment_bound
+#print axioms SawGate.both
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction DyadicCheck HarmGate
+
+namespace SawGate
+
+def loss (N : ℕ) (c : ℝ) := ∑ n ∈ range N, (datum n+c)^2
+
+def cost (N : ℕ) := ∑ n ∈ range N, (drift n)^2
+
+theorem compare (N : ℕ) (c : ℝ) :
+    variance liouvilleSeq N c ≤ 24*(loss N c+cost N) ∧
+    loss N c ≤ 6*variance liouvilleSeq N c+2*cost N := by
+  have h1 := sum_le_sum (s := range N) fun n _ => (both c n).1
+  have h2 := sum_le_sum (s := range N) fun n _ => (both c n).2
+  simp only [sum_add_distrib,← mul_sum,sum_range_sub (store c),harm_eq] at h1 h2
+  have hs : 0 ≤ store c N := by unfold store; positivity
+  have h0 : store c 0 = 0 := by simp [store]
+  unfold variance loss cost
+  constructor <;> linarith only [h1,h2,hs,h0]
+
+theorem drift_bound (n : ℕ) : (drift n)^2 ≤ 1/(n:ℝ) := by
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp [drift]
+  have hp : (0:ℝ) < n := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
+  have h : (Nat.sqrt n:ℝ)^2 ≤ n := by exact_mod_cast Nat.sqrt_le' n
+  rw [drift,div_pow]
+  calc
+    _ ≤ (n:ℝ)/(n:ℝ)^2 := by gcongr
+    _ = _ := by field_simp
+
+theorem cost_bound {a : ℝ} (ha : 1/2 < a) :
+    ∀ᶠ N : ℕ in atTop, cost N ≤ (N:ℝ)^(2*a-1) := by
+  let p := a-1/2
+  have hp : 0 < p := by unfold p; linarith
+  let f (k : ℕ) := 1/(k:ℝ)^(1+p)
+  have hs : Summable f := Real.summable_one_div_nat_rpow.mpr (by linarith)
+  have ht := (tendsto_rpow_atTop hp).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [ht.eventually (eventually_ge_atTop (∑' k, f k)),eventually_ge_atTop 1]
+    with N hN hn
+  change (∑' k, f k) ≤ (N:ℝ)^p at hN
+  have h0 : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  calc
+    _ ≤ ∑ n ∈ range N, (N:ℝ)^p * f n := by
+      refine sum_le_sum fun n h => (drift_bound n).trans ?_
+      rcases eq_or_ne n 0 with rfl|he
+      · simp only [Nat.cast_zero,div_zero]
+        unfold f
+        positivity
+      have hx : (0:ℝ) < n := Nat.cast_pos.mpr (Nat.pos_of_ne_zero he)
+      have hl := Real.rpow_le_rpow hx.le
+        (Nat.cast_le.mpr (mem_range.mp h).le : (n:ℝ) ≤ N) hp.le
+      refine le_trans (b := (n:ℝ)^p*f n) ?_
+        (mul_le_mul_of_nonneg_right hl (by unfold f; positivity))
+      unfold f
+      rw [Real.rpow_add hx,Real.rpow_one]
+      exact le_of_eq (by field_simp)
+    _ ≤ (N:ℝ)^p*(N:ℝ)^p := by
+      rw [← mul_sum]
+      exact mul_le_mul_of_nonneg_left
+        ((hs.sum_le_tsum _ (fun k _ => by unfold f; positivity)).trans hN) (by positivity)
+    _ = _ := by rw [← Real.rpow_add h0,show p+p=2*a-1 by unfold p; ring]
+
+end SawGate
+
+#print axioms SawGate.compare
+#print axioms SawGate.drift_bound
+#print axioms SawGate.cost_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction DyadicCheck HarmGate
+
+namespace SawGate
+
+def small (F : ℕ → ℝ → ℝ) (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ c : ℝ, F N c ≤ (N:ℝ)^(2*a-1)
+
+theorem transfer {F G : ℕ → ℝ → ℝ} {b u v : ℝ} (hb : 1/2 ≤ b)
+    (hu : 0 ≤ u) (hv : 0 ≤ v) (he : ∀ N c, F N c ≤ u*G N c+v*cost N)
+    (hg : small G b) : small F b := by
+  intro a ha L
+  obtain ⟨p,hp,hpa⟩ := exists_between ha
+  have ht := (tendsto_rpow_atTop (by linarith : 0 < 2*(a-p))).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨M,hM⟩ := eventually_atTop.1
+    ((ht.eventually (eventually_ge_atTop (u+v))).and
+     ((cost_bound (hb.trans_lt hp)).and (eventually_ge_atTop 1)))
+  obtain ⟨N,hN,c,hc⟩ := hg p hp (max L M)
+  obtain ⟨h1,h2,h3⟩ := hM N (le_of_max_le_right hN)
+  change u+v ≤ (N:ℝ)^(2*(a-p)) at h1
+  have h0 : (0:ℝ) < N := Nat.cast_pos.mpr h3
+  refine ⟨N,le_of_max_le_left hN,c,(he N c).trans ?_⟩
+  calc
+    _ ≤ (u+v)*(N:ℝ)^(2*p-1) := by
+      rw [add_mul]
+      exact add_le_add (mul_le_mul_of_nonneg_left hc hu) (mul_le_mul_of_nonneg_left h2 hv)
+    _ ≤ (N:ℝ)^(2*(a-p))*(N:ℝ)^(2*p-1) := mul_le_mul_of_nonneg_right h1 (by positivity)
+    _ = _ := by rw [← Real.rpow_add h0,show 2*(a-p)+(2*p-1)=2*a-1 by ring]
+
+theorem fit_iff {b : ℝ} (hb : 1/2 ≤ b) : Fit b ↔ small loss b := by
+  change small (variance liouvilleSeq) b ↔ _
+  constructor
+  · exact transfer hb (by norm_num : (0:ℝ) ≤ 6) (by norm_num : (0:ℝ) ≤ 2)
+      (fun N c => (compare N c).2)
+  · exact transfer hb (by norm_num : (0:ℝ) ≤ 24) (by norm_num : (0:ℝ) ≤ 24)
+      (fun N c => by rw [← mul_add]; exact (compare N c).1)
+
+theorem right_iff_small {b : ℝ} (hb : 1/2 ≤ b) (hu : b < 1) :
+    RightFree b ↔ small loss b :=
+  ((RawGate.right_iff_square hb hu).trans (square_iff_fit b)).trans (fit_iff hb)
+
+theorem W_iff_small : W ↔ small loss (1/2) := W_iff_fit.trans (fit_iff le_rfl)
+
+theorem RH_of_small (h : small loss (1/2)) : RiemannHypothesis :=
+  RH_of_W (W_iff_small.mpr h)
+
+#check saw
+#check full
+#check compare
+#check W_iff_small
+#check RH_of_small
+
+end SawGate
+
+#print axioms SawGate.transfer
+#print axioms SawGate.fit_iff
+#print axioms SawGate.right_iff_small
+#print axioms SawGate.W_iff_small
+#print axioms SawGate.RH_of_small
+end RoundTwo
+end
