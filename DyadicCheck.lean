@@ -22227,3 +22227,266 @@ end HarmGate
 #print axioms HarmGate.point_fit
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction
+
+namespace FlipGate
+
+def col (p : ℕ) : ℕ → ℕ → ℤ
+  | 0, i => D 1 ((i+1)/p)
+  | d+1, i => ∑ j ∈ range (i+1), col p d j
+
+def Large (h p : ℕ) : Prop := (24*h*2^h / p + 1)^3 ≤ 2^h
+
+def Cancel (h : ℕ) (S : Finset ℕ) : Prop :=
+  (∀ p ∈ S, Large h p) ∧
+  ∀ j : ℕ, 1 ≤ j → j ≤ 24*h →
+    D h (j*2^h) + 2 * ∑ p ∈ S, col p (h-1) (j*2^h-1) ≤ 0
+
+def Affordable : Prop :=
+  ∀ m : ℕ, 1 ≤ m → ∃ H : ℕ, ∀ h ≥ H, ∃ S : Finset ℕ,
+    Cancel h S ∧ (m*2*h*S.card)^(3*m) ≤ (2^h)^(m+1)
+
+def Cheap : Prop :=
+  ∀ c K : ℝ, 1/3 < c → 0 < K → ∀ᶠ h : ℕ in atTop,
+    ∃ S : Finset ℕ, Cancel h S ∧
+        K*2*h*S.card ≤ ((2:ℝ)^h)^c
+
+theorem col_bound {p i : ℕ} (d : ℕ) {M : ℝ}
+    (hb : ∀ j : ℕ, j ≤ i → |partialL ((j+1)/p)| ≤ M) :
+    |(col p d i : ℝ)| ≤ M * baseRow d i := by
+  induction d generalizing i with
+  | zero =>
+    rw [col,← partialL_D,show baseRow 0 i = 1 from rfl,mul_one]
+    exact hb i le_rfl
+  | succ d ih =>
+    rw [col,Int.cast_sum,baseRow_step, mul_sum]
+    exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j hj =>
+      ih fun n hn => hb n (hn.trans (Nat.le_of_lt_succ (mem_range.mp hj))))
+
+theorem cut_power {a : ℝ} (ha : 0 ≤ a) {h u : ℕ} (hu : (u+1)^3 ≤ 2^h) :
+    ((u:ℝ)+1)^a ≤ ((2:ℝ)^h)^(a/3) := by
+  have hh : ((u:ℝ)+1)^3 ≤ (2:ℝ)^h := by exact_mod_cast hu
+  have he := Real.rpow_le_rpow (by positivity) hh (show 0 ≤ a/3 by positivity)
+  rw [← Real.rpow_natCast_mul (by positivity : 0 ≤ (u:ℝ)+1)] at he
+  rwa [show ((3:ℕ):ℝ)*(a/3)=a by push_cast; ring] at he
+
+#check Affordable
+#check Cancel
+
+end FlipGate
+
+#print axioms FlipGate.col_bound
+#print axioms FlipGate.cut_power
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction
+
+namespace FlipGate
+
+theorem affordable_cost {m h n : ℕ} {c K : ℝ} (hm : 1 ≤ m)
+    (hk : 0 < K) (hk' : K ≤ m) (hc : (m:ℝ)+1 ≤ c*(3*m))
+    (hcost : (m*2*h*n)^(3*m) ≤ (2^h)^(m+1)) :
+    K*2*h*n ≤ ((2:ℝ)^h)^c := by
+  refine le_trans (b := (m:ℝ)*2*h*n) (by gcongr) ?_
+  have hcost' : ((m:ℝ)*2*h*n)^(3*m) ≤ ((2:ℝ)^h)^(m+1) := by exact_mod_cast hcost
+  refine (pow_le_pow_iff_left₀ (by positivity) (by positivity) (by omega : 3*m ≠ 0)).mp ?_
+  refine hcost'.trans ?_
+  rw [← Real.rpow_mul_natCast (by positivity : 0 ≤ (2:ℝ)^h),
+    ← Real.rpow_natCast ((2:ℝ)^h) (m+1)]
+  apply Real.rpow_le_rpow_of_exponent_le (one_le_pow₀ (by norm_num))
+  push_cast
+  exact hc
+
+theorem cheap_of_affordable (hw : Affordable) : Cheap := by
+  intro c K hc hk
+  have hpos : 0 < 3*c-1 := by linarith
+  obtain ⟨m,hm⟩ := exists_nat_gt (max K (1/(3*c-1)))
+  have hk' : K < m := (le_max_left _ _).trans_lt hm
+  have hd : 1 < (m:ℝ)*(3*c-1) :=
+    (div_lt_iff₀ hpos).mp ((le_max_right _ _).trans_lt hm)
+  have hm' : 1 ≤ m := Nat.pos_of_ne_zero fun he => by
+    rw [he,Nat.cast_zero] at hk'
+    linarith
+  obtain ⟨H,hH⟩ := hw m hm'
+  filter_upwards [eventually_ge_atTop H] with h hh
+  obtain ⟨S,hs,ht⟩ := hH h hh
+  exact ⟨S,hs,affordable_cost hm' hk hk'.le (by linarith) ht⟩
+
+theorem col_power {a K : ℝ} (ha : 0 ≤ a) (hK : 0 < K)
+    (ht : ∀ n : ℕ, |partialL n| ≤ K*((n:ℝ)+1)^a)
+    {h p i : ℕ} (hp : Large h p) (hi : i+1 ≤ 24*h*2^h) :
+    |(col p (h-1) i : ℝ)| ≤ K*((2:ℝ)^h)^(a/3)*baseRow (h-1) i := by
+  apply col_bound
+  intro j hj
+  refine (ht _).trans (mul_le_mul_of_nonneg_left (cut_power ha ?_) hK.le)
+  have he : (j+1)/p ≤ (24*h*2^h)/p := Nat.div_le_div_right (by omega : j+1 ≤ 24*h*2^h)
+  unfold Large at hp
+  exact le_trans (Nat.pow_le_pow_left (Nat.succ_le_succ he) _) hp
+
+end FlipGate
+
+#print axioms FlipGate.affordable_cost
+#print axioms FlipGate.cheap_of_affordable
+#print axioms FlipGate.col_power
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction
+
+namespace FlipGate
+
+theorem normalized {h i : ℕ} (hh : 1 ≤ h) (hi : 2^h ≤ i+1) :
+    ((2:ℝ)^h) * baseRow (h-1) i ≤ (h:ℝ) * baseRow h i := by
+  obtain ⟨d,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : h ≠ 0)
+  have hu : (2:ℝ)^d.succ ≤ (i:ℝ)+1 := by exact_mod_cast hi
+  rw [Nat.succ_sub_one,Nat.cast_succ,← baseRatio]
+  exact mul_le_mul_of_nonneg_right (by linarith [Nat.cast_nonneg (α := ℝ) d])
+    (baseRow_pos _ _).le
+
+theorem cancel_bound {a K : ℝ} (ha : 0 ≤ a) (hK : 0 < K)
+    (ht : ∀ n : ℕ, |partialL n| ≤ K*((n:ℝ)+1)^a)
+    {h : ℕ} (hh : 1 ≤ h) {S : Finset ℕ} (hs : Cancel h S)
+    {j : ℕ} (hj : 1 ≤ j) (hj' : j ≤ 24*h) :
+    ((2:ℝ)^h) * rows h liouvilleSeq (j*2^h-1) ≤
+       (K*2*h*S.card) * ((2:ℝ)^h)^(a/3) * baseRow h (j*2^h-1) := by
+  have hl : 2^h ≤ j*2^h := Nat.le_mul_of_pos_left _ hj
+  have hu : j*2^h ≤ 24*h*2^h := Nat.mul_le_mul_right _ hj'
+  have hN : 0 < j*2^h := lt_of_lt_of_le (by positivity) hl
+  have hc := hs.2 j hj hj'
+  obtain ⟨i,e⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  rw [e,Nat.succ_sub_one] at hc ⊢
+  rw [e] at hl hu
+  rw [← Int.cast_le (R := ℝ), Int.cast_add,Int.cast_mul,Int.cast_sum,Int.cast_zero,D_cast] at hc
+  norm_num at hc
+  have he : -(∑ p ∈ S, (col p (h-1) i : ℝ)) ≤
+      S.card*(K*((2:ℝ)^h)^(a/3)*baseRow (h-1) i) := by
+    rw [← nsmul_eq_mul,← sum_const,← sum_neg_distrib]
+    refine sum_le_sum fun p hp => ?_
+    exact (neg_le_abs _).trans (col_power ha hK ht (hs.1 p hp) hu)
+  have hl' : rows h liouvilleSeq i ≤
+      2 * (S.card*(K*((2:ℝ)^h)^(a/3)*baseRow (h-1) i)) := by linarith
+  refine (mul_le_mul_of_nonneg_left hl' (by positivity : 0 ≤ (2:ℝ)^h)).trans ?_
+  have hn := mul_le_mul_of_nonneg_left (normalized hh hl)
+    (by positivity : 0 ≤ K*2*S.card*((2:ℝ)^h)^(a/3))
+  linarith only [hn]
+
+end FlipGate
+
+#print axioms FlipGate.normalized
+#print axioms FlipGate.cancel_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction
+
+namespace FlipGate
+
+theorem cost_input {a K c : ℝ} (ha : 0 ≤ a) (hK : 0 < K)
+    (ht : ∀ n : ℕ, |partialL n| ≤ K*((n:ℝ)+1)^a)
+    {m h : ℕ} (hh : 1 ≤ h) {S : Finset ℕ} (hs : Cancel h S)
+    (hcost : K*2*h*S.card ≤ ((2:ℝ)^h)^c)
+    (hgap : c+a/3 ≤ nu m) :
+    InputAt h (((2:ℝ)^h)^(-alpha m)) := by
+  intro j hj hj'
+  have hp : 0 < (2:ℝ)^h := by positivity
+  apply le_of_mul_le_mul_left _ hp
+  refine (cancel_bound ha hK ht hh hs hj hj').trans ?_
+  have hr : (2:ℝ)^h * ((2:ℝ)^h)^(-alpha m) = ((2:ℝ)^h)^nu m := by
+    rw [nu,sub_eq_add_neg,Real.rpow_add hp,Real.rpow_one]
+  rw [← mul_assoc ((2:ℝ)^h),hr]
+  refine mul_le_mul_of_nonneg_right ?_ (baseRow_pos _ _).le
+  have hl := mul_le_mul_of_nonneg_right hcost (Real.rpow_pos_of_pos hp (a/3)).le
+  rw [← Real.rpow_add hp] at hl
+  exact hl.trans (Real.rpow_le_rpow_of_exponent_le (one_le_pow₀ (by norm_num)) hgap)
+
+theorem cheap_prior (hw : Cheap) {b : ℝ} (hb : 0 ≤ b)
+    (hp : PrefixPower (fun n => liouville n) b)
+    {m : ℕ} (hg : 1+b < 3*nu m) : Prior m := by
+  obtain ⟨a,ha,ha'⟩ := exists_between (show b < 3*nu m-1 by linarith)
+  obtain ⟨K,hK,h⟩ := hp a ha
+  have ht (n : ℕ) : |partialL n| ≤ K*((n:ℝ)+1)^a := by
+    rw [RawGate.partialL_range]
+    exact h n
+  filter_upwards [hw (nu m-a/3) K (by linarith) hK,eventually_ge_atTop 1] with h hs hh
+  obtain ⟨S,hS,hc⟩ := hs
+  exact cost_input (by linarith) hK ht hh hS hc (by linarith)
+
+theorem gap_nu {n : ℕ} (hn : 1 ≤ n) :
+    1+nu n < 3*nu (n+1) := by
+  have he : (1:ℝ) ≤ n := by exact_mod_cast hn
+  have hp : 0 < (n:ℝ) := by linarith
+  unfold nu alpha
+  rw [Nat.cast_succ]
+  field_simp
+  nlinarith
+
+end FlipGate
+
+#print axioms FlipGate.cost_input
+#print axioms FlipGate.cheap_prior
+#print axioms FlipGate.gap_nu
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction
+
+namespace FlipGate
+
+theorem prior_next (hw : Cheap) {n : ℕ} (hn : 1 ≤ n) (hp : Prior n) :
+    Prior (n+1) := by
+  have hpow : PrefixPower (fun j => liouville j) (nu n) := by
+    by_cases h1 : n = 1
+    · rw [h1,show nu 1 = 1 by norm_num [nu,alpha]]
+      exact GridGate.prefix_zero
+    have h2 : 2 ≤ n := by omega
+    obtain ⟨H,hH⟩ := eventually_atTop.1 hp
+    have hr : RightFree (nu n) := right_of_W_fixed h2
+      (H := H) (fun h hh => (WAt_iff h2).mpr (hH h hh))
+    exact liouville_power (nu_range h2).1.le (nu_range h2).2 hr
+  have hpos : 0 ≤ nu n := by
+    by_cases h1 : n = 1
+    · rw [h1]; norm_num [nu,alpha]
+    exact le_trans (by norm_num) (nu_range (by omega : 2 ≤ n)).1.le
+  exact cheap_prior hw hpos hpow (gap_nu hn)
+
+theorem W_of_cheap (hw : Cheap) : W := by
+  have h : ∀ n : ℕ, Prior (n+1) := by
+    intro n
+    induction n with
+    | zero => exact prior_one
+    | succ n ih => exact prior_next hw (by omega) ih
+  intro m hm
+  have hp : Prior m := by simpa only [Nat.sub_add_cancel (by omega : 1 ≤ m)] using h (m-1)
+  obtain ⟨H,hH⟩ := eventually_atTop.1 hp
+  exact ⟨max H 1,le_max_right _ _,fun k hk =>
+    (WAt_iff hm).mpr (hH k ((le_max_left _ _).trans hk))⟩
+
+theorem W_of_affordable (hw : Affordable) : W :=
+  W_of_cheap (cheap_of_affordable hw)
+
+theorem RH_of_affordable (hw : Affordable) : RiemannHypothesis :=
+  RH_of_W (W_of_affordable hw)
+
+#check W_of_affordable
+#check RH_of_affordable
+
+end FlipGate
+
+#print axioms FlipGate.prior_next
+#print axioms FlipGate.W_of_cheap
+#print axioms FlipGate.W_of_affordable
+#print axioms FlipGate.RH_of_affordable
+end RoundTwo
+end
