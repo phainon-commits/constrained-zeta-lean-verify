@@ -18891,3 +18891,203 @@ end RawGate
 #print axioms RawGate.W_iff_liouville
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+def energy (t : ℝ) (N : ℕ) :=
+  ∑ n ∈ Icc 1 (N-1), (|partialL n| + t * partialL n)^2 / ((n:ℝ)*(n+1))
+
+def SparseEnergy (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ t : ℝ, |t| ≤ 1 ∧ energy t N ≤ (N:ℝ)^(2*a-1)
+
+def SparseSquare (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧ energy 0 N ≤ (N:ℝ)^(2*a-1)
+
+theorem energy_cs (N : ℕ) (t : ℝ) :
+    (budget t N)^2 ≤ (N:ℝ)^3 * energy t N := by
+  let g (n : ℕ) := |partialL n| + t * partialL n
+  let S := Icc 1 (N-1)
+  have hh : (budget t N)^2 ≤ (S.card:ℝ) * ∑ n ∈ S, (g n)^2 := by
+    simpa [S,g,budget] using sum_mul_sq_le_sq_mul_sq S (fun _ => (1:ℝ)) g
+  refine hh.trans ?_
+  have hc : (S.card:ℝ) ≤ N := Nat.cast_le.mpr (by rw [show S = Icc 1 (N-1) from rfl,Nat.card_Icc];omega)
+  rw [show (N:ℝ)^3 = (N:ℝ)*N^2 by ring,mul_assoc]
+  refine mul_le_mul hc ?_ (by positivity) (by positivity)
+  rw [energy,mul_sum]
+  refine sum_le_sum fun n hn => ?_
+  obtain ⟨hl,hu⟩ := mem_Icc.mp hn
+  have h1 : 0 < (n:ℝ) := Nat.cast_pos.mpr hl
+  have h2 : (n:ℝ)+1 ≤ N := by exact_mod_cast (by omega : n+1 ≤ N)
+  have h3 : (n:ℝ)*(n+1) ≤ (N:ℝ)^2 := by
+    rw [sq]
+    exact mul_le_mul (by linarith) h2 (by positivity) (by positivity)
+  change (g n)^2 ≤ (N:ℝ)^2 * ((g n)^2 / ((n:ℝ)*(n+1)))
+  rw [← mul_div_assoc,le_div_iff₀ (by positivity),mul_comm _ ((g n)^2)]
+  exact mul_le_mul_of_nonneg_left h3 (sq_nonneg _)
+
+theorem root_energy {s : ℂ} (hs : 1/2 < s.re) (hz : riemannZeta s = 0)
+    {a : ℝ} (ha : 1/2 < a) (hu : a < s.re) :
+    ∀ᶠ N : ℕ in atTop, ∀ t : ℝ, |t| ≤ 1 → (N:ℝ)^(2*a-1) < energy t N := by
+  filter_upwards [root_both hs hz ha hu,eventually_ge_atTop 1] with N hN hn
+  intro t ht
+  have hx : 0 < (N:ℝ) := Nat.cast_pos.mpr hn
+  have hq := hN t ht
+  apply lt_of_mul_lt_mul_left _ (pow_nonneg hx.le 3)
+  calc
+    _ = ((N:ℝ)^(a+1))^2 := by
+      rw [← Real.rpow_natCast _ 3, pow_two,← Real.rpow_add hx,← Real.rpow_add hx]
+      congr 1
+      push_cast
+      ring
+    _ < (budget t N)^2 := by
+      exact pow_lt_pow_left₀ hq (by positivity) (by decide : (2:ℕ) ≠ 0)
+    _ ≤ _ := energy_cs N t
+
+theorem right_of_energy {b : ℝ} (hb : 1/2 ≤ b) (h : SparseEnergy b) : RightFree b := by
+  intro s hs hz
+  obtain ⟨a,ha,hl⟩ := exists_between hs
+  obtain ⟨L,hL⟩ := eventually_atTop.1 (root_energy (hb.trans_lt hs) hz (hb.trans_lt ha) hl)
+  obtain ⟨N,hN,t,ht,hf⟩ := h a ha L
+  exact (hL N hN t ht).not_ge hf
+
+end RawGate
+
+#print axioms RawGate.energy_cs
+#print axioms RawGate.root_energy
+#print axioms RawGate.right_of_energy
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+theorem square_major {n N : ℕ} (hn : 1 ≤ n) (hu : n ≤ N) {p q K : ℝ}
+    (hk : 0 < K) (hp : 1/2 < p) (hq : p < q)
+    (hf : |partialL n| ≤ K*((n:ℝ)+1)^p) :
+    |partialL n|^2 / ((n:ℝ)*(n+1)) ≤
+      (K*(2:ℝ)^p)^2 * (N:ℝ)^(2*q-1) * (1/(n:ℝ)^(1+2*(q-p))) := by
+  have h1 : 1 ≤ (n:ℝ) := by exact_mod_cast hn
+  have hx := zero_lt_one.trans_le h1
+  have hn' : (n:ℝ) ≤ N := by exact_mod_cast hu
+  have he : |partialL n| ≤ K*(2:ℝ)^p*(n:ℝ)^p := by
+    rw [mul_assoc,← Real.mul_rpow (by norm_num) hx.le]
+    exact hf.trans (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow (by positivity) (by linarith) (by linarith)) hk.le)
+  calc
+    _ ≤ (K*(2:ℝ)^p*(n:ℝ)^p)^2 / (n:ℝ)^2 := by
+      exact div_le_div₀ (sq_nonneg _) (pow_le_pow_left₀ (abs_nonneg _) he 2)
+        (by positivity) (by rw [sq]; exact mul_le_mul_of_nonneg_left (by linarith) hx.le)
+    _ = (K*(2:ℝ)^p)^2 * (n:ℝ)^(2*q-1) * (1/(n:ℝ)^(1+2*(q-p))) := by
+      rw [mul_pow, mul_div_assoc, mul_assoc]
+      apply congrArg (fun x : ℝ => (K*(2:ℝ)^p)^2 * x)
+      rw [pow_two,← Real.rpow_add hx,← Real.rpow_two,← Real.rpow_sub hx,
+        ← mul_div_assoc,mul_one,← Real.rpow_sub hx]
+      congr 1
+      ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow hx.le hn' (by linarith)) (sq_nonneg _)) (by positivity)
+
+theorem energy_of_prefix {b : ℝ} (hb : 1/2 ≤ b)
+    (h : PrefixPower (fun n => liouville n) b) {a : ℝ} (ha : b < a) :
+    ∀ᶠ N : ℕ in atTop, energy 0 N ≤ (N:ℝ)^(2*a-1) := by
+  obtain ⟨q,hq,haq⟩ := exists_between ha
+  obtain ⟨p,hp,hpq⟩ := exists_between hq
+  obtain ⟨K,hK,hf⟩ := h p hp
+  let f (k : ℕ) := 1/(k:ℝ)^(1+2*(q-p))
+  have hs : Summable f := Real.summable_one_div_nat_rpow.mpr (by linarith)
+  let C := (K*(2:ℝ)^p)^2
+  have hc : 0 ≤ C := sq_nonneg _
+  have ht := (tendsto_rpow_atTop (by linarith : 0 < 2*(a-q))).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [ht.eventually (eventually_ge_atTop (C * ∑' k, f k)),
+    eventually_ge_atTop 1] with N hN hn
+  change C * (∑' k, f k) ≤ (N:ℝ)^(2*(a-q)) at hN
+  have h0 : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  simp only [energy,zero_mul,add_zero]
+  calc
+    _ ≤ ∑ k ∈ Icc 1 (N-1), C * (N:ℝ)^(2*q-1)*f k := by
+      refine sum_le_sum fun k hk => ?_
+      obtain ⟨hl,hu⟩ := mem_Icc.mp hk
+      exact square_major hl (show k ≤ N by omega) hK (hb.trans_lt hp) hpq
+        (by rw [partialL_range]; exact hf k)
+    _ ≤ C * (N:ℝ)^(2*q-1) * (∑' k, f k) := by
+      rw [← mul_sum]
+      exact mul_le_mul_of_nonneg_left
+        (hs.sum_le_tsum _ (fun k _ => by unfold f; positivity)) (by positivity)
+    _ = C * (∑' k, f k) * (N:ℝ)^(2*q-1) := by ring
+    _ ≤ (N:ℝ)^(2*(a-q)) * (N:ℝ)^(2*q-1) := mul_le_mul_of_nonneg_right hN (by positivity)
+    _ = _ := by rw [← Real.rpow_add h0,show 2*(a-q)+(2*q-1)=2*a-1 by ring]
+
+end RawGate
+
+#print axioms RawGate.square_major
+#print axioms RawGate.energy_of_prefix
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+theorem energy_of_square {b : ℝ} (h : SparseSquare b) : SparseEnergy b := by
+  intro a ha L
+  obtain ⟨N,hn,he⟩ := h a ha L
+  exact ⟨N,hn,0,by norm_num,he⟩
+
+theorem square_of_right {b : ℝ} (hb : 1/2 ≤ b) (h1 : b < 1) (h : RightFree b) :
+    SparseSquare b := by
+  intro a ha L
+  exact ((eventually_ge_atTop L).and
+    (energy_of_prefix hb (liouville_power hb h1 h) ha)).exists
+
+theorem right_iff_energy {b : ℝ} (hb : 1/2 ≤ b) (h1 : b < 1) :
+    RightFree b ↔ SparseEnergy b :=
+  ⟨fun h => energy_of_square (square_of_right hb h1 h),right_of_energy hb⟩
+
+theorem right_iff_square {b : ℝ} (hb : 1/2 ≤ b) (h1 : b < 1) :
+    RightFree b ↔ SparseSquare b :=
+  ⟨square_of_right hb h1,fun h => right_of_energy hb (energy_of_square h)⟩
+
+theorem RH_iff_energy : RiemannHypothesis ↔ SparseEnergy (1/2) :=
+  ⟨fun h => (right_iff_energy le_rfl (by norm_num)).mp (right_of_RH h),
+    fun h => RH_of_right (right_of_energy le_rfl h)⟩
+
+theorem RH_iff_square : RiemannHypothesis ↔ SparseSquare (1/2) :=
+  ⟨fun h => (right_iff_square le_rfl (by norm_num)).mp (right_of_RH h),
+    fun h => RH_of_right (right_of_energy le_rfl (energy_of_square h))⟩
+
+theorem W_iff_energy : W ↔ SparseEnergy (1/2) := W_iff_RH.trans RH_iff_energy
+
+theorem W_iff_square : W ↔ SparseSquare (1/2) := W_iff_RH.trans RH_iff_square
+
+#check energy
+#check SparseEnergy
+#check SparseSquare
+#check RH_iff_energy
+#check W_iff_square
+
+end RawGate
+
+#print axioms RawGate.energy_of_square
+#print axioms RawGate.square_of_right
+#print axioms RawGate.right_iff_energy
+#print axioms RawGate.right_iff_square
+#print axioms RawGate.RH_iff_energy
+#print axioms RawGate.RH_iff_square
+#print axioms RawGate.W_iff_energy
+#print axioms RawGate.W_iff_square
+end RoundTwo
+end
