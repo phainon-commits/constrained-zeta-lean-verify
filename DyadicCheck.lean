@@ -14436,7 +14436,7 @@ theorem records_le {f : ℕ → ℤ} (h0 : f 0 = 0) {q R : ℝ} (hq : 0 ≤ q)
     · intro i hi
       have hi' : i ∈ heights (line f 1) q N := hi
       have hpos := hp hi'
-      refine mem_Icc.mpr ⟨by omega,Nat.le_floor ?_⟩
+      refine mem_Icc.mpr ⟨show 1 ≤ (tally f i).toNat by omega,Nat.le_floor ?_⟩
       rw [← Int.cast_natCast,Int.toNat_of_nonneg hpos.le]
       exact h i (mem_heights.mp hi').1
     · intro i hi j hj hEq
@@ -14620,5 +14620,147 @@ end TrackGate
 #print axioms TrackGate.W_iff_few_L
 #print axioms TrackGate.few_mu_iff_RH
 #print axioms TrackGate.few_L_iff_RH
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+def pays (u c : ℕ → ℝ) (N : ℕ) : Prop :=
+  (∀ n ∈ Icc 1 N, 0 ≤ c n) ∧
+  ∀ n ∈ Icc 1 N, ∃ k : ℕ, k < n ∧ u n - u k ≤ c n * ((n:ℝ)-k)
+
+def light (f : ℕ → ℤ) : Prop :=
+  ∀ e : ℝ, 0 < e → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ (t : ℝ) (c : ℕ → ℝ), |t| = 1 ∧ pays (line f t) c N ∧
+      (∑ k ∈ Icc 1 N, c k) ≤ (N:ℝ)^e
+
+theorem record_charge {u c : ℕ → ℝ} {N : ℕ} (hc : pays u c N) (q : ℝ) :
+    ((heights u q N).card:ℝ)*q ≤ ∑ k ∈ Icc 1 N, c k := by
+  have hi : heights u q N ⊆ Icc 1 N := fun k hk => by
+    obtain ⟨hk1,hk2,_⟩ := mem_heights.mp hk
+    exact mem_Icc.mpr ⟨hk2,hk1.le⟩
+  calc
+    _ = ∑ _k ∈ heights u q N, q := by rw [sum_const,nsmul_eq_mul]
+    _ ≤ ∑ k ∈ heights u q N, c k := by
+      refine sum_le_sum fun n hn => ?_
+      obtain ⟨k,hk,h⟩ := hc.2 n (hi hn)
+      apply le_of_mul_le_mul_right _ (show 0 < (n:ℝ)-k from sub_pos.mpr (Nat.cast_lt.mpr hk))
+      linarith only [(mem_heights.mp hn).2.2 k hk,h]
+    _ ≤ _ := sum_le_sum_of_subset_of_nonneg hi fun n hn _ => hc.1 n hn
+
+theorem few_of_light {f : ℕ → ℤ} (h : light f) : few f := by
+  intro a ha L
+  obtain ⟨N,hN,t,c,ht,hc,he⟩ := h (2*a-1) (by linarith) (max 1 L)
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr ((le_max_left _ _).trans hN)
+  have hr : 0 < rate N a := by unfold rate; positivity
+  refine ⟨N,(le_max_right _ _).trans hN,t,ht,le_of_mul_le_mul_right ?_ hr⟩
+  refine (record_charge hc _).trans (he.trans_eq ?_)
+  rw [rate,← mul_div_assoc,← Real.rpow_add hp,← Real.rpow_sub_one hp.ne']
+  congr 1
+  ring
+
+end TrackGate
+
+#print axioms TrackGate.record_charge
+#print axioms TrackGate.few_of_light
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+def level (u : ℕ → ℝ) (n : ℕ) : ℝ := (heights u 0 (n+1)).card
+
+def fee (u : ℕ → ℝ) (n : ℕ) : ℝ :=
+  ((level u n)^2 - (level u (n-1))^2)/n
+
+theorem level_nonneg (u : ℕ → ℝ) (n : ℕ) : 0 ≤ level u n := Nat.cast_nonneg _
+
+theorem level_zero (u : ℕ → ℝ) : level u 0 = 0 := by
+  have h : heights u 0 1 = ∅ := by ext k; rw [mem_heights,notMem_empty,iff_false]; omega
+  simp [level,h]
+
+theorem fee_nonneg (u : ℕ → ℝ) (n : ℕ) : 0 ≤ fee u n := by
+  have h : level u (n-1) ≤ level u n :=
+    Nat.cast_le.mpr (heights_mono u 0 (by omega))
+  exact div_nonneg (sub_nonneg.mpr (pow_le_pow_left₀ (level_nonneg _ _) h 2)) (Nat.cast_nonneg _)
+
+theorem fee_pays {u : ℕ → ℝ} (h0 : u 0 = 0) (hu : ∀ k, u (k+1) ≤ u k+1)
+    (N : ℕ) : pays u (fee u) N := by
+  refine ⟨fun k _ => fee_nonneg u k,fun n hn => ?_⟩
+  have hp : 0 < n := (mem_Icc.mp hn).1
+  by_cases hr : ridge u 0 n
+  · have he : level u n = level u (n-1)+1 := by
+      unfold level
+      rw [Nat.sub_add_cancel hp,heights_succ hp hr,Nat.cast_add,Nat.cast_one]
+    have h : u n ≤ level u n := by
+      simpa only [level,zero_mul,sub_zero] using path_bound h0 hu (le_refl (0:ℝ)) n
+    refine ⟨0,hp,?_⟩
+    rw [h0,Nat.cast_zero,sub_zero,sub_zero,fee,div_mul_cancel₀ _
+      (Nat.cast_ne_zero.mpr hp.ne'),he]
+    rw [he] at h
+    nlinarith only [h,level_nonneg u (n-1)]
+  · unfold ridge at hr
+    push Not at hr
+    obtain ⟨k,hk,h⟩ := hr
+    simp only [zero_mul,sub_zero] at h
+    exact ⟨k,hk,(sub_nonpos.mpr h).trans (mul_nonneg (fee_nonneg _ _)
+      (sub_nonneg.mpr (Nat.cast_le.mpr hk.le)))⟩
+
+end TrackGate
+
+#print axioms TrackGate.level_nonneg
+#print axioms TrackGate.level_zero
+#print axioms TrackGate.fee_nonneg
+#print axioms TrackGate.fee_pays
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+theorem fee_sum (u : ℕ → ℝ) (N : ℕ) :
+    (∑ k ∈ Icc 1 N, fee u k) = (level u N)^2/((N:ℝ)+1) +
+      ∑ k ∈ Icc 1 N, (level u k)^2 / ((k:ℝ)*(k+1)) := by
+  induction N with
+  | zero => simp [level_zero]
+  | succ n ih =>
+    rw [sum_Icc_succ_top (by omega : 1 ≤ n+1),sum_Icc_succ_top (by omega : 1 ≤ n+1),
+      ih,fee,Nat.add_sub_cancel,Nat.cast_succ]
+    have h : (0:ℝ) < (n:ℝ)+1 := by positivity
+    have h' : (0:ℝ) < (n:ℝ)+1+1 := by positivity
+    field_simp
+    ring
+
+theorem level_le {f : ℕ → ℤ} (h0 : f 0 = 0) {K p : ℝ} (hk : 0 < K) (hp : 0 < p)
+    (h : ∀ n, |(tally f n:ℝ)| ≤ K*((n:ℝ)+1)^p) (n : ℕ) :
+    level (line f 1) n ≤ K*((n:ℝ)+1)^p := by
+  refine (Nat.cast_le.mpr (records_le h0 le_rfl ?_)).trans
+    (Nat.floor_le (show 0 ≤ K*((n:ℝ)+1)^p by positivity))
+  intro i hi
+  have hh : (i:ℝ) ≤ n := Nat.cast_le.mpr (by omega)
+  exact (le_abs_self _).trans ((h i).trans (mul_le_mul_of_nonneg_left
+    (Real.rpow_le_rpow (by positivity) (by linarith) hp.le) hk.le))
+
+end TrackGate
+
+#print axioms TrackGate.fee_sum
+#print axioms TrackGate.level_le
 end RoundTwo
 end
