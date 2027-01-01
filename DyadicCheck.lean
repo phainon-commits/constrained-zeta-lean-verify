@@ -21985,6 +21985,7 @@ theorem gap_energy (n : ℕ) :
     congr 1
     rw [zero_mul,add_zero,sq_abs,Nat.cast_succ]
     field_simp
+    ring
 
 theorem energy_gap (N : ℕ) :
     RawGate.energy 0 N = gap liouvilleSeq 1 (N-1) := by
@@ -22006,7 +22007,8 @@ theorem square_average (a : ℕ → ℝ) (n : ℕ) :
   refine sum_congr rfl fun i _ => ?_
   have h := gap_start a i
   rw [gap,sub_eq_zero] at h
-  rw [means (squareData a),h]
+  change _ = weight (squareData a) 0 i / baseRow 0 i
+  rw [h]
   simp [baseRow,rows]
 
 def variance (a : ℕ → ℝ) (N : ℕ) (c : ℝ) :=
@@ -22114,7 +22116,7 @@ theorem base_tail (d k m : ℕ) :
       rw [baseRec]
       exact le_add_of_nonneg_left (baseRow_pos _ _).le
   | succ m ih =>
-    rw [Nat.add_succ,baseRec,Nat.cast_succ,add_mul]
+    rw [show k+m.succ = k+m+1 by omega,baseRec,Nat.cast_succ,add_mul]
     exact add_le_add ih (by rw [one_mul]; exact baseRow_mono_index d (by omega))
 
 theorem cell_le (d n i : ℕ) (hi : i ∈ range (n+1)) :
