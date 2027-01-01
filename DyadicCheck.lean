@@ -11652,3 +11652,287 @@ end FareyGate
 #print axioms FareyGate.W_iff_sparse
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+def feasible (N : ℕ) (z : ℕ → ℝ) : Prop :=
+  ∀ n : ℕ, n+1 < N → ((n:ℝ)+1)^2*(z n - z (n+1)) = (μ (n+1):ℝ)
+
+def weight (z : ℕ → ℝ) (n : ℕ) : ℝ := ((n:ℝ)+1)*|z n|
+def cost (N : ℕ) (z : ℕ → ℝ) : ℝ := ∑ n ∈ range N, weight z n
+def center (z : ℕ → ℝ) (n : ℕ) : ℝ := sampleM n + ((n:ℝ)+1)^2*z n
+
+theorem sample_step (n : ℕ) :
+    sampleM (n+1) = sampleM n + (μ (n+1):ℝ) := by
+  unfold sampleM mertens
+  rw [sum_range_succ,Int.cast_add]
+
+theorem weight_nn (z : ℕ → ℝ) (n : ℕ) : 0 ≤ weight z n := by
+  unfold weight
+  positivity
+
+theorem cost_nn (N : ℕ) (z : ℕ → ℝ) : 0 ≤ cost N z :=
+  sum_nonneg fun n _ => weight_nn z n
+
+theorem center_prev {N n : ℕ} {z : ℕ → ℝ} (h : feasible N z)
+    (hn : n+1 < N) :
+    center z n = sampleM (n+1) + ((n:ℝ)+1)^2*z (n+1) := by
+  rw [center,sample_step,← h n hn]
+  ring
+
+theorem center_prefix {N : ℕ} {z : ℕ → ℝ} (h : feasible N z)
+    {n : ℕ} (hn : n < N) :
+    center z n = ∑ j ∈ range (n+1), (2*(j:ℝ)+1)*z j := by
+  induction n with
+  | zero => simp [center,sample_zero]
+  | succ n ih =>
+    rw [sum_range_succ,← ih (by omega),center_prev h hn]
+    unfold center
+    push_cast
+    ring
+
+theorem center_cost {N n : ℕ} {z : ℕ → ℝ} (h : feasible N z)
+    (hn : n < N) :
+    |center z n| ≤ 2*cost N z := by
+  rw [center_prefix h hn,cost,mul_sum]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  refine le_trans ?_ (sum_le_sum_of_subset_of_nonneg (range_mono hn)
+    (fun i _ _ => mul_nonneg (by norm_num : (0:ℝ) ≤ 2) (weight_nn z i)))
+  refine sum_le_sum fun j _ => ?_
+  rw [abs_mul,abs_of_nonneg (by positivity : (0:ℝ) ≤ 2*(j:ℝ)+1),weight,← mul_assoc]
+  exact mul_le_mul_of_nonneg_right (by linarith) (abs_nonneg _)
+
+end StairGate
+
+#print axioms StairGate.sample_step
+#print axioms StairGate.weight_nn
+#print axioms StairGate.cost_nn
+#print axioms StairGate.center_prev
+#print axioms StairGate.center_prefix
+#print axioms StairGate.center_cost
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+theorem pile_cost {N : ℕ} {z : ℕ → ℝ} (h : feasible N z) (hN : 1 ≤ N) :
+    pile N ≤ 3*(N:ℝ)*cost N z := by
+  rw [pile_range hN]
+  calc
+    _ ≤ ∑ j ∈ range N, (2*cost N z + (N:ℝ)*weight z j) := by
+      refine sum_le_sum fun j hj => ?_
+      have hn := mem_range.mp hj
+      have hj' : (j:ℝ)+1 ≤ N := by exact_mod_cast (by omega : j+1 ≤ N)
+      have he : sampleM j = center z j - ((j:ℝ)+1)^2*z j := by unfold center; ring
+      rw [he]
+      refine (abs_sub _ _).trans (add_le_add (center_cost h hn) ?_)
+      rw [abs_mul,abs_of_nonneg (sq_nonneg _),pow_two,mul_assoc]
+      exact mul_le_mul_of_nonneg_right hj' (weight_nn z j)
+    _ = _ := by
+      rw [sum_add_distrib,sum_const,card_range,nsmul_eq_mul,← mul_sum]
+      unfold cost
+      ring
+
+def sparse : Prop :=
+  ∀ a : ℝ, 1/2 < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ z : ℕ → ℝ, feasible N z ∧ cost N z ≤ (N:ℝ)^a
+
+theorem sparse_pile (h : sparse) : SparsePile := by
+  intro b hb L
+  obtain ⟨a,ha,hab⟩ := exists_between hb
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hab)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨K,hK⟩ := eventually_atTop.1 (((ht.eventually
+    (eventually_ge_atTop 3)).and (eventually_ge_atTop 1)).and (eventually_ge_atTop L))
+  obtain ⟨N,hN,z,hz,hc⟩ := h a ha K
+  obtain ⟨⟨ht',hn⟩,hl⟩ := hK N hN
+  change 3 ≤ (N:ℝ)^(b-a) at ht'
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  refine ⟨N,hl,(pile_cost hz hn).trans ?_⟩
+  calc
+    _ ≤ (N:ℝ)^(b-a)*N*(N:ℝ)^a :=
+      mul_le_mul (mul_le_mul_of_nonneg_right ht' hp.le) hc (cost_nn _ _) (by positivity)
+    _ = _ := by
+      rw [← Real.rpow_add_one hp.ne',← Real.rpow_add hp,show b-a+1+a=b+1 by ring]
+
+end StairGate
+
+#print axioms StairGate.pile_cost
+#print axioms StairGate.sparse_pile
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+def head (n : ℕ) : ℝ := ∑ j ∈ range n, (μ (j+1):ℝ)/((j:ℝ)+1)^2
+def tail (N n : ℕ) : ℝ := head (N-1) - head n
+
+theorem tail_end {N n : ℕ} (h : n+1=N) : tail N n = 0 := by
+  unfold tail
+  rw [show N-1=n by omega,sub_self]
+
+theorem tail_feasible (N : ℕ) : feasible N (tail N) := by
+  intro n _
+  unfold tail head
+  rw [sum_range_succ]
+  have hp : ((n:ℝ)+1)^2 ≠ 0 := by positivity
+  field_simp
+  <;> ring
+
+theorem slide {x y A B U : ℝ} (hx : 0 ≤ x) (he : x ≤ y)
+    (ha : |A| ≤ U) (hb : |A+y*B| ≤ U) :
+    |A+x*B| ≤ U := by
+  obtain ⟨ha1,ha2⟩ := abs_le.mp ha
+  obtain ⟨hb1,hb2⟩ := abs_le.mp hb
+  rcases le_total 0 B with hp|hp
+  · have ht := mul_le_mul_of_nonneg_right he hp
+    have hv := mul_nonneg hx hp
+    exact abs_le.mpr ⟨by linarith,by linarith⟩
+  · have ht := mul_le_mul_of_nonpos_right he hp
+    have hv := mul_nonpos_of_nonneg_of_nonpos hx hp
+    exact abs_le.mpr ⟨by linarith,by linarith⟩
+
+theorem center_bound {U : ℝ} {N : ℕ} (h : ∀ k : ℕ, k < N → |sampleM k| ≤ U)
+    {n : ℕ} (hn : n < N) : |center (tail N) n| ≤ U := by
+  have H (d : ℕ) : ∀ k : ℕ, k+1+d=N → |center (tail N) k| ≤ U := by
+    induction d with
+    | zero =>
+      intro k hk
+      rw [center,tail_end (show k+1=N by omega),mul_zero,add_zero]
+      exact h k (by omega)
+    | succ d ih =>
+      intro k hk
+      have ht : k+1 < N := by omega
+      have hb := ih (k+1) (by omega)
+      unfold center at hb
+      rw [center_prev (tail_feasible N) ht]
+      refine slide (by positivity) ?_ (h _ ht) hb
+      push_cast
+      nlinarith [Nat.cast_nonneg (α := ℝ) k]
+  exact H (N-(n+1)) n (by omega)
+
+end StairGate
+
+#print axioms StairGate.tail_end
+#print axioms StairGate.tail_feasible
+#print axioms StairGate.slide
+#print axioms StairGate.center_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+theorem weight_le {U : ℝ} {N : ℕ} (h : ∀ k : ℕ, k < N → |sampleM k| ≤ U)
+    {n : ℕ} (hn : n < N) :
+    weight (tail N) n ≤ 2*U*(1/((n:ℝ)+1)) := by
+  have hh := (abs_sub (center (tail N) n) (sampleM n)).trans
+    (add_le_add (center_bound h hn) (h _ hn))
+  rw [center,add_sub_cancel_left,abs_mul,abs_of_nonneg (sq_nonneg _)] at hh
+  rw [← mul_div_assoc,mul_one,le_div_iff₀ (by positivity : (0:ℝ) < (n:ℝ)+1)]
+  unfold weight
+  linarith only [hh]
+
+theorem tail_cost {U : ℝ} {N : ℕ} (h : ∀ k : ℕ, k < N → |sampleM k| ≤ U) :
+    cost N (tail N) ≤ 2*U*FareyGate.harmonic N := by
+  unfold cost FareyGate.harmonic
+  rw [mul_sum]
+  calc
+    _ ≤ ∑ n ∈ range N, 2*U*(1/((n:ℝ)+1)) :=
+      sum_le_sum fun n hn => weight_le h (mem_range.mp hn)
+    _ = _ := by
+      refine sum_bij' (fun n _ => n+1) (fun n _ => n-1) ?_ ?_ ?_ ?_ ?_
+      · intro n hn
+        exact mem_Icc.mpr ⟨by omega,mem_range.mp hn⟩
+      · intro n hn
+        obtain ⟨h1,h2⟩ := mem_Icc.mp hn
+        exact mem_range.mpr (by omega)
+      · intro n _
+        omega
+      · intro n hn
+        have hh := (mem_Icc.mp hn).1
+        omega
+      · intro n _
+        simp
+
+end StairGate
+
+#print axioms StairGate.weight_le
+#print axioms StairGate.tail_cost
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+theorem tail_eventually (h : RiemannHypothesis) {a : ℝ} (ha : 1/2 < a) :
+    ∀ᶠ N : ℕ in atTop, cost N (tail N) ≤ (N:ℝ)^a := by
+  obtain ⟨p,hp,hpa⟩ := exists_between ha
+  let e := (a-p)/2
+  have he : 0 < e := by unfold e; linarith
+  have ht := (tendsto_rpow_atTop he).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  have hh := (ShortGate.right_iff_mertens le_rfl (by norm_num)).mp (right_of_RH h)
+  filter_upwards [sample_of_prefix le_rfl hh hp,FareyGate.harmonic_eventually he,
+    ht.eventually (eventually_ge_atTop 2),eventually_ge_atTop 1] with N hs hw h2 hn
+  change 2 ≤ (N:ℝ)^e at h2
+  have hN : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  calc
+    _ ≤ 2*(N:ℝ)^p*FareyGate.harmonic N := tail_cost hs
+    _ ≤ 2*(N:ℝ)^p*(N:ℝ)^e := mul_le_mul_of_nonneg_left hw (by positivity)
+    _ ≤ (N:ℝ)^e*(N:ℝ)^p*(N:ℝ)^e :=
+      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right h2 (by positivity)) (by positivity)
+    _ = _ := by
+      rw [← Real.rpow_add hN,← Real.rpow_add hN,show e+p+e=a by unfold e; ring]
+
+theorem sparse_of_RH (h : RiemannHypothesis) : sparse := by
+  intro a ha L
+  obtain ⟨N,hN,hc⟩ := ((eventually_ge_atTop L).and (tail_eventually h ha)).exists
+  exact ⟨N,hN,tail N,tail_feasible N,hc⟩
+
+theorem sparse_iff_RH : sparse ↔ RiemannHypothesis :=
+  ⟨fun h => RH_of_sparsePile (sparse_pile h),sparse_of_RH⟩
+
+theorem W_iff_sparse : W ↔ sparse := W_iff_RH.trans sparse_iff_RH.symm
+
+#check feasible
+#check cost
+#check sparse
+#check sparse_iff_RH
+#check W_iff_sparse
+
+end StairGate
+
+#print axioms StairGate.tail_eventually
+#print axioms StairGate.sparse_of_RH
+#print axioms StairGate.sparse_iff_RH
+#print axioms StairGate.W_iff_sparse
+end RoundTwo
+end
