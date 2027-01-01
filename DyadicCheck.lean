@@ -45,6 +45,8 @@ import Mathlib.Analysis.Complex.CauchyIntegral
 import Mathlib.Analysis.Analytic.Binomial
 import Mathlib.Analysis.Complex.LocallyUniformLimit
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
+import Mathlib.Analysis.Complex.TaylorSeries
+import Mathlib.Analysis.Analytic.IsolatedZeros
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4182,7 +4184,7 @@ theorem poly_step (n : ℕ) :
 
 theorem rise_pos {x : ℝ} (hx : 0 < x) (n : ℕ) : 0 < rise n x := by
   induction n with
-  | zero => simp [rise, Ring.multichoose_zero_right]
+  | zero => simp [rise]
   | succ n ih => rw [rise_step]; positivity
 
 theorem poly_real (n : ℕ) (x : ℝ) : poly n x = (rise n x : ℂ) :=
@@ -4209,7 +4211,7 @@ theorem poly_pos {c : ℝ} (hc : 0 < c) (n k : ℕ) :
   induction n generalizing k with
   | zero =>
     rw [show poly 0 = fun _ : ℂ => 1 from funext Ring.multichoose_zero_right]
-    cases k <;> simp [iteratedDeriv_succ', iteratedDeriv_const]
+    cases k <;> simp [iteratedDeriv_const]
   | succ n ih =>
     have hc' := zero_le_real.mpr hc.le
     rw [poly_step, iteratedDeriv_const_mul_field, iteratedDeriv_fun_mul
@@ -4258,7 +4260,7 @@ theorem norm_step (n : ℕ) (z : ℂ) :
 theorem norm_poly_le {z : ℂ} {t : ℝ} (h : ‖z‖ ≤ t) (n : ℕ) :
     ‖poly n z‖ ≤ rise n t := by
   induction n with
-  | zero => simp [poly, rise, Ring.multichoose_zero_right]
+  | zero => simp [poly, rise]
   | succ n ih =>
     rw [norm_step, rise_step]
     have ht : 0 ≤ t := (norm_nonneg _).trans h
@@ -4303,7 +4305,7 @@ theorem block_deriv_limit {a : ℕ → ℝ} {t : ℝ}
   | zero => simpa only [iteratedDeriv_zero] using block_limit ha
   | succ k ih =>
     simp only [iteratedDeriv_succ]
-    refine ih.deriv (eventually_of_forall fun N => ?_) isOpen_ball
+    refine ih.deriv (Eventually.of_forall fun N => ?_) isOpen_ball
     intro z _
     have hd (j : ℕ) : AnalyticAt ℂ (iteratedDeriv j (block a N)) z := by
       induction j with
@@ -4315,5 +4317,164 @@ end NewtonGate
 
 #print axioms NewtonGate.block_mono
 #print axioms NewtonGate.block_deriv_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem near_real {f g : ℂ → ℂ} {c : ℝ}
+    (hf : AnalyticAt ℂ f (c:ℂ)) (hg : AnalyticAt ℂ g (c:ℂ))
+    (he : ∀ᶠ x : ℝ in 𝓝 c, f x = g x) :
+    f =ᶠ[𝓝 (c:ℂ)] g := by
+  apply (hf.frequently_eq_iff_eventually_eq hg).mp
+  have hu : Tendsto (fun x : ℝ => (x:ℂ)) (𝓝[≠] c) (𝓝[≠] (c:ℂ)) := by
+    apply tendsto_nhdsWithin_iff.mpr
+    refine ⟨continuous_ofReal.continuousWithinAt, ?_⟩
+    filter_upwards [self_mem_nhdsWithin] with x hx
+    simpa using hx
+  intro hn
+  obtain ⟨x,hx,h⟩ := ((hu.eventually hn).and (he.filter_mono nhdsWithin_le_nhds)).exists
+  exact hx h
+
+theorem total_jet {a : ℕ → ℝ} {N : ℕ} (hp : ∀ n ≥ N, 0 ≤ a n)
+    {c u : ℝ} (hc : 0 < c) (hu : c < u)
+    (hs : Summable (fun n => a n * rise n u)) {G : ℂ → ℂ}
+    (hg : AnalyticAt ℂ G (c:ℂ))
+    (he : ∀ᶠ x : ℝ in 𝓝 c, total a x = G x) (k : ℕ) :
+    iteratedDeriv k (block a N) (c:ℂ) ≤ iteratedDeriv k G (c:ℂ) := by
+  have hm : (c:ℂ) ∈ ball (0:ℂ) u := by
+    simpa only [mem_ball, dist_zero_right, norm_real, Real.norm_eq_abs, abs_of_pos hc] using hu
+  have hd : DifferentiableOn ℂ (total a) (ball (0:ℂ) u) :=
+    (block_limit hs).differentiableOn
+      (Eventually.of_forall fun j => (block_diff a j).differentiableOn) isOpen_ball
+  have he' := near_real (hd.analyticOnNhd isOpen_ball _ hm) hg he
+  rw [← he'.iteratedDeriv_eq k]
+  exact ge_of_tendsto ((block_deriv_limit hs k).tendsto_at hm)
+    (eventually_atTop.2 ⟨N, fun _ h => block_mono a hc hp k h⟩)
+
+theorem compare_real {f g : ℂ → ℂ} {c r t : ℝ}
+    (hf : DifferentiableOn ℂ f (ball (c:ℂ) r))
+    (hg : DifferentiableOn ℂ g (ball (c:ℂ) r))
+    (hp : ∀ k, iteratedDeriv k f (c:ℂ) ≤ iteratedDeriv k g (c:ℂ))
+    (ht : c ≤ t) (ht' : t < c+r) :
+    f (t:ℂ) ≤ g (t:ℂ) := by
+  have hm : (t:ℂ) ∈ ball (c:ℂ) r := by
+    rw [mem_ball, dist_eq_norm, ← ofReal_sub, norm_real, Real.norm_eq_abs,
+      abs_of_nonneg (sub_nonneg.mpr ht)]
+    linarith
+  refine hasSum_le (fun n => ?_) (hasSum_taylorSeries_on_ball hf hm)
+    (hasSum_taylorSeries_on_ball hg hm)
+  simp only [smul_eq_mul]
+  refine mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (hp n)
+    (pow_nonneg (sub_nonneg.mpr (real_le_real.mpr ht)) n)) ?_
+  rw [← ofReal_natCast, ← ofReal_inv]
+  exact zero_le_real.mpr (by positivity)
+
+theorem extend_sum {a : ℕ → ℝ} {N : ℕ} (hp : ∀ n ≥ N, 0 ≤ a n)
+    {c u r t : ℝ} (hc : 0 < c) (hu : c < u)
+    (hs : Summable (fun n => a n * rise n u)) {G : ℂ → ℂ}
+    (hg : DifferentiableOn ℂ G (ball (c:ℂ) r))
+    (he : ∀ᶠ x : ℝ in 𝓝 c, total a x = G x)
+    (ht : c ≤ t) (ht' : t < c+r) :
+    Summable (fun n => a n * rise n t) := by
+  have hgc := hg.analyticOnNhd isOpen_ball _ (mem_ball_self (by linarith : 0 < r))
+  have hbound (M : ℕ) (hM : N ≤ M) :
+      (∑ i ∈ Finset.range M, a i * rise i t) ≤ (G t).re := by
+    have hh := compare_real (block_diff a M).differentiableOn hg
+      (total_jet (N := M) (fun j hj => hp j (hM.trans hj)) hc hu hs hgc he) ht ht'
+    have hreal : block a M t = ((∑ i ∈ Finset.range M, a i * rise i t : ℝ) : ℂ) := by
+      simp [block, poly_real]
+    rw [hreal] at hh
+    exact (Complex.le_def.mp hh).1
+  apply (summable_nat_add_iff N).mp
+  refine summable_of_sum_range_le (c := (G t).re - ∑ i ∈ Finset.range N, a i * rise i t)
+    (fun n => mul_nonneg (hp _ (by omega)) (rise_pos (hc.trans_le ht) _).le) ?_
+  intro m
+  have hh := hbound (N+m) (by omega)
+  rw [Finset.sum_range_add] at hh
+  simp only [add_comm N] at hh
+  linarith
+
+end NewtonGate
+
+#print axioms NewtonGate.total_jet
+#print axioms NewtonGate.compare_real
+#print axioms NewtonGate.extend_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem rect_bound {t b R : ℝ} (ht : 0 < t) (hb : b < t) (hR : 0 < R) :
+    ∃ C : ℝ, ∀ z : ℂ, z.re < b → ‖z‖ < R →
+      ∀ n, ‖poly n z‖ ≤ C * rise n t := by
+  obtain ⟨N,hN⟩ := exists_nat_gt (R^2 / (t-b))
+  let p := fun i => rise i R / rise i t
+  let C := ∑ i ∈ Finset.range (N+1), p i
+  have hp (i : ℕ) : 0 < p i := div_pos (rise_pos hR i) (rise_pos ht i)
+  have hlow (i : ℕ) (hi : i ≤ N) : rise i R ≤ C * rise i t :=
+    (div_le_iff₀ (rise_pos ht i)).mp
+      (single_le_sum (f := p) (fun j _ => (hp j).le) (mem_range.mpr (by omega)))
+  refine ⟨C, ?_⟩
+  intro z hz hzr n
+  induction n with
+  | zero => exact (norm_poly_le hzr.le 0).trans (hlow 0 (Nat.zero_le _))
+  | succ n ih =>
+    rcases lt_or_ge n N with h|h
+    · exact (norm_poly_le hzr.le _).trans (hlow _ h)
+    have hs : ‖(n:ℂ)+z‖ ≤ (n:ℝ)+t := by
+      have hn : R^2 < (n:ℝ)*(t-b) := (div_lt_iff₀ (sub_pos.mpr hb)).mp
+        (hN.trans_le (Nat.cast_le.mpr h))
+      have hz' : ‖z‖^2 < R^2 := by gcongr
+      have hsq : ‖(n:ℂ)+z‖^2 ≤ ((n:ℝ)+t)^2 := by
+        rw [Complex.sq_norm, normSq_apply, add_re, add_im, natCast_re, natCast_im]
+        rw [Complex.sq_norm, normSq_apply] at hz'
+        nlinarith [mul_le_mul_of_nonneg_left hz.le (Nat.cast_nonneg n : 0 ≤ (n:ℝ))]
+      nlinarith [norm_nonneg ((n:ℂ)+z), show 0 ≤ (n:ℝ)+t by positivity]
+    rw [norm_step, rise_step]
+    calc
+      _ ≤ ((n:ℝ)+1)⁻¹ * (((n:ℝ)+t) * (C * rise n t)) :=
+        mul_le_mul_of_nonneg_left
+          (mul_le_mul hs ih (norm_nonneg _) (by positivity)) (by positivity)
+      _ = _ := by ring
+
+theorem total_analytic {a : ℕ → ℝ} {r : ℝ} (hr : 0 < r)
+    (ha : ∀ t : ℝ, 0 < t → t < r → Summable (fun n => a n * rise n t)) :
+    AnalyticOnNhd ℂ (total a) {z : ℂ | z.re < r} := by
+  intro z hz
+  change z.re < r at hz
+  obtain ⟨t,ht,ht'⟩ := exists_between (show max z.re 0 < r from max_lt hz hr)
+  obtain ⟨hb,hp⟩ := max_lt_iff.mp ht
+  obtain ⟨b,hb,hb'⟩ := exists_between hb
+  let R := ‖z‖+1
+  obtain ⟨C,hC⟩ := rect_bound hp hb' (show 0 < R by unfold R; positivity)
+  let U := {w : ℂ | w.re < b} ∩ {w : ℂ | ‖w‖ < R}
+  have ho : IsOpen U := (isOpen_lt continuous_re continuous_const).inter
+    (isOpen_lt continuous_norm continuous_const)
+  have hm : z ∈ U := ⟨hb, lt_add_one _⟩
+  have hd : DifferentiableOn ℂ (total a) U := by
+    refine Complex.differentiableOn_tsum_of_summable_norm
+      (f := fun n w => (a n:ℂ)*poly n w) ((ha t hp ht').norm.mul_left C)
+        (fun n => ((poly_diff n).const_mul _).differentiableOn) ho ?_
+    intro n w hw
+    rw [norm_mul, norm_mul, norm_real, Real.norm_eq_abs (rise n t),
+      abs_of_pos (rise_pos hp _), mul_left_comm C]
+    exact mul_le_mul_of_nonneg_left (hC w hw.1 hw.2 n) (norm_nonneg _)
+  exact hd.analyticOnNhd ho z hm
+
+end NewtonGate
+
+#print axioms NewtonGate.rect_bound
+#print axioms NewtonGate.total_analytic
 end RoundTwo
 end
