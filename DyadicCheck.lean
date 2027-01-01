@@ -23694,3 +23694,418 @@ end SawGate
 #print axioms SawGate.RH_of_small
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+namespace EndGate
+
+def taper (n k : ℕ) : ℝ := max (3-2*(n:ℝ)/k) 0
+
+def terminal (n : ℕ) := ∑ k ∈ Icc 1 n, taper n k * (liouville k:ℝ)
+
+def entry (n k : ℕ) : ℝ := if k < n then taper n (k+1)-taper n k else 0
+
+def w (n : ℕ) : ℝ := 1/((n:ℝ)*(n+1))
+
+theorem taper_last {n : ℕ} (hn : 1 ≤ n) : taper n n = 1 := by
+  have hp : 0 < (n:ℝ) := Nat.cast_pos.mpr hn
+  rw [taper,mul_div_cancel_right₀ _ hp.ne']
+  norm_num
+
+theorem entry_both (n : ℕ) {k : ℕ} (hk : 1 ≤ k) :
+    0 ≤ entry n k ∧ entry n k ≤ 2*n*w k := by
+  have hp : (0:ℝ) < k := Nat.cast_pos.mpr hk
+  have hw : 0 ≤ 2*n*w k := by unfold w; positivity
+  rw [entry]
+  split
+  · rw [taper,taper,Nat.cast_succ]
+    have h : 3-2*(n:ℝ)/(k+1) = (3-2*(n:ℝ)/k)+2*n*w k := by
+      unfold w
+      field_simp
+      ring
+    rw [h]
+    constructor
+    · exact sub_nonneg.mpr (max_le_max (le_add_of_nonneg_right hw) le_rfl)
+    · apply sub_le_iff_le_add'.mpr
+      exact max_le (add_le_add (le_max_left _ _) le_rfl)
+        (add_nonneg (le_max_right _ _) hw)
+  · exact ⟨le_rfl,hw⟩
+
+theorem extend {N n : ℕ} (hu : n ≤ N) (f : ℕ → ℝ) :
+    (∑ k ∈ Icc 1 N, entry n k * f k) =
+      ∑ k ∈ Icc 1 (n-1), (taper n (k+1)-taper n k) * f k := by
+  rw [← sum_subset (Icc_subset_Icc (le_refl 1) (show n-1 ≤ N by omega))
+      (f := fun k => entry n k * f k) (by
+        intro k h0 hk
+        rw [mem_Icc] at h0 hk
+        rw [entry,if_neg (by omega : ¬ k < n),zero_mul])]
+  refine sum_congr rfl fun k hk => ?_
+  rw [mem_Icc] at hk
+  rw [entry,if_pos (by omega : k < n)]
+
+theorem row_sum (n i : ℕ) :
+    (∑ k ∈ Icc 1 i, (taper n (k+1)-taper n k)) = taper n (i+1)-taper n 1 := by
+  induction i with
+  | zero => simp
+  | succ i ih =>
+    rw [sum_Icc_succ_top (Nat.succ_pos i),ih]
+    ring
+
+theorem row_le {N n : ℕ} (hn : 1 ≤ n) (hu : n ≤ N) :
+    (∑ k ∈ Icc 1 N, entry n k) ≤ 1 := by
+  have h := extend hu (fun _ => 1)
+  simp only [mul_one,row_sum,Nat.sub_add_cancel hn,taper_last hn] at h
+  rw [h]
+  exact sub_le_self _ (le_max_right _ _)
+
+theorem terminal_eq {N n : ℕ} (hn : 1 ≤ n) (hu : n ≤ N) :
+    terminal n = partialL n - ∑ k ∈ Icc 1 N, entry n k * partialL k := by
+  have h := sum_Ioc_by_parts (taper n) (fun k => (liouville k:ℝ)) (show 0 < n from hn)
+  have h0 : (liouville 0:ℝ) = 0 := by simp
+  simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,taper_last hn,one_mul,
+    sum_range_one,h0,mul_zero,sub_zero] at h
+  rw [extend hu]
+  simpa only [terminal,RawGate.partialL_range,Int.cast_sum] using h
+
+end EndGate
+
+#print axioms EndGate.taper_last
+#print axioms EndGate.entry_both
+#print axioms EndGate.extend
+#print axioms EndGate.row_sum
+#print axioms EndGate.row_le
+#print axioms EndGate.terminal_eq
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+namespace EndGate
+
+theorem segment_sum {d : ℝ} (hd : 0 < d) (m : ℕ) :
+    (∑ j ∈ range m, (2/d-4*j/(3*d^2))) =
+        2*m/d - 2*m*((m:ℝ)-1)/(3*d^2) := by
+  induction m with
+  | zero => simp
+  | succ n ih =>
+    rw [sum_range_succ,ih,Nat.cast_succ]
+    field_simp
+    ring
+
+theorem segment_bound {d : ℕ} (hd : 3 ≤ d) :
+    (∑ j ∈ range (d/2), 2/((d:ℝ)+j)) ≤ 31/32 := by
+  rcases eq_or_lt_of_le hd with h|h
+  · subst d
+    norm_num [sum_range_succ]
+  let m := d/2
+  have hp : 0 < (d:ℝ) := Nat.cast_pos.mpr (by omega)
+  have hm : 2*(m:ℝ) ≤ d := by exact_mod_cast (show 2*m ≤ d by unfold m; omega)
+  have hm1 : (d:ℝ) ≤ 3*m := by exact_mod_cast (show d ≤ 3*m by unfold m; omega)
+  have hm2 : (d:ℝ)+5 ≤ 5*m := by
+    exact_mod_cast (show d+5 ≤ 5*m by unfold m; omega)
+  calc
+    _ ≤ ∑ j ∈ range m, (2/(d:ℝ)-4*j/(3*(d:ℝ)^2)) := by
+      refine sum_le_sum fun j hj => ?_
+      have hj' : (j:ℝ) ≤ m := Nat.cast_le.mpr (mem_range.mp hj).le
+      have h0 : 0 ≤ (j:ℝ) := by positivity
+      field_simp
+      nlinarith only [mul_nonneg h0 (show 0 ≤ (d:ℝ)-2*j by linarith)]
+    _ ≤ _ := by
+      rw [segment_sum hp]
+      have h1 : 2*(m:ℝ)/d ≤ 1 := (div_le_one hp).mpr hm
+      have h2 : (2:ℝ)/45 ≤ 2*m*((m:ℝ)-1)/(3*(d:ℝ)^2) := by
+        have hx : (d:ℝ)/3*(d/5:ℝ) ≤ m*((m:ℝ)-1) :=
+          mul_le_mul (by linarith) (by linarith) (by positivity) (by positivity)
+        field_simp
+        linarith only [hx]
+      linarith only [h1,h2]
+
+end EndGate
+
+#print axioms EndGate.segment_sum
+#print axioms EndGate.segment_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+namespace EndGate
+
+def band (k : ℕ) := (range ((k+2)/2)).image (fun j => k+1+j)
+
+theorem outside {n k : ℕ} (hk : 1 ≤ k) (h : n ∉ band k) :
+    entry n k = 0 := by
+  by_cases hl : k < n
+  · have hu : 3*(k+1) ≤ 2*n := by
+      by_contra! hn
+      exact h (mem_image.mpr ⟨n-(k+1),mem_range.mpr (by omega),by omega⟩)
+    have he : taper n (k+1) = 0 := by
+      rw [taper,max_eq_right]
+      apply sub_nonpos.mpr
+      apply (le_div_iff₀ (by positivity : (0:ℝ) < ↑(k+1:ℕ))).mpr
+      exact_mod_cast hu
+    have hp := (entry_both n hk).1
+    rw [entry,if_pos hl,he] at hp ⊢
+    exact le_antisymm (sub_nonpos.mpr (le_max_right _ _)) hp
+  · rw [entry,if_neg hl]
+
+theorem entry_weight {n k : ℕ} (hn : 1 ≤ n) (hk : 1 ≤ k) :
+    w n * entry n k ≤ 2/((n:ℝ)+1) * w k := by
+  have hp : (0:ℝ) < n := Nat.cast_pos.mpr hn
+  refine (mul_le_mul_of_nonneg_left (entry_both n hk).2
+    (by unfold w; positivity : 0 ≤ w n)).trans (le_of_eq ?_)
+  rw [← mul_assoc]
+  congr 1
+  unfold w
+  field_simp
+
+theorem column (N : ℕ) {k : ℕ} (hk : 1 ≤ k) :
+    (∑ n ∈ Icc 1 N, w n * entry n k) ≤ (31/32)*w k := by
+  let S := Icc 1 N
+  calc
+    _ = ∑ n ∈ S ∩ band k, w n * entry n k := by
+      refine (sum_subset inter_subset_left ?_).symm
+      intro n hn he
+      rw [outside hk (fun h => he (mem_inter.mpr ⟨hn,h⟩)),mul_zero]
+    _ ≤ ∑ n ∈ band k, w n * entry n k := by
+      refine sum_le_sum_of_subset_of_nonneg inter_subset_right ?_
+      exact fun n _ _ => mul_nonneg (by unfold w; positivity) (entry_both n hk).1
+    _ ≤ (∑ j ∈ range ((k+2)/2), 2/((↑(k+2:ℕ):ℝ)+j)) * w k := by
+      have hi : Function.Injective (fun j : ℕ => k+1+j) := fun _ _ he => Nat.add_left_cancel he
+      rw [band,sum_image hi.injOn,sum_mul]
+      refine sum_le_sum fun j _ => ?_
+      refine (entry_weight (show 1 ≤ k+1+j by omega) hk).trans (le_of_eq ?_)
+      push_cast
+      ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right (segment_bound (by omega : 3 ≤ k+2))
+      (by unfold w; positivity)
+
+end EndGate
+
+#print axioms EndGate.outside
+#print axioms EndGate.entry_weight
+#print axioms EndGate.column
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+namespace EndGate
+
+def act (z : ℕ → ℝ) (N n : ℕ) := ∑ k ∈ Icc 1 N, entry n k * z k
+
+def normSq (z : ℕ → ℝ) (N : ℕ) := ∑ k ∈ Icc 1 N, w k * (z k)^2
+
+theorem avg_square (z : ℕ → ℝ) {n N : ℕ} (hn : 1 ≤ n) (hu : n ≤ N) :
+    (act z N n)^2 ≤ ∑ k ∈ Icc 1 N, entry n k * (z k)^2 := by
+  let c := act z N n
+  have h : ∑ k ∈ Icc 1 N, 2*c*(entry n k*z k) ≤
+      ∑ k ∈ Icc 1 N, (entry n k*(z k)^2+c^2*entry n k) := by
+    refine sum_le_sum fun k hk => ?_
+    linarith only [mul_nonneg (entry_both n (mem_Icc.mp hk).1).1 (sq_nonneg (z k-c))]
+  rw [← mul_sum,sum_add_distrib,← mul_sum,← act] at h
+  have he := mul_le_mul_of_nonneg_left (row_le hn hu) (sq_nonneg c)
+  change c^2 ≤ _
+  change 2*c*c ≤ _ at h
+  linarith only [h,he]
+
+theorem contraction (z : ℕ → ℝ) (N : ℕ) :
+    normSq (act z N) N ≤ 31/32 * normSq z N := by
+  unfold normSq
+  calc
+    _ ≤ ∑ n ∈ Icc 1 N, ∑ k ∈ Icc 1 N, w n * entry n k * (z k)^2 := by
+      refine sum_le_sum fun n hn => ?_
+      obtain ⟨hl,hu⟩ := mem_Icc.mp hn
+      simp only [mul_assoc,← mul_sum]
+      exact mul_le_mul_of_nonneg_left (avg_square z hl hu) (by unfold w; positivity)
+    _ ≤ _ := by
+      rw [sum_comm,mul_sum]
+      refine sum_le_sum fun k hk => ?_
+      rw [← sum_mul,← mul_assoc]
+      exact mul_le_mul_of_nonneg_right (column N (mem_Icc.mp hk).1) (sq_nonneg _)
+
+def side (t x : ℝ) := |x|+t*x
+
+theorem action_side (t : ℝ) (N n : ℕ) :
+    side t (act partialL N n) ≤ act (fun k => side t (partialL k)) N n := by
+  unfold act side
+  simp only [mul_add,sum_add_distrib,mul_sum]
+  refine add_le_add ?_ (le_of_eq ?_)
+  · refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun k hk => ?_)
+    rw [abs_mul,abs_of_nonneg (entry_both n (mem_Icc.mp hk).1).1]
+  · exact sum_congr rfl fun k _ => by ring
+
+theorem sum_side (t x y : ℝ) : side t (x+y) ≤ side t x + side t y := by
+  unfold side
+  linarith only [abs_add_le x y]
+
+end EndGate
+
+#print axioms EndGate.avg_square
+#print axioms EndGate.contraction
+#print axioms EndGate.action_side
+#print axioms EndGate.sum_side
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+namespace EndGate
+
+def src (t : ℝ) (k : ℕ) := side t (partialL k)
+def out (t : ℝ) (k : ℕ) := side t (terminal k)
+
+theorem source_eq (t : ℝ) (N : ℕ) :
+    normSq (src t) (N-1) = RawGate.energy t N := by
+  rw [normSq,RawGate.energy]
+  refine sum_congr rfl fun n _ => ?_
+  unfold w src side
+  ring
+
+theorem sq_sum {f g h : ℕ → ℝ} {a b c : ℝ} {N : ℕ}
+    (hf : ∀ n ∈ Icc 1 N, a*(f n)^2 ≤ b*(g n)^2+c*(h n)^2) :
+    a*normSq f N ≤ b*normSq g N+c*normSq h N := by
+  unfold normSq
+  rw [mul_sum,mul_sum,mul_sum,← sum_add_distrib]
+  refine sum_le_sum fun n hn => ?_
+  linarith only [mul_le_mul_of_nonneg_left (hf n hn) (by unfold w; positivity : 0 ≤ w n)]
+
+theorem recover {t : ℝ} (ht : |t| ≤ 1) (N : ℕ) :
+    normSq (src t) N ≤ 4096*normSq (out t) N := by
+  have hh : 63*normSq (src t) N ≤
+      4032*normSq (out t) N+64*normSq (act (src t) N) N := by
+    refine sq_sum fun n hn => ?_
+    obtain ⟨hl,hu⟩ := mem_Icc.mp hn
+    have he : partialL n = terminal n + act partialL N n := by
+      rw [terminal_eq hl hu,act,sub_add_cancel]
+    have ha : src t n ≤ out t n + act (src t) N n := by
+      rw [src,he]
+      exact (sum_side _ _ _).trans (add_le_add le_rfl (action_side t N n))
+    have hs : 0 ≤ src t n := side_nonneg ht
+    linarith only [pow_le_pow_left₀ hs ha 2,sq_nonneg (63*out t n-act (src t) N n)]
+  have h0 : 0 ≤ normSq (out t) N :=
+    sum_nonneg fun i _ => mul_nonneg (by unfold w; positivity) (sq_nonneg _)
+  linarith only [hh,contraction (src t) N,h0]
+
+theorem forward (N : ℕ) :
+    normSq (out 0) N ≤ 4*normSq (src 0) N := by
+  have hh : 1*normSq (out 0) N ≤
+      2*normSq (src 0) N+2*normSq (act (src 0) N) N := by
+    refine sq_sum fun n hn => ?_
+    obtain ⟨hl,hu⟩ := mem_Icc.mp hn
+    have ha : out 0 n ≤ src 0 n + act (src 0) N n := by
+      have h := action_side 0 N n
+      change side 0 _ ≤ act (src 0) N n at h
+      rw [out,terminal_eq hl hu,← act]
+      simp only [side,zero_mul,add_zero] at h ⊢
+      exact (abs_sub _ _).trans (add_le_add le_rfl h)
+    have hs : 0 ≤ out 0 n := side_nonneg (by norm_num : |(0:ℝ)| ≤ 1)
+    linarith only [pow_le_pow_left₀ hs ha 2,sq_nonneg (src 0 n-act (src 0) N n)]
+  have h0 : 0 ≤ normSq (src 0) N :=
+    sum_nonneg fun i _ => mul_nonneg (by unfold w; positivity) (sq_nonneg _)
+  linarith only [hh,contraction (src 0) N,h0]
+
+end EndGate
+
+#print axioms EndGate.source_eq
+#print axioms EndGate.sq_sum
+#print axioms EndGate.recover
+#print axioms EndGate.forward
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+namespace EndGate
+
+theorem saw_eq {n k : ℕ} (hk : 1 ≤ k) (hu : k ≤ n) :
+    taper n k = if 2*n < 3*k then 2 * SawGate.saw n k else 0 := by
+  have hp : (0:ℝ) < k := Nat.cast_pos.mpr hk
+  rw [taper]
+  split
+  next h =>
+    have hr : 2*(n:ℝ) ≤ 3*k := by exact_mod_cast h.le
+    have hl : 1 ≤ n/k := (Nat.le_div_iff_mul_le hk).mpr (by omega)
+    have hh : ¬ 2 ≤ n/k := by rw [Nat.le_div_iff_mul_le hk]; omega
+    rw [max_eq_left (sub_nonneg.mpr ((div_le_iff₀ hp).mpr hr)),SawGate.saw,
+      show n/k = 1 by omega,Nat.cast_one]
+    ring
+  next h =>
+    rw [max_eq_right]
+    exact sub_nonpos.mpr ((le_div_iff₀ hp).mpr (by exact_mod_cast le_of_not_gt h))
+
+def Sparse (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ t : ℝ, |t| ≤ 1 ∧ normSq (out t) (N-1) ≤ (N:ℝ)^(2*a-1)
+
+theorem absorb {p a : ℝ} (h : p < a) (C : ℝ) :
+    ∀ᶠ N : ℕ in atTop, C*(N:ℝ)^(2*p-1) ≤ (N:ℝ)^(2*a-1) := by
+  have ht := (tendsto_rpow_atTop (by linarith : 0 < 2*(a-p))).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [ht.eventually (eventually_ge_atTop C),eventually_ge_atTop 1] with N hN hn
+  change C ≤ (N:ℝ)^(2*(a-p)) at hN
+  have h0 : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  refine (mul_le_mul_of_nonneg_right hN (by positivity : 0 ≤ (N:ℝ)^(2*p-1))).trans ?_
+  rw [← Real.rpow_add h0,show 2*(a-p)+(2*p-1)=2*a-1 by ring]
+
+theorem energy_of_sparse {b : ℝ} (h : Sparse b) : RawGate.SparseEnergy b := by
+  intro a ha L
+  obtain ⟨p,hp,hu⟩ := exists_between ha
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (absorb hu 4096)
+  obtain ⟨N,hN,t,ht,he⟩ := h p hp (max L M)
+  refine ⟨N,le_of_max_le_left hN,t,ht,?_⟩
+  rw [← source_eq]
+  exact (recover ht (N-1)).trans ((mul_le_mul_of_nonneg_left he (by norm_num :
+    (0:ℝ) ≤ 4096)).trans (hM N (le_of_max_le_right hN)))
+
+theorem sparse_of_square {b : ℝ} (h : RawGate.SparseSquare b) : Sparse b := by
+  intro a ha L
+  obtain ⟨p,hp,hu⟩ := exists_between ha
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (absorb hu 4)
+  obtain ⟨N,hN,he⟩ := h p hp (max L M)
+  refine ⟨N,le_of_max_le_left hN,0,by norm_num,?_⟩
+  rw [← source_eq] at he
+  exact (forward (N-1)).trans ((mul_le_mul_of_nonneg_left he (by norm_num :
+    (0:ℝ) ≤ 4)).trans (hM N (le_of_max_le_right hN)))
+
+theorem right_iff_sparse {b : ℝ} (hb : 1/2 ≤ b) (hu : b < 1) :
+    RightFree b ↔ Sparse b :=
+  ⟨fun h => sparse_of_square ((RawGate.right_iff_square hb hu).mp h),
+    fun h => RawGate.right_of_energy hb (energy_of_sparse h)⟩
+
+theorem W_iff_sparse : W ↔ Sparse (1/2) :=
+  ⟨fun h => sparse_of_square (RawGate.W_iff_square.mp h),
+    fun h => RawGate.W_iff_energy.mpr (energy_of_sparse h)⟩
+
+theorem RH_of_sparse (h : Sparse (1/2)) : RiemannHypothesis :=
+  RH_of_W (W_iff_sparse.mpr h)
+
+#check terminal
+#check saw_eq
+#check column
+#check W_iff_sparse
+#check RH_of_sparse
+
+end EndGate
+
+#print axioms EndGate.saw_eq
+#print axioms EndGate.absorb
+#print axioms EndGate.energy_of_sparse
+#print axioms EndGate.sparse_of_square
+#print axioms EndGate.right_iff_sparse
+#print axioms EndGate.W_iff_sparse
+#print axioms EndGate.RH_of_sparse
+end RoundTwo
+end
