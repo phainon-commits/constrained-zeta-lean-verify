@@ -70,6 +70,7 @@ import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.Complex.RealDeriv
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
+import Mathlib.Analysis.Normed.Group.Tannery
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -18368,5 +18369,522 @@ end FlatRate
 #print axioms FlatRate.gain_four
 #print axioms FlatRate.m_rate
 #print axioms FlatRate.both
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+def lifted {K : Type*} [RCLike K] (F : ℝ → K) (d N k : ℕ) : K :=
+  if k = 0 then 0 else F ((↑(d*k : ℕ):ℝ)/N)
+
+theorem lifted_zero {K : Type*} [RCLike K] {F : ℝ → K} (hF : ∀ {v}, 1 ≤ v → F v = 0)
+    {d N : ℕ} (hd : 1 ≤ d) (hN : 1 ≤ N) (k : ℕ) (hk : N < k) :
+    lifted F d N k = 0 := by
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr hN
+  rw [lifted,if_neg (by omega : k ≠ 0)]
+  apply hF
+  rw [one_le_div hp]
+  exact_mod_cast (hk.le.trans (Nat.le_mul_of_pos_left k hd))
+
+theorem lane_square {K : Type*} [RCLike K] (F : ℝ → K) (hF : ∀ {v}, 1 ≤ v → F v = 0)
+    {d N M : ℕ} (hd : 1 ≤ d) (hN : 1 ≤ N) (hM : N ≤ M) :
+    (∑ n ∈ Icc 1 N, (∑ m ∈ Icc 1 M, F ((↑(d*m : ℕ) : ℝ)*((n:ℝ)/N))) *
+        (liouville n : K)) = ∑' k, lifted F d N (k*k) := by
+  let P := (Icc 1 M) ×ˢ (Icc 1 N)
+  let f := lifted F d N
+  let g (m n : ℕ) := f (m*n) * (liouville n : K)
+  have h0 : f 0 = 0 := by simp [f,lifted]
+  have hz (m n : ℕ) (hh : (m,n) ∉ P) : g m n = 0 := by
+    rcases eq_or_ne m 0 with rfl|hm
+    · simp [g,h0]
+    rcases eq_or_ne n 0 with rfl|hn
+    · simp [g,h0]
+    have hu : N < m*n := by
+      by_contra! h
+      have h1 := (Nat.le_mul_of_pos_right m (Nat.pos_of_ne_zero hn)).trans (h.trans hM)
+      have h2 := (Nat.le_mul_of_pos_left n (Nat.pos_of_ne_zero hm)).trans h
+      exact hh (mem_product.mpr ⟨mem_Icc.mpr ⟨by omega,h1⟩,mem_Icc.mpr ⟨by omega,h2⟩⟩)
+    rw [g, show f (m*n) = 0 from lifted_zero hF hd hN _ hu, zero_mul]
+  have hs : Summable (fun p : ℕ × ℕ => f (p.1*p.2) * (liouville p.2 : K)) :=
+    summable_of_ne_finset_zero (s := P) (fun p hp => hz _ _ hp)
+  have ht := square_transfer f h0 hs
+  rw [← hs.tsum_prod,tsum_eq_sum (s := P) (fun p hp => hz _ _ hp),sum_product] at ht
+  refine Eq.trans ?_ ht
+  rw [sum_comm]
+  refine sum_congr rfl fun n hn => ?_
+  rw [sum_mul]
+  refine sum_congr rfl fun m hm => ?_
+  have hp := Nat.mul_pos (mem_Icc.mp hm).1 (mem_Icc.mp hn).1
+  unfold f
+  rw [lifted,if_neg hp.ne']
+  congr 2
+  push_cast
+  ring
+
+theorem partialL_range (n : ℕ) :
+    partialL n = (↑(∑ i ∈ range (n+1), liouville i : ℤ) : ℝ) := by
+  have he : Icc 1 n = Ico 1 (n+1) := by ext i; rw [mem_Icc,mem_Ico]; omega
+  rw [partialL,Int.cast_sum,he,sum_Ico_eq_sub _ (by omega : 1 ≤ n+1),sum_range_one]
+  simp
+
+end RawGate
+
+#print axioms RawGate.lifted_zero
+#print axioms RawGate.lane_square
+#print axioms RawGate.partialL_range
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+def edge (s : ℂ) (v : ℝ) :=
+  if v ≤ 1 then 1 + (s*v-1-s)*(v:ℂ)^s else 0
+
+theorem edge_eq (s : ℂ) {v : ℝ} (hv : 0 < v) :
+    pulse s v * (v:ℂ)^s = edge s v := by
+  have hn : (v:ℂ)^s ≠ 0 := cpow_ne_zero_iff.mpr (Or.inl (ofReal_ne_zero.mpr hv.ne'))
+  by_cases h : v ≤ 1
+  · rw [pulse,edge,if_pos h,if_pos h,cpow_neg]
+    field_simp
+    <;> ring
+  · simp [pulse,edge,h]
+
+theorem edge_bound {s : ℂ} (hs : 0 < s.re) {v : ℝ} (hv : 0 ≤ v) :
+    ‖edge s v‖ ≤ 2+2*‖s‖ := by
+  rcases hv.eq_or_lt with h|h
+  · rw [← h]
+    simp only [edge,if_pos zero_le_one,ofReal_zero,zero_cpow (ne_zero_of_re_pos hs),
+      mul_zero,add_zero,norm_one]
+    linarith [norm_nonneg s]
+  by_cases hh : v ≤ 1
+  · rw [edge,if_pos hh]
+    refine (norm_add_le _ _).trans ?_
+    rw [norm_one,norm_mul,norm_cpow_eq_rpow_re_of_pos h]
+    have he : v^s.re ≤ 1 := Real.rpow_le_one hv hh hs.le
+    have h1 := norm_sub_le (s*(v:ℂ)) 1
+    rw [norm_mul,norm_real,Real.norm_eq_abs,abs_of_nonneg hv,norm_one] at h1
+    have h2 := norm_sub_le (s*(v:ℂ)-1) s
+    linarith only [h1,h2,mul_le_of_le_one_right (norm_nonneg s) hh,
+      mul_le_of_le_one_right (norm_nonneg (s*(v:ℂ)-1-s)) he]
+  · rw [edge,if_neg hh,norm_zero]
+    positivity
+
+theorem edge_limit {s : ℂ} (hs : 0 < s.re) (x : ℝ) :
+    Tendsto (fun N : ℕ => edge s (x/N)) atTop (𝓝 1) := by
+  let g (v : ℝ) := 1+(s*v-1-s)*(v:ℂ)^s
+  have hc : Continuous g :=
+    continuous_const.add (((continuous_const.mul continuous_ofReal).sub continuous_const).sub
+      continuous_const |>.mul (continuous_ofReal_cpow_const hs))
+  have h0 : g 0 = 1 := by simp [g,zero_cpow (ne_zero_of_re_pos hs)]
+  have ht := tendsto_const_div_atTop_nhds_zero_nat x
+  have h := (hc.tendsto 0).comp ht
+  rw [h0] at h
+  refine h.congr' ?_
+  filter_upwards [ht.eventually (gt_mem_nhds zero_lt_one)] with N hN
+  exact (if_pos (show x/N ≤ 1 from hN.le)).symm
+
+theorem edge_lift {s : ℂ} (hs : 0 < s.re) {d N : ℕ} (hd : 1 ≤ d)
+    (hn : 1 ≤ N) (k : ℕ) :
+    lifted (pulse s) d N (k*k) / (N:ℂ)^s =
+      (d:ℂ)^(-s) * (1/(k:ℂ)^(2*s) * edge s ((↑(d*(k*k):ℕ):ℝ)/N)) := by
+  rcases eq_or_ne k 0 with rfl|hk
+  · have h2 : 2*s ≠ 0 := mul_ne_zero (by norm_num) (ne_zero_of_re_pos hs)
+    simp [lifted,zero_cpow h2]
+  let u := d*(k*k)
+  have hu : 0 < u := Nat.mul_pos hd (Nat.mul_pos (Nat.pos_of_ne_zero hk) (Nat.pos_of_ne_zero hk))
+  have hr : 0 < (u:ℝ) := Nat.cast_pos.mpr hu
+  have hp : 0 < (N:ℝ) := Nat.cast_pos.mpr hn
+  have ht : (u:ℂ)^s ≠ 0 := cpow_ne_zero_iff.mpr (Or.inl (Nat.cast_ne_zero.mpr hu.ne'))
+  rw [lifted,if_neg (mul_ne_zero hk hk)]
+  calc
+    _ = edge s ((u:ℝ)/N)/(u:ℂ)^s := by
+      rw [← edge_eq s (div_pos hr hp),ofReal_div,div_cpow_ofReal_nonneg hr.le hp.le,
+        ofReal_natCast,ofReal_natCast]
+      change pulse s ((u:ℝ)/N)/(N:ℂ)^s = _
+      field_simp
+    _ = _ := by
+      unfold u
+      rw [Nat.cast_mul (R := ℂ) d (k*k),natCast_mul_natCast_cpow d (k*k),
+        Nat.cast_mul (R := ℂ) k k,natCast_mul_natCast_cpow k k,
+        two_mul,cpow_add _ _ (Nat.cast_ne_zero.mpr hk),cpow_neg]
+      simp only [div_eq_mul_inv,mul_inv]
+      <;> ring
+
+end RawGate
+
+#print axioms RawGate.edge_eq
+#print axioms RawGate.edge_bound
+#print axioms RawGate.edge_limit
+#print axioms RawGate.edge_lift
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+def traceSq (s : ℂ) (d N : ℕ) := ∑' k, lifted (pulse s) d N (k*k)
+
+theorem trace_limit {s : ℂ} (hs : 1/2 < s.re) {d : ℕ} (hd : 1 ≤ d) :
+    Tendsto (fun N : ℕ => traceSq s d N / (N:ℂ)^s) atTop
+      (𝓝 ((d:ℂ)^(-s) * riemannZeta (2*s))) := by
+  have h0 : 0 < s.re := by linarith
+  have h2 : 1 < (2*s).re := by rw [two_mul,add_re]; linarith
+  let g (k : ℕ) := 1/(k:ℂ)^(2*s)
+  let f (N k : ℕ) := g k * edge s ((↑(d*(k*k):ℕ):ℝ)/N)
+  have hg : Summable g := Complex.summable_one_div_nat_cpow.mpr h2
+  have hu (k : ℕ) : Tendsto (fun N => f N k) atTop (𝓝 (g k)) := by
+    simpa only [mul_one] using (edge_limit h0 (↑(d*(k*k):ℕ):ℝ)).const_mul (g k)
+  have hh : ∀ᶠ N : ℕ in atTop, ∀ k, ‖f N k‖ ≤ ‖g k‖*(2+2*‖s‖) := by
+    filter_upwards with N
+    intro k
+    rw [f,norm_mul]
+    exact mul_le_mul_of_nonneg_left (edge_bound h0 (by positivity)) (norm_nonneg _)
+  have ht := tendsto_tsum_of_dominated_convergence (hg.norm.mul_right (2+2*‖s‖)) hu hh
+  rw [zeta_eq_tsum_one_div_nat_cpow h2]
+  refine (ht.const_mul ((d:ℂ)^(-s))).congr' ?_
+  filter_upwards [eventually_ge_atTop 1] with N hN
+  change (d:ℂ)^(-s) * (∑' k, f N k) = traceSq s d N / (N:ℂ)^s
+  rw [traceSq,← tsum_mul_left,← tsum_div_const]
+  exact tsum_congr fun k => (edge_lift h0 hd hN k).symm
+
+def scanL (s : ℂ) (N : ℕ) := ∑ n ∈ Icc 1 N, scan s N n * (liouville n : ℂ)
+
+theorem scanL_eq (s : ℂ) {N : ℕ} (hN : 1 ≤ N) :
+    scanL s N = traceSq s 1 N - 3*traceSq s 2 N + 2*traceSq s 4 N := by
+  have hp : ∀ {v}, 1 ≤ v → pulse s v = 0 := fun {_} => pulse_stop s
+  unfold scanL traceSq
+  rw [← lane_square (pulse s) hp (by decide : 1 ≤ 1) hN (by omega : N ≤ 4*N),
+      ← lane_square (pulse s) hp (by decide : 1 ≤ 2) hN (by omega : N ≤ 2*N),
+      ← lane_square (pulse s) hp (by decide : 1 ≤ 4) hN le_rfl,
+      mul_sum,mul_sum,← sum_sub_distrib,← sum_add_distrib]
+  refine sum_congr rfl fun n hn => ?_
+  rw [scan_channels]
+  unfold channel
+  ring
+
+theorem scanL_limit {s : ℂ} (hs : 1/2 < s.re) :
+    Tendsto (fun N : ℕ => scanL s N / (N:ℂ)^s) atTop
+      (𝓝 (pulseZ s * riemannZeta (2*s))) := by
+  have ht := ((trace_limit hs (by decide : 1 ≤ 1)).sub
+    ((trace_limit hs (by decide : 1 ≤ 2)).const_mul (3:ℂ))).add
+      ((trace_limit hs (by decide : 1 ≤ 4)).const_mul (2:ℂ))
+  have h4 : (4:ℂ)^(-s) = (2:ℂ)^(-s)*(2:ℂ)^(-s) := by
+    have he := natCast_mul_natCast_cpow 2 2 (-s)
+    norm_num at he
+    exact he
+  simp only [Nat.cast_one,Nat.cast_ofNat,one_cpow,h4,one_mul] at ht
+  have he : pulseZ s * riemannZeta (2*s) =
+      riemannZeta (2*s)-3*(2^(-s)*riemannZeta (2*s))+
+        2*(2^(-s)*2^(-s)*riemannZeta (2*s)) := by
+    unfold pulseZ
+    ring
+  rw [he]
+  refine ht.congr' ?_
+  filter_upwards [eventually_ge_atTop 1] with N hN
+  rw [scanL_eq s hN]
+  ring
+
+end RawGate
+
+#print axioms RawGate.trace_limit
+#print axioms RawGate.scanL_eq
+#print axioms RawGate.scanL_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+def mass (N : ℕ) := ∑ n ∈ Icc 1 (N-1), |partialL n|
+
+theorem scanL_parts (s : ℂ) {N : ℕ} (hN : 1 ≤ N) :
+    scanL s N = -∑ n ∈ Icc 1 (N-1),
+      (scan s N (n+1)-scan s N n) * (partialL n : ℂ) := by
+  have h := sum_Ioc_by_parts (scan s N) (fun n => (liouville n : ℂ)) (show 0 < N from hN)
+  have h0 : (liouville 0 : ℂ) = 0 := by simp
+  simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,
+    scan_stop s hN,zero_mul,sum_range_one,h0,mul_zero,sub_zero,zero_sub] at h
+  simpa only [scanL,partialL_range,ofReal_intCast,Int.cast_sum] using h
+
+theorem scanL_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
+    {N : ℕ} (hN : 1 ≤ N) :
+    ‖scanL s N‖ ≤ (‖s‖*pulseCost s / N)*mass N := by
+  rw [scanL_parts s hN,norm_neg,mass,mul_sum]
+  refine (norm_sum_le _ _).trans <| sum_le_sum fun n hn => ?_
+  rw [norm_mul,norm_real,Real.norm_eq_abs]
+  exact mul_le_mul_of_nonneg_right (scan_step hs hu hz hN (mem_Icc.mp hn).1) (abs_nonneg _)
+
+theorem root_mass {s : ℂ} (hs : 1/2 < s.re) (hz : riemannZeta s = 0) :
+    ∃ c : ℝ, 0 < c ∧ ∀ᶠ N : ℕ in atTop, c*(N:ℝ)^(s.re+1) ≤ mass N := by
+  have hu : s.re < 1 := lt_of_not_ge fun h => riemannZeta_ne_zero_of_one_le_re h hz
+  have h2 : 1 < (2*s).re := by rw [two_mul,add_re]; linarith
+  let r := ‖pulseZ s * riemannZeta (2*s)‖
+  have hr : 0 < r := norm_pos_iff.mpr
+    (mul_ne_zero (pulseZ_ne hs.le hu) (riemannZeta_ne_zero_of_one_le_re h2.le))
+  have hc := pulseCost_pos s
+  have hq : 0 < ‖s‖ := norm_pos_iff.mpr (ne_zero_of_re_pos (by linarith))
+  have ht := (scanL_limit hs).norm.eventually (lt_mem_nhds (half_lt_self hr))
+  refine ⟨(r/2)/(‖s‖*pulseCost s),by positivity,?_⟩
+  filter_upwards [ht,eventually_ge_atTop 1] with N hN hn
+  have hp : 0 < (N:ℝ) := Nat.cast_pos.mpr hn
+  change r/2 < ‖scanL s N / (N:ℂ)^s‖ at hN
+  rw [norm_div,norm_natCast_cpow_of_pos hn,lt_div_iff₀ (by positivity)] at hN
+  have he := hN.le.trans (scanL_le hs.le hu hz hn)
+  rw [Real.rpow_add_one hp.ne']
+  calc
+    _ = (r/2*(N:ℝ)^s.re) * ((N:ℝ)/(‖s‖*pulseCost s)) := by ring
+    _ ≤ _ := (mul_le_mul_of_nonneg_right he
+      (show 0 ≤ (N:ℝ)/(‖s‖*pulseCost s) by positivity)).trans_eq (by field_simp)
+
+end RawGate
+
+#print axioms RawGate.scanL_parts
+#print axioms RawGate.scanL_le
+#print axioms RawGate.root_mass
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+def bias (N : ℕ) := ∑' k, lifted shape 1 N (k*k)
+
+theorem bias_parts {N : ℕ} (hN : 1 ≤ N) :
+    (∑ n ∈ Icc 1 (N-1), shapeW N n * partialL n) = bias N := by
+  let g := fun n : ℕ => shapeSum N ((n:ℝ)/N)
+  have ht : g N = 0 := shape_end hN
+  have h := sum_Ioc_by_parts g (fun n => (liouville n : ℝ)) (show 0 < N from hN)
+  have h0 : (liouville 0 : ℝ) = 0 := by simp
+  simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,ht,zero_mul,
+    sum_range_one,h0,mul_zero,sub_zero,zero_sub] at h
+  have he : (∑ n ∈ Icc 1 N, g n * (liouville n : ℝ)) = bias N := by
+    simpa only [g,bias,shapeSum,one_mul] using
+      (lane_square shape shape_stop (by decide : 1 ≤ 1) hN le_rfl)
+  rw [← he,h,← sum_neg_distrib]
+  refine sum_congr rfl fun n _ => ?_
+  rw [← neg_mul,neg_sub]
+  simp only [g,shapeW,partialL_range,Int.cast_sum]
+
+theorem bias_le {N : ℕ} (hN : 1 ≤ N) : |bias N| ≤ 4*Real.sqrt N := by
+  have hp : 0 < (N:ℝ) := Nat.cast_pos.mpr hN
+  have hu (k : ℕ) (hk : k ∉ Icc 1 (Nat.sqrt N)) : lifted shape 1 N (k*k) = 0 := by
+    rcases eq_or_ne k 0 with rfl|hn
+    · simp [lifted]
+    have h : Nat.sqrt N < k := by rw [mem_Icc] at hk; omega
+    exact lifted_zero shape_stop (by decide : 1 ≤ 1) hN _ (Nat.sqrt_lt.mp h)
+  rw [bias,tsum_eq_sum hu]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  calc
+    _ ≤ ∑ _k ∈ Icc 1 (Nat.sqrt N), (4:ℝ) := by
+      refine sum_le_sum fun k hk => ?_
+      have h0 : k*k ≠ 0 := (Nat.mul_pos (mem_Icc.mp hk).1 (mem_Icc.mp hk).1).ne'
+      rw [lifted,if_neg h0,one_mul]
+      let x := (↑(k*k:ℕ):ℝ)/N
+      have hx : 0 ≤ x := by unfold x; positivity
+      change |shape x| ≤ 4
+      by_cases h : x ≤ 1
+      · rw [shape,if_pos h,abs_mul,abs_pow,abs_of_nonneg (sub_nonneg.mpr h)]
+        exact (mul_le_of_le_one_left (abs_nonneg _)
+          (pow_le_one₀ (sub_nonneg.mpr h) (by linarith))).trans
+            (abs_le.mpr ⟨by linarith,by linarith⟩)
+      · simp [shape,h]
+    _ = 4*(Nat.sqrt N:ℝ) := by rw [sum_const,nsmul_eq_mul,Nat.card_Icc]; simp [mul_comm]
+    _ ≤ _ := by
+      apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      exact (Real.le_sqrt (by positivity) hp.le).mpr (by exact_mod_cast Nat.sqrt_le' N)
+
+end RawGate
+
+#print axioms RawGate.bias_parts
+#print axioms RawGate.bias_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+def budget (t : ℝ) (N : ℕ) :=
+  ∑ n ∈ Icc 1 (N-1), (|partialL n|+t*partialL n)
+
+theorem bias_force {N : ℕ} (hn : 1 ≤ N) :
+    (4/27)*mass (N/2) ≤ ∑ k ∈ Icc 1 (N-1), (N:ℝ)*shapeW N k * |partialL k| := by
+  unfold mass
+  rw [mul_sum]
+  calc
+    _ ≤ ∑ k ∈ Icc 1 (N/2-1), (N:ℝ)*shapeW N k * |partialL k| := by
+      refine sum_le_sum fun k hk => ?_
+      obtain ⟨hl,hu⟩ := mem_Icc.mp hk
+      have h := (shape_weight hl (show k < N by omega)).2.2 (by omega)
+      exact mul_le_mul_of_nonneg_right h (abs_nonneg _)
+    _ ≤ _ := by
+      refine sum_le_sum_of_subset_of_nonneg (Icc_subset_Icc le_rfl (by omega)) ?_
+      intro k hk _
+      obtain ⟨hl,hu⟩ := mem_Icc.mp hk
+      exact mul_nonneg (shape_weight hl (show k < N by omega)).1 (abs_nonneg _)
+
+theorem bias_budget {N : ℕ} (hn : 1 ≤ N) {t : ℝ} (ht : |t| ≤ 1) :
+    mass (N/2) ≤ 27 * (budget t N + (N:ℝ)*Real.sqrt N) := by
+  have he : (∑ k ∈ Icc 1 (N-1), (N:ℝ)*shapeW N k * (t*partialL k)) =
+      (N:ℝ)*(t*bias N) := by
+    rw [← bias_parts hn,mul_sum,mul_sum]
+    refine sum_congr rfl fun k _ => ?_
+    ring
+  have hh : (∑ k ∈ Icc 1 (N-1), (N:ℝ)*shapeW N k * (|partialL k|+t*partialL k)) ≤
+      4*budget t N := by
+    rw [budget,mul_sum]
+    refine sum_le_sum fun k hk => ?_
+    obtain ⟨hl,hu⟩ := mem_Icc.mp hk
+    exact mul_le_mul_of_nonneg_right (shape_weight hl (show k < N by omega)).2.1 (side_nonneg ht)
+  simp only [mul_add,sum_add_distrib] at hh
+  rw [he] at hh
+  have hc := (abs_mul t (bias N)).trans_le
+    ((mul_le_of_le_one_left (abs_nonneg _) ht).trans (bias_le hn))
+  linarith only [hh,bias_force hn,
+    mul_le_mul_of_nonneg_left (abs_le.mp hc).1 (Nat.cast_nonneg (α := ℝ) N)]
+
+theorem budget_absorb {a p c : ℝ} (ha : 1/2 < a) (hp : a < p) (hc : 0 < c) :
+    ∀ᶠ N : ℕ in atTop, 27*((N:ℝ)^(a+1)+(N:ℝ)*Real.sqrt N) <
+      c * (↑(N/2:ℕ):ℝ)^(p+1) := by
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hp)).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [eventually_ge_atTop 5,
+    ht.eventually (eventually_gt_atTop (54*(3:ℝ)^(p+1)/c))] with N hn hw
+  change 54*(3:ℝ)^(p+1)/c < (N:ℝ)^(p-a) at hw
+  have hx : (1:ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  have hx0 := zero_lt_one.trans_le hx
+  have hu : (N:ℝ) ≤ 3 * (↑(N/2:ℕ):ℝ) := by exact_mod_cast (show N ≤ 3*(N/2) by omega)
+  have hq : (N:ℝ)*Real.sqrt N ≤ (N:ℝ)^(a+1) := by
+    rw [Real.rpow_add_one hx0.ne',Real.sqrt_eq_rpow,mul_comm]
+    exact mul_le_mul_of_nonneg_right (Real.rpow_le_rpow_of_exponent_le hx ha.le) hx0.le
+  apply lt_of_mul_lt_mul_left _ (show 0 ≤ (3:ℝ)^(p+1) by positivity)
+  calc
+    _ ≤ (3:ℝ)^(p+1) * (54*(N:ℝ)^(a+1)) := mul_le_mul_of_nonneg_left
+      (by linarith) (by positivity)
+    _ = 54*(3:ℝ)^(p+1) * (N:ℝ)^(a+1) := by ring
+    _ < ((N:ℝ)^(p-a)*c) * (N:ℝ)^(a+1) :=
+      mul_lt_mul_of_pos_right ((div_lt_iff₀ hc).mp hw) (by positivity)
+    _ = c*(N:ℝ)^(p+1) := by
+      rw [mul_comm _ c,mul_assoc,← Real.rpow_add hx0,show p-a+(a+1)=p+1 by ring]
+    _ ≤ c * (3 * (↑(N/2:ℕ):ℝ))^(p+1) := mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow hx0.le hu (by linarith)) hc.le
+    _ = _ := by rw [Real.mul_rpow (by norm_num : (0:ℝ) ≤ 3) (by positivity)];ring
+
+end RawGate
+
+#print axioms RawGate.bias_force
+#print axioms RawGate.bias_budget
+#print axioms RawGate.budget_absorb
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset ArithmeticFunction ShortGate
+open scoped Topology
+
+namespace RawGate
+
+def SparseL (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ t : ℝ, |t| ≤ 1 ∧ budget t N ≤ (N:ℝ)^(a+1)
+
+theorem root_both {s : ℂ} (hs : 1/2 < s.re) (hz : riemannZeta s = 0)
+    {a : ℝ} (ha : 1/2 < a) (hu : a < s.re) :
+    ∀ᶠ N : ℕ in atTop, ∀ t : ℝ, |t| ≤ 1 → (N:ℝ)^(a+1) < budget t N := by
+  obtain ⟨c,hc,h⟩ := root_mass hs hz
+  obtain ⟨L,hL⟩ := eventually_atTop.1 h
+  filter_upwards [budget_absorb ha hu hc,eventually_ge_atTop 1,
+    eventually_ge_atTop (2*L)] with N hw hn hN
+  intro t ht
+  linarith only [hw,hL (N/2) (by omega),bias_budget hn ht]
+
+theorem right_of_sparseL {b : ℝ} (hb : 1/2 ≤ b) (h : SparseL b) : RightFree b := by
+  intro s hs hz
+  obtain ⟨a,ha,hl⟩ := exists_between hs
+  obtain ⟨L,hL⟩ := eventually_atTop.1 (root_both (hb.trans_lt hs) hz (hb.trans_lt ha) hl)
+  obtain ⟨N,hN,t,ht,hf⟩ := h a ha L
+  exact (hL N hN t ht).not_ge hf
+
+theorem sparseL_of_prefix {b : ℝ} (hb : 1/2 ≤ b)
+    (h : PrefixPower (fun n => liouville n) b) : SparseL b := by
+  intro a ha L
+  obtain ⟨p,hp,hu⟩ := exists_between ha
+  obtain ⟨K,hK,hf⟩ := h p hp
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hu)).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨N,hN,hL,hn⟩ := ((ht.eventually (eventually_ge_atTop K)).and
+    ((eventually_ge_atTop L).and (eventually_ge_atTop 1))).exists
+  change K ≤ (N:ℝ)^(a-p) at hN
+  have hx : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  refine ⟨N,hL,0,by norm_num,?_⟩
+  unfold budget
+  simp only [zero_mul,add_zero]
+  calc
+    _ ≤ ∑ _k ∈ Icc 1 (N-1), (N:ℝ)^a := by
+      refine sum_le_sum fun k hk => ?_
+      have hh := (mem_Icc.mp hk).2
+      have hr : (k:ℝ)+1 ≤ N := by exact_mod_cast (show k+1 ≤ N by omega)
+      rw [partialL_range]
+      refine (hf k).trans ?_
+      calc
+        _ ≤ (N:ℝ)^(a-p) * (N:ℝ)^p :=
+          mul_le_mul hN (Real.rpow_le_rpow (by positivity) hr (by linarith))
+            (by positivity) (by positivity)
+        _ = _ := by rw [← Real.rpow_add hx,sub_add_cancel]
+    _ ≤ _ := by
+      rw [sum_const,nsmul_eq_mul,Real.rpow_add_one hx.ne',mul_comm _ (N:ℝ)]
+      exact mul_le_mul_of_nonneg_right (Nat.cast_le.mpr (by rw [Nat.card_Icc];omega)) (by positivity)
+
+theorem right_iff_sparseL {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ SparseL b :=
+  ⟨fun h => sparseL_of_prefix hb (liouville_power hb hb' h),right_of_sparseL hb⟩
+
+theorem RH_iff_sparseL : RiemannHypothesis ↔ SparseL (1/2) :=
+  ⟨fun h => (right_iff_sparseL le_rfl (by norm_num)).mp (right_of_RH h),
+    fun h => RH_of_right (right_of_sparseL le_rfl h)⟩
+
+theorem W_iff_sparseL : W ↔ SparseL (1/2) := W_iff_RH.trans RH_iff_sparseL
+
+theorem W_iff_liouville : W ↔ PrefixPower (fun n => liouville n) (1/2) :=
+  ⟨fun hw => liouville_power le_rfl (by norm_num) (right_of_RH (RH_of_W hw)),
+    fun h => W_iff_sparseL.mpr (sparseL_of_prefix le_rfl h)⟩
+
+#check SparseL
+#check W_iff_sparseL
+#check W_iff_liouville
+
+end RawGate
+
+#print axioms RawGate.root_both
+#print axioms RawGate.right_of_sparseL
+#print axioms RawGate.sparseL_of_prefix
+#print axioms RawGate.right_iff_sparseL
+#print axioms RawGate.RH_iff_sparseL
+#print axioms RawGate.W_iff_sparseL
+#print axioms RawGate.W_iff_liouville
 end RoundTwo
 end
