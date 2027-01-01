@@ -11795,7 +11795,7 @@ theorem tail_feasible (N : ℕ) : feasible N (tail N) := by
   rw [sum_range_succ]
   have hp : ((n:ℝ)+1)^2 ≠ 0 := by positivity
   field_simp
-  <;> ring
+  ring
 
 theorem slide {x y A B U : ℝ} (hx : 0 ≤ x) (he : x ≤ y)
     (ha : |A| ≤ U) (hb : |A+y*B| ≤ U) :
@@ -11934,5 +11934,745 @@ end StairGate
 #print axioms StairGate.sparse_of_RH
 #print axioms StairGate.sparse_iff_RH
 #print axioms StairGate.W_iff_sparse
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+def shape (v : ℝ) := if v ≤ 1 then (1-v)^3*(5*v-1) else 0
+def shapeD (v : ℝ) := if v ≤ 1 then (1-v)^2*(5*v-2) else 0
+
+theorem shape_stop {v : ℝ} (h : 1 ≤ v) : shape v = 0 := by
+  rcases h.eq_or_lt with rfl|h'
+  · norm_num [shape]
+  · exact if_neg (not_le.mpr h')
+
+theorem shapeD_stop {v : ℝ} (h : 1 ≤ v) : shapeD v = 0 := by
+  rcases h.eq_or_lt with rfl|h'
+  · norm_num [shapeD]
+  · exact if_neg (not_le.mpr h')
+
+theorem shape_deriv (v : ℝ) : HasDerivAt shape (-4 * shapeD v) v := by
+  let f := fun x : ℝ => (1-x)^3*(5*x-1)
+  have hd : HasDerivAt f (-4 * ((1-v)^2*(5*v-2))) v := by
+    have h := hasDerivAt_id' v
+    apply ((((h.const_sub 1).pow 3).mul ((h.const_mul 5).sub_const 1))).congr_deriv
+    simp only [Pi.pow_apply]
+    ring
+  rcases lt_trichotomy v 1 with h|h|h
+  · rw [shapeD, if_pos h.le]
+    apply hd.congr_of_eventuallyEq
+    filter_upwards [gt_mem_nhds h] with x hx
+    exact if_pos (le_of_lt hx)
+  · subst v
+    rw [shapeD_stop le_rfl,mul_zero]
+    have hl : HasDerivWithinAt shape 0 (Set.Iic 1) 1 := by
+      have ht : HasDerivAt f 0 1 := by simpa using hd
+      exact ht.hasDerivWithinAt.congr (fun y hy => if_pos (show y ≤ 1 from hy)) (if_pos le_rfl)
+    have hr : HasDerivWithinAt shape 0 (Set.Ici 1) 1 :=
+      (hasDerivAt_const (1:ℝ) (0:ℝ)).hasDerivWithinAt.congr
+        (fun y hy => shape_stop hy) (shape_stop le_rfl)
+    simpa only [Set.Iic_union_Ici,hasDerivWithinAt_univ] using hl.union hr
+  · rw [shapeD_stop h.le,mul_zero]
+    apply (hasDerivAt_const v (0:ℝ)).congr_of_eventuallyEq
+    filter_upwards [lt_mem_nhds h] with x hx
+    exact shape_stop (le_of_lt hx)
+
+def shapeSum (N : ℕ) (u : ℝ) := ∑ m ∈ Icc 1 N, shape (m*u)
+def shapeSlope (N : ℕ) (u : ℝ) := ∑ m ∈ Icc 1 N, m * shapeD (m*u)
+
+theorem shape_sum_deriv (N : ℕ) (u : ℝ) :
+    HasDerivAt (shapeSum N) (-4 * shapeSlope N u) u := by
+  unfold shapeSum shapeSlope
+  rw [mul_sum]
+  refine HasDerivAt.fun_sum ?_
+  intro m _
+  apply ((shape_deriv (m*u)).comp u ((hasDerivAt_id' u).const_mul (m:ℝ))).congr_deriv
+  ring
+
+end ShortGate
+
+#print axioms ShortGate.shape_deriv
+#print axioms ShortGate.shape_sum_deriv
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+theorem shape_count {x : ℝ} (hx : 0 < x) {n : ℕ} (hn : (n:ℝ) ≤ x) :
+    6*x^3 * shapeSlope n (1/x) =
+      n*((n:ℝ)+1) * ((n:ℝ)-1+3*(x-n)^2*(3-2*(x-n))) := by
+  induction n with
+  | zero => simp [shapeSlope]
+  | succ n ih =>
+    have h := ih ((show (n:ℝ) ≤ (↑(n+1:ℕ) : ℝ) by simp).trans hn)
+    have hu : (↑(n+1:ℕ) : ℝ)*(1/x) ≤ 1 := by
+      rw [← mul_div_assoc,mul_one,div_le_one hx]
+      exact hn
+    rw [shapeSlope, sum_Icc_succ_top (Nat.succ_pos _), mul_add, ← shapeSlope,
+      h, shapeD, if_pos hu, Nat.cast_add_one]
+    field_simp
+    ring
+
+theorem shape_floor {N : ℕ} {x : ℝ} (hx : 0 < x) (hu : x ≤ N) :
+    shapeSlope N (1/x) = shapeSlope ⌊x⌋₊ (1/x) := by
+  unfold shapeSlope
+  have ht : ⌊x⌋₊ ≤ N := by exact_mod_cast (Nat.floor_le hx.le).trans hu
+  refine (sum_subset (Icc_subset_Icc le_rfl ht) ?_).symm
+  intro m hm he
+  have h : x < m := by
+    rw [← Nat.floor_lt hx.le]
+    exact lt_of_not_ge fun h => he (mem_Icc.mpr ⟨(mem_Icc.mp hm).1,h⟩)
+  rw [shapeD_stop (show 1 ≤ (m:ℝ)*(1/x) by
+    rw [← mul_div_assoc,mul_one,one_le_div hx]; exact h.le),mul_zero]
+
+theorem shape_count_real {N : ℕ} {u : ℝ} (hu : 0 < u) (hn : 1 ≤ 1/u) (hx : 1/u ≤ N) :
+    ∃ n : ℕ, 1 ≤ n ∧ (n:ℝ) ≤ 1/u ∧ 1/u < n+1 ∧
+      n*((n:ℝ)+1)*((n:ℝ)-1) ≤ 6*(1/u)^3 * shapeSlope N u ∧
+      6*(1/u)^3 * shapeSlope N u ≤ n*((n:ℝ)+1)*((n:ℝ)+2) := by
+  let x := 1/u
+  have hp : 0 < x := by unfold x; positivity
+  let n := ⌊x⌋₊
+  have ha : (n:ℝ) ≤ x := Nat.floor_le hp.le
+  have hb : x < n+1 := Nat.lt_floor_add_one _
+  have hc : 1 ≤ n := (Nat.le_floor_iff hp.le).mpr (by simpa [x] using hn)
+  have he : 6*x^3 * shapeSlope N u =
+      n*((n:ℝ)+1) * ((n:ℝ)-1+3*(x-n)^2*(3-2*(x-n))) := by
+    have h := shape_count hp ha
+    rw [← shape_floor hp hx, show 1/x = u by unfold x; rw [one_div,one_div,inv_inv]] at h
+    exact h
+  refine ⟨n,hc,ha,hb,?_⟩
+  change _ ≤ 6*x^3 * shapeSlope N u ∧ 6*x^3 * shapeSlope N u ≤ _
+  rw [he]
+  have ht : 0 ≤ x-n := by linarith
+  have ht' : x-n ≤ 1 := by linarith
+  constructor
+  · apply mul_le_mul_of_nonneg_left _ (by positivity)
+    have h : 0 < 3-2*(x-n) := by linarith
+    exact le_add_of_nonneg_right (by positivity)
+  · apply mul_le_mul_of_nonneg_left _ (by positivity)
+    linarith only [mul_nonneg (sq_nonneg (1-(x-n))) (show 0 ≤ 1+2*(x-n) by positivity)]
+
+end ShortGate
+
+#print axioms ShortGate.shape_count
+#print axioms ShortGate.shape_count_real
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+theorem shape_range {N : ℕ} {u : ℝ} (hu : 0 < u) (hn : 1 ≤ 1/u) (hx : 1/u ≤ N) :
+    0 ≤ shapeSlope N u ∧ shapeSlope N u ≤ 1 ∧ (2 ≤ 1/u → 1/27 ≤ shapeSlope N u) := by
+  obtain ⟨n,hn1,hlo,hhi,ha,hb⟩ := shape_count_real hu hn hx
+  have hp : 0 < 6*(1/u)^3 := by positivity
+  have hn' : (1:ℝ) ≤ n := by exact_mod_cast hn1
+  have ht : (0:ℝ) < n := zero_lt_one.trans_le hn'
+  have hm : 0 ≤ (n:ℝ)-1 := by linarith
+  refine ⟨nonneg_of_mul_nonneg_right ((show 0 ≤ (n:ℝ)*(n+1)*(n-1) by positivity).trans ha) hp,?_,?_⟩
+  · apply le_of_mul_le_mul_left _ hp
+    rw [mul_one]
+    refine hb.trans ?_
+    calc
+      _ ≤ 6*(n:ℝ)^3 := by
+        linarith only [mul_nonneg ht.le (mul_nonneg hm (show 0 ≤ 5*(n:ℝ)+2 by positivity))]
+      _ ≤ _ := by gcongr
+  · intro hu'
+    have hn2 : 2 ≤ n := by
+      by_contra! h
+      have h' : (n:ℝ) ≤ 1 := by exact_mod_cast (show n ≤ 1 by omega)
+      linarith
+    have hm' : 0 ≤ (n:ℝ)-2 := sub_nonneg.mpr (by exact_mod_cast hn2)
+    apply le_of_mul_le_mul_left _ hp
+    refine le_trans ?_ ha
+    calc
+      _ ≤ 6*((n:ℝ)+1)^3*(1/27) := by gcongr
+      _ ≤ _ := by
+        have h := mul_nonneg (show 0 ≤ (n:ℝ)+1 by positivity)
+          (mul_nonneg (show 0 ≤ 7*(n:ℝ)+1 by positivity) hm')
+        linarith only [h]
+
+def shapeW (N k : ℕ) := shapeSum N ((k:ℝ)/N) - shapeSum N ((↑(k+1:ℕ):ℝ)/N)
+
+theorem shape_weight {N k : ℕ} (hk : 1 ≤ k) (hn : k < N) :
+    0 ≤ (N:ℝ)*shapeW N k ∧ (N:ℝ)*shapeW N k ≤ 4 ∧
+    (k < N/2 → 4/27 ≤ (N:ℝ)*shapeW N k) := by
+  have hp : (0:ℝ) < N := by exact_mod_cast (show 0 < N by omega)
+  have hl : (1:ℝ) ≤ k := by exact_mod_cast hk
+  have h : (k:ℝ)/N < (↑(k+1:ℕ):ℝ)/N := by
+    rw [Nat.cast_add_one]
+    exact div_lt_div_of_pos_right (by linarith) hp
+  have hc : Continuous (shapeSum N) := continuous_iff_continuousAt.mpr fun x =>
+    (shape_sum_deriv N x).continuousAt
+  obtain ⟨u,hu,he⟩ := exists_hasDerivAt_eq_slope (shapeSum N)
+    (fun x => -4*shapeSlope N x) h hc.continuousOn (fun x _ => shape_sum_deriv N x)
+  have hu0 : 0 < u := (show 0 < (k:ℝ)/N by positivity).trans hu.1
+  have hu1 : u ≤ 1 := hu.2.le.trans ((div_le_one hp).mpr (by exact_mod_cast hn))
+  have hx : 1/u ≤ N := by
+    rw [div_le_iff₀ hu0, mul_comm]
+    exact hl.trans ((div_le_iff₀ hp).mp hu.1.le)
+  obtain ⟨ha,hb,hf⟩ := shape_range hu0 ((one_le_div hu0).mpr hu1) hx
+  have he' : (N:ℝ)*shapeW N k = 4 * shapeSlope N u := by
+    rw [← sub_div, Nat.cast_add_one, add_sub_cancel_left, div_div_eq_mul_div,
+      div_one] at he
+    unfold shapeW
+    rw [Nat.cast_add_one]
+    linarith
+  rw [he']
+  refine ⟨by positivity,by linarith,?_⟩
+  intro ht
+  have h2 : 2 ≤ 1/u := by
+    rw [le_div_iff₀ hu0]
+    have ht' : u*↑N ≤ (↑(k+1:ℕ):ℝ) := (le_div_iff₀ hp).mp hu.2.le
+    have ht'' : 2*(↑(k+1:ℕ):ℝ) ≤ N := by exact_mod_cast (show 2*(k+1) ≤ N by omega)
+    apply le_of_mul_le_mul_right _ hp
+    linarith
+  linarith [hf h2]
+
+end ShortGate
+
+#print axioms ShortGate.shape_range
+#print axioms ShortGate.shape_weight
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+theorem shape_end {N : ℕ} (hN : 1 ≤ N) : shapeSum N ((N:ℝ)/N) = 0 := by
+  rw [div_self (Nat.cast_ne_zero.mpr (by omega : N ≠ 0))]
+  refine sum_eq_zero (fun m hm => shape_stop ?_)
+  rw [mul_one]
+  exact_mod_cast (mem_Icc.mp hm).1
+
+theorem shape_invert {N : ℕ} (hN : 1 ≤ N) :
+    (∑ n ∈ Icc 1 N, shapeSum N ((n:ℝ)/N)*(μ n : ℝ)) = shape (1/(N:ℝ)) := by
+  have hn : (1:ℝ) ≤ N := by exact_mod_cast hN
+  have hp := zero_lt_one.trans_le hn
+  let f := fun k : ℕ => (↑(shape ((k:ℝ)/N)) : ℂ)
+  have h1 := undo (N := N) hn le_rfl f
+  have hx : f 1 = (↑(shape (1/(N:ℝ))) : ℂ) := by simp [f]
+  apply Complex.ofReal_injective
+  rw [← hx,← h1,Complex.ofReal_sum]
+  refine sum_congr rfl fun n h => ?_
+  rw [Complex.ofReal_mul,Complex.ofReal_intCast,mul_comm]
+  apply congrArg (fun z : ℂ => (μ n : ℂ)*z)
+  have hnr : (1:ℝ) ≤ n := by exact_mod_cast (mem_Icc.mp h).1
+  have hnr' := zero_lt_one.trans_le hnr
+  have hm : ⌊(N:ℝ)/n⌋₊ ≤ N := by
+    exact_mod_cast (Nat.floor_le (show 0 ≤ (N:ℝ)/n by positivity)).trans
+      (div_le_self hp.le hnr)
+  unfold shapeSum
+  rw [Complex.ofReal_sum]
+  let g := fun m : ℕ => (↑(shape (m*((n:ℝ)/N))) : ℂ)
+  calc
+    _ = ∑ m ∈ Icc 1 ⌊(N:ℝ)/n⌋₊, g m := by
+      refine (sum_subset (Icc_subset_Icc le_rfl hm) ?_).symm
+      intro m hm' ho
+      have hl := (mem_Icc.mp hm').1
+      have hg : (N:ℝ)/n < m := by
+        rw [← Nat.floor_lt (by positivity)]
+        exact lt_of_not_ge fun he => ho (mem_Icc.mpr ⟨hl,he⟩)
+      have ht := (div_lt_iff₀ hnr').mp hg
+      have ht' : 1 ≤ m*((n:ℝ)/N) := by rw [← mul_div_assoc,one_le_div hp]; exact ht.le
+      simp [shape_stop ht']
+    _ = _ := by
+      refine sum_congr rfl fun m _ => ?_
+      unfold g f
+      rw [Nat.cast_mul,mul_comm (n:ℝ),mul_div_assoc]
+
+theorem shape_parts {N : ℕ} (hN : 1 ≤ N) :
+    (∑ n ∈ Icc 1 (N-1), shapeW N n * sampleM n) = shape (1/(N:ℝ)) := by
+  let g := fun n : ℕ => shapeSum N ((n:ℝ)/N)
+  have ht : g N = 0 := shape_end hN
+  have h := sum_Ioc_by_parts g (fun n => (μ n : ℝ)) (show 0 < N from hN)
+  have h0 : (μ 0 : ℝ) = 0 := by simp
+  simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,ht,zero_mul,
+    sum_range_one,h0,mul_zero,sub_zero,zero_sub] at h
+  rw [← shape_invert hN]
+  change _ = ∑ n ∈ Icc 1 N, g n * (μ n : ℝ)
+  rw [h,← sum_neg_distrib]
+  refine sum_congr rfl fun n _ => ?_
+  rw [← neg_mul,neg_sub]
+  simp only [g,shapeW,sampleM,mertens,Int.cast_sum]
+
+end ShortGate
+
+#print axioms ShortGate.shape_invert
+#print axioms ShortGate.shape_parts
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+def side (t : ℝ) (N : ℕ) :=
+  ∑ k ∈ Icc 1 (N-1), (|sampleM k| + t*sampleM k)
+
+theorem side_nonneg {t x : ℝ} (ht : |t| ≤ 1) : 0 ≤ |x| + t*x := by
+  have h := (abs_mul t x).trans_le (mul_le_of_le_one_left (abs_nonneg x) ht)
+  linarith [(abs_le.mp h).1]
+
+theorem shape_cost {N : ℕ} (hn : 5 ≤ N) : |shape (1/(N:ℝ))| ≤ 1 := by
+  have h : (5:ℝ) ≤ N := by exact_mod_cast hn
+  have hp : (0:ℝ) < N := by linarith
+  have ht : 5*(1/(N:ℝ)) ≤ 1 := by
+    rw [← mul_div_assoc,mul_one,div_le_one hp]
+    exact h
+  have ht' : 1/(N:ℝ) ≤ 1 := by linarith
+  have hu : 0 < 1/(N:ℝ) := by positivity
+  rw [shape,if_pos ht',abs_mul,abs_pow,abs_of_nonneg (sub_nonneg.mpr ht'),
+    abs_of_nonpos (sub_nonpos.mpr ht)]
+  exact mul_le_one₀ (pow_le_one₀ (sub_nonneg.mpr ht') (by linarith)) (by linarith) (by linarith)
+
+theorem shape_force {N : ℕ} (hn : 1 ≤ N) :
+    (4/27) * pile (N/2) ≤
+      ∑ k ∈ Icc 1 (N-1), (N:ℝ)*shapeW N k * |sampleM k| := by
+  unfold pile
+  rw [mul_sum]
+  calc
+    _ ≤ ∑ k ∈ Icc 1 (N/2-1), (N:ℝ)*shapeW N k * |sampleM k| := by
+      refine sum_le_sum fun k hk => ?_
+      obtain ⟨hl,hu⟩ := mem_Icc.mp hk
+      have h := (shape_weight hl (show k < N by omega)).2.2 (by omega)
+      exact mul_le_mul_of_nonneg_right h (abs_nonneg _)
+    _ ≤ _ := by
+      refine sum_le_sum_of_subset_of_nonneg (Icc_subset_Icc le_rfl (by omega)) ?_
+      intro k hk _
+      obtain ⟨hl,hu⟩ := mem_Icc.mp hk
+      exact mul_nonneg (shape_weight hl (show k < N by omega)).1 (abs_nonneg _)
+
+theorem shape_side {N : ℕ} (hn : 5 ≤ N) {t : ℝ} (ht : |t| ≤ 1) :
+    pile (N/2) ≤ 27 * (side t N + (N:ℝ)/4) := by
+  have he : (∑ k ∈ Icc 1 (N-1), (N:ℝ)*shapeW N k * (t*sampleM k)) =
+      (N:ℝ)*(t*shape (1/(N:ℝ))) := by
+    rw [← shape_parts (show 1 ≤ N by omega),mul_sum,mul_sum]
+    refine sum_congr rfl fun k _ => ?_
+    ring
+  have hh : (∑ k ∈ Icc 1 (N-1), (N:ℝ)*shapeW N k * (|sampleM k|+t*sampleM k)) ≤
+      4*side t N := by
+    rw [side,mul_sum]
+    refine sum_le_sum fun k hk => ?_
+    obtain ⟨hl,hu⟩ := mem_Icc.mp hk
+    exact mul_le_mul_of_nonneg_right (shape_weight hl (show k < N by omega)).2.1 (side_nonneg ht)
+  simp only [mul_add,sum_add_distrib] at hh
+  rw [he] at hh
+  have hc := (abs_mul t (shape (1/(N:ℝ)))).trans_le
+    (mul_le_one₀ ht (abs_nonneg _) (shape_cost hn))
+  linarith only [hh,shape_force (show 1 ≤ N by omega),
+    mul_le_mul_of_nonneg_left (abs_le.mp hc).1 (Nat.cast_nonneg (α := ℝ) N)]
+
+end ShortGate
+
+#print axioms ShortGate.shape_cost
+#print axioms ShortGate.shape_force
+#print axioms ShortGate.shape_side
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+def SparseSide (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ t : ℝ, |t| ≤ 1 ∧ side t N ≤ (N:ℝ)^(a+1)
+
+theorem side_of_mertens {b : ℝ} (hb : 1/2 ≤ b) (hf : PrefixPower (fun n => μ n) b) :
+    SparseSide b := by
+  intro a ha L
+  obtain ⟨N,hw,hL,hN⟩ := ((sample_of_prefix hb hf ha).and
+    ((eventually_ge_atTop L).and (eventually_ge_atTop 1))).exists
+  have hn : (0:ℝ) < N := Nat.cast_pos.mpr hN
+  refine ⟨N,hL,0,by norm_num,?_⟩
+  have hs : side 0 N = pile N := by simp [side,pile,sampleM]
+  rw [hs,pile_range hN]
+  calc
+    _ ≤ ∑ _k ∈ range N, (N:ℝ)^a := sum_le_sum fun k hk => hw k (mem_range.mp hk)
+    _ = _ := by rw [sum_const,card_range,nsmul_eq_mul,Real.rpow_add_one hn.ne',mul_comm]
+
+theorem half_absorb {a p : ℝ} (ha : 0 < a) (hp : a < p) :
+    ∀ᶠ N : ℕ in atTop, 27*((N:ℝ)^(a+1)+(N:ℝ)/4) ≤ (↑(N/2:ℕ):ℝ)^(p+1) := by
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hp)).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [eventually_ge_atTop 5,
+    ht.eventually (eventually_ge_atTop (54*(3:ℝ)^(p+1)))] with N hn hw
+  change 54*(3:ℝ)^(p+1) ≤ (N:ℝ)^(p-a) at hw
+  have hx : (1:ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  have hx0 := zero_lt_one.trans_le hx
+  have hu : (N:ℝ) ≤ 3 * (↑(N/2:ℕ):ℝ) := by exact_mod_cast (show N ≤ 3*(N/2) by omega)
+  have hq : (N:ℝ) ≤ (N:ℝ)^(a+1) := by
+    rw [Real.rpow_add_one hx0.ne']
+    exact le_mul_of_one_le_left hx0.le (Real.one_le_rpow hx ha.le)
+  apply le_of_mul_le_mul_left _ (by positivity : 0 < (3:ℝ)^(p+1))
+  calc
+    _ ≤ (3:ℝ)^(p+1) * (54*(N:ℝ)^(a+1)) := mul_le_mul_of_nonneg_left
+      (by linarith) (by positivity)
+    _ = 54*(3:ℝ)^(p+1) * (N:ℝ)^(a+1) := by ring
+    _ ≤ (N:ℝ)^(p-a) * (N:ℝ)^(a+1) := mul_le_mul_of_nonneg_right hw (by positivity)
+    _ = (N:ℝ)^(p+1) := by rw [← Real.rpow_add hx0,show p-a+(a+1)=p+1 by ring]
+    _ ≤ (3 * (↑(N/2:ℕ):ℝ))^(p+1) := Real.rpow_le_rpow hx0.le hu (by linarith)
+    _ = _ := Real.mul_rpow (by norm_num) (by positivity)
+
+end ShortGate
+
+#print axioms ShortGate.side_of_mertens
+#print axioms ShortGate.half_absorb
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+theorem zero_forces_both {s : ℂ} (hs : 1/2 < s.re) (hz : riemannZeta s = 0)
+    {a : ℝ} (ha : 1/2 < a) (hu : a < s.re) :
+    ∀ᶠ N : ℕ in atTop, ∀ t : ℝ, |t| ≤ 1 → (N:ℝ)^(a+1) < side t N := by
+  obtain ⟨p,hp,hl⟩ := exists_between hu
+  obtain ⟨L,hL⟩ := eventually_atTop.1 (zero_forces_pile hs hz (ha.trans hp) hl)
+  filter_upwards [half_absorb (by linarith : 0 < a) hp, eventually_ge_atTop 5,
+    eventually_ge_atTop (2*L)] with N hw hn hN
+  intro t ht
+  have h := hL (N/2) (by omega)
+  linarith only [hw,h,shape_side hn ht]
+
+theorem right_of_side {b : ℝ} (hb : 1/2 ≤ b) (h : SparseSide b) : RightFree b := by
+  intro s hs hz
+  obtain ⟨a,ha,hl⟩ := exists_between hs
+  obtain ⟨L,hL⟩ := eventually_atTop.1 (zero_forces_both (hb.trans_lt hs) hz (hb.trans_lt ha) hl)
+  obtain ⟨N,hN,t,ht,hf⟩ := h a ha L
+  exact (hL N hN t ht).not_ge hf
+
+theorem right_iff_side {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ SparseSide b :=
+  ⟨fun h => side_of_mertens hb (mertens_power hb hb' h),right_of_side hb⟩
+
+theorem RH_iff_side : RiemannHypothesis ↔ SparseSide (1/2) :=
+  ⟨fun hr => (right_iff_side le_rfl (by norm_num)).mp (right_of_RH hr),
+    fun h => RH_of_right (right_of_side le_rfl h)⟩
+
+theorem W_iff_side : W ↔ SparseSide (1/2) := W_iff_RH.trans RH_iff_side
+
+end ShortGate
+
+#print axioms ShortGate.zero_forces_both
+#print axioms ShortGate.right_iff_side
+#print axioms ShortGate.RH_iff_side
+#print axioms ShortGate.W_iff_side
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+def arc (w : ℕ → ℝ) (k : ℕ) : ℝ := (k:ℝ)^2*w k
+
+def path (N : ℕ) (w : ℕ → ℝ) : Prop :=
+  w N = 0 ∧ ∀ k : ℕ, k < N → 0 ≤ w k ∧
+    |arc w (k+1) - arc w k| ≤ 2*(k:ℝ)+1
+
+def payoff (N : ℕ) (w : ℕ → ℝ) : ℝ :=
+  ∑ n ∈ Icc 1 N, w n * (μ n:ℝ)
+
+theorem abel {N : ℕ} (hn : 1 ≤ N) {w : ℕ → ℝ} (hw : w N = 0) :
+    payoff N w = ∑ n ∈ Icc 1 (N-1), (w n - w (n+1))*sampleM n := by
+  have h := sum_Ioc_by_parts w (fun n => (μ n : ℝ)) (show 0 < N from hn)
+  have h0 : (μ 0 : ℝ) = 0 := by simp
+  simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,hw,zero_mul,
+    sum_range_one,h0,mul_zero,sub_zero,zero_sub] at h
+  rw [payoff,h,← sum_neg_distrib]
+  refine sum_congr rfl fun n _ => ?_
+  rw [← neg_mul,neg_sub]
+  simp only [sampleM,mertens,Int.cast_sum]
+
+theorem arc_zero (w : ℕ → ℝ) : arc w 0 = 0 := by simp [arc]
+
+theorem head_step (n : ℕ) :
+    head (n+1) = head n + (μ (n+1):ℝ)/((n:ℝ)+1)^2 := by
+  unfold head
+  rw [sum_range_succ]
+
+theorem payoff_step (w : ℕ → ℝ) (n : ℕ) :
+    arc w (n+1)*(head (n+1)-head n) = w (n+1)*(μ (n+1):ℝ) := by
+  rw [head_step,add_sub_cancel_left,arc,Nat.cast_add,Nat.cast_one]
+  have hn : (n:ℝ)+1 ≠ 0 := by positivity
+  field_simp
+
+end StairGate
+
+#print axioms StairGate.abel
+#print axioms StairGate.arc_zero
+#print axioms StairGate.head_step
+#print axioms StairGate.payoff_step
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+theorem payoff_range (w : ℕ → ℝ) (N : ℕ) :
+    payoff N w = ∑ n ∈ range N, w (n+1)*(μ (n+1):ℝ) := by
+  symm
+  unfold payoff
+  refine sum_bij' (fun n _ => n+1) (fun n _ => n-1) ?_ ?_ ?_ ?_ ?_
+  · intro n hn
+    exact mem_Icc.mpr ⟨by omega,mem_range.mp hn⟩
+  · intro n hn
+    obtain ⟨h1,h2⟩ := mem_Icc.mp hn
+    exact mem_range.mpr (by omega)
+  · intro n _
+    omega
+  · intro n hn
+    have hh := (mem_Icc.mp hn).1
+    omega
+  · intro n _
+    rfl
+
+theorem dual {N : ℕ} {w : ℕ → ℝ} (hw : w N = 0) (C : ℝ) :
+    payoff N w = ∑ n ∈ range N,
+      (arc w (n+1)-arc w n)*(C-head n) := by
+  let t (n : ℕ) := arc w n * (C-head n)
+  have ht : (∑ n ∈ range N, (t (n+1)-t n)) = 0 := by
+    rw [sum_range_sub]
+    simp [t,arc,hw]
+  rw [payoff_range,← add_zero (∑ n ∈ range N, w (n+1)*(μ (n+1):ℝ)),← ht,
+    ← sum_add_distrib]
+  refine sum_congr rfl fun n _ => ?_
+  rw [← payoff_step]
+  unfold t
+  ring
+
+theorem test_bound {N : ℕ} {w : ℕ → ℝ} (h : path N w) :
+    |payoff N w| ≤ 2*cost N (tail N) := by
+  rw [dual h.1 (head (N-1)),cost,mul_sum]
+  refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun k hk => ?_)
+  rw [abs_mul,weight,← mul_assoc]
+  refine mul_le_mul_of_nonneg_right ?_ (abs_nonneg _)
+  linarith only [(h.2 k (mem_range.mp hk)).2]
+
+end StairGate
+
+#print axioms StairGate.payoff_range
+#print axioms StairGate.dual
+#print axioms StairGate.test_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+def dropAt (n : ℕ) : ℝ := if 0 ≤ sampleM n then 1 else 0
+def counted (k : ℕ) : ℝ := ∑ n ∈ range k, dropAt n
+def choosePath (N k : ℕ) : ℝ := (counted N - counted k)/(N:ℝ)
+
+theorem drop_bounds (n : ℕ) : 0 ≤ dropAt n ∧ dropAt n ≤ 1 := by
+  unfold dropAt
+  split <;> norm_num
+
+theorem count_bounds {k N : ℕ} (hk : k ≤ N) :
+    0 ≤ counted N - counted k ∧ counted N - counted k ≤ N := by
+  have hz : 0 ≤ counted k := sum_nonneg fun n _ => (drop_bounds n).1
+  have hh : counted k ≤ counted N :=
+    sum_le_sum_of_subset_of_nonneg (range_mono hk) (fun n _ _ => (drop_bounds n).1)
+  have hu : counted N ≤ N := by
+    calc
+      _ ≤ ∑ _n ∈ range N, (1:ℝ) := sum_le_sum fun n _ => (drop_bounds n).2
+      _ = _ := by simp
+  constructor <;> linarith
+
+theorem path_step (N k : ℕ) :
+    choosePath N k - choosePath N (k+1) = dropAt k/(N:ℝ) := by
+  unfold choosePath counted
+  rw [sum_range_succ]
+  ring
+
+theorem chosen (N : ℕ) : path N (choosePath N) := by
+  refine ⟨by simp [choosePath],?_⟩
+  intro k hk
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr (by omega)
+  have hn : (k:ℝ)+1 ≤ N := by exact_mod_cast (by omega : k+1 ≤ N)
+  have hw : 0 ≤ choosePath N k := div_nonneg (count_bounds hk.le).1 hp.le
+  have h1 : choosePath N k ≤ 1 := (div_le_one hp).mpr (count_bounds hk.le).2
+  refine ⟨hw,?_⟩
+  have he : arc (choosePath N) (k+1) - arc (choosePath N) k =
+      (2*(k:ℝ)+1)*choosePath N k - ((k:ℝ)+1)^2*(dropAt k/(N:ℝ)) := by
+    rw [← path_step,arc,arc,Nat.cast_add,Nat.cast_one]
+    ring
+  have h0 := (drop_bounds k).1
+  have ha : ((k:ℝ)+1)^2*(dropAt k/(N:ℝ)) ≤ (k:ℝ)+1 := by
+    rw [← mul_div_assoc,div_le_iff₀ hp]
+    calc
+      _ ≤ ((k:ℝ)+1)^2 := mul_le_of_le_one_right (by positivity) (drop_bounds k).2
+      _ ≤ _ := by rw [pow_two]; exact mul_le_mul_of_nonneg_left hn (by positivity)
+  rw [he,abs_le]
+  constructor
+  · linarith only [ha,Nat.cast_nonneg (α := ℝ) k,
+      mul_nonneg (show 0 ≤ 2*(k:ℝ)+1 by positivity) hw]
+  · exact (sub_le_self _ (by positivity)).trans (mul_le_of_le_one_right (by positivity) h1)
+
+end StairGate
+
+#print axioms StairGate.drop_bounds
+#print axioms StairGate.count_bounds
+#print axioms StairGate.path_step
+#print axioms StairGate.chosen
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+theorem earned {N : ℕ} (hn : 1 ≤ N) :
+    side 1 N = 2*(N:ℝ)*payoff N (choosePath N) := by
+  have hp : (N:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+  rw [side,abel hn (chosen N).1,mul_sum]
+  refine sum_congr rfl fun k _ => ?_
+  rw [path_step,dropAt]
+  split
+  · rename_i hh
+    rw [abs_of_nonneg hh]
+    field_simp
+    ring
+  · rename_i hh
+    rw [abs_of_neg (lt_of_not_ge hh)]
+    ring
+
+def positiveTest : Prop :=
+  ∀ a : ℝ, 1/2 < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∀ w : ℕ → ℝ, path N w → payoff N w ≤ (N:ℝ)^a
+
+def selectedTest : Prop :=
+  ∀ a : ℝ, 1/2 < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    payoff N (choosePath N) ≤ (N:ℝ)^a
+
+theorem positive_of_RH (h : RiemannHypothesis) : positiveTest := by
+  intro a ha L
+  obtain ⟨b,hb,hba⟩ := exists_between ha
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hba)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨N,⟨hc,h2⟩,hl,hn⟩ := (((tail_eventually h hb).and
+    (ht.eventually (eventually_ge_atTop 2))).and
+    ((eventually_ge_atTop L).and (eventually_ge_atTop 1))).exists
+  change 2 ≤ (N:ℝ)^(a-b) at h2
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  refine ⟨N,hl,fun w hw => (le_abs_self _).trans ((test_bound hw).trans ?_)⟩
+  calc
+    _ ≤ (N:ℝ)^(a-b)*(N:ℝ)^b :=
+      mul_le_mul h2 hc (cost_nn _ _) (by positivity)
+    _ = _ := by rw [← Real.rpow_add hp,sub_add_cancel]
+
+theorem selected_of_positive (h : positiveTest) : selectedTest := by
+  intro a ha L
+  obtain ⟨N,hn,hw⟩ := h a ha L
+  exact ⟨N,hn,hw _ (chosen N)⟩
+
+end StairGate
+
+#print axioms StairGate.earned
+#print axioms StairGate.positive_of_RH
+#print axioms StairGate.selected_of_positive
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace StairGate
+
+theorem side_of_selected (h : selectedTest) : SparseSide (1/2) := by
+  intro a ha L
+  obtain ⟨b,hb,hba⟩ := exists_between ha
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hba)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨K,hK⟩ := eventually_atTop.1 (((ht.eventually
+    (eventually_ge_atTop 2)).and (eventually_ge_atTop 1)).and (eventually_ge_atTop L))
+  obtain ⟨N,hN,hw⟩ := h b hb K
+  obtain ⟨⟨h2,hn⟩,hl⟩ := hK N hN
+  change 2 ≤ (N:ℝ)^(a-b) at h2
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  refine ⟨N,hl,1,by norm_num,?_⟩
+  rw [earned hn]
+  calc
+    _ ≤ 2*(N:ℝ)*(N:ℝ)^b := mul_le_mul_of_nonneg_left hw (by positivity)
+    _ ≤ (N:ℝ)^(a-b)*N*(N:ℝ)^b :=
+      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right h2 hp.le) (by positivity)
+    _ = _ := by
+      rw [← Real.rpow_add_one hp.ne',← Real.rpow_add hp,show a-b+1+b=a+1 by ring]
+
+theorem positive_iff_RH : positiveTest ↔ RiemannHypothesis :=
+  ⟨fun h => RH_iff_side.mpr (side_of_selected (selected_of_positive h)),positive_of_RH⟩
+
+theorem selected_iff_RH : selectedTest ↔ RiemannHypothesis :=
+  ⟨fun h => RH_iff_side.mpr (side_of_selected h),
+    fun h => selected_of_positive (positive_of_RH h)⟩
+
+theorem W_iff_positive : W ↔ positiveTest := W_iff_RH.trans positive_iff_RH.symm
+theorem W_iff_selected : W ↔ selectedTest := W_iff_RH.trans selected_iff_RH.symm
+
+#check path
+#check payoff
+#check selectedTest
+#check positiveTest
+#check W_iff_positive
+#check W_iff_selected
+
+end StairGate
+
+#print axioms StairGate.side_of_selected
+#print axioms StairGate.positive_iff_RH
+#print axioms StairGate.selected_iff_RH
+#print axioms StairGate.W_iff_positive
+#print axioms StairGate.W_iff_selected
 end RoundTwo
 end
