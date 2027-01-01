@@ -11404,7 +11404,7 @@ theorem quotient {n N : ℕ} (hn : 0 < n) (h : n*n ≤ N) : N/(N/n) = n := by
   have he := Nat.div_add_mod N n
   have hu := Nat.mod_lt N hn
   refine Nat.le_antisymm (Nat.le_of_lt_succ ?_) ((Nat.le_div_iff_mul_le hp).mpr ?_)
-  · rw [Nat.div_lt_iff_lt_mul hp,Nat.add_mul,one_mul]
+  · rw [Nat.div_lt_iff_lt_mul hp,Nat.succ_eq_add_one,Nat.add_mul,one_mul]
     omega
   · omega
 
@@ -11476,7 +11476,7 @@ theorem sample_le {n x : ℕ} (hn : n ≤ x) :
     (fun _ _ _ => by positivity))
   refine sum_le_sum fun d _ => ?_
   have hd : |(μ d:ℝ)| ≤ 1 := by exact_mod_cast abs_moebius_le_one (n := d)
-  rw [abs_div,abs_mul,abs_of_nonneg (Nat.cast_nonneg d)]
+  rw [abs_div,abs_mul,abs_of_nonneg (Nat.cast_nonneg d : (0:ℝ) ≤ (d:ℝ))]
   exact div_le_div_of_nonneg_right ((mul_le_mul_of_nonneg_right hd (abs_nonneg _)).trans_eq
     (one_mul _)) (Nat.cast_nonneg _)
 
