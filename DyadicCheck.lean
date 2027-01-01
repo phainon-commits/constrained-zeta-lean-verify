@@ -8552,7 +8552,7 @@ theorem adds.square {x y : ℝ} {f g F G : ℕ → ℝ}
   intro d
   induction d with
   | zero =>
-    rw [v.2,u.2,h.2,v.1,h.1]
+    rw [v.2,u.2,h.2,v.1,h.1,u.1]
     ring
   | succ d ih =>
     rw [v.2 (d+1),u.2 (d+1),h.2 (d+1),
@@ -8599,9 +8599,9 @@ theorem adds.lag_add {y : ℝ} {f g : ℕ → ℝ} (h : adds y f g) (x : ℝ) (d
   induction d with
   | zero => simp only [lag,h.1,mul_zero,add_zero]
   | succ d ih =>
-    rw [lag x g (d+2),lag x f (d+2),h.2,ih]
+    rw [lag,lag,h.2,ih]
     have hh : lag x f (d+1) = x * (g d + lag x g d) - y * lag x g d := by
-      rw [lag x g (d+1)] at ih
+      rw [lag] at ih
       linarith
     rw [hh]
     ring
@@ -8748,7 +8748,7 @@ theorem bill_le {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) (j N : ℕ) :
   rcases le_or_gt j k with hh|hh
   · simp [chip,hh]
   have h := chip_bounds ha hu 0 k
-  simp only [chip,if_neg (not_le.mpr hh),zero_div]
+  rw [show chip a j k = 0 by simp [chip,hh],zero_div]
   exact div_nonneg h.1 (by linarith [h.2])
 
 theorem tally_chain {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) {d N j : ℕ}
@@ -8782,5 +8782,252 @@ end NewtonGate
 #print axioms NewtonGate.bill_le
 #print axioms NewtonGate.tally_chain
 #print axioms NewtonGate.tally_compare
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem tally_collect (a : ℝ) (n d k : ℕ) (hk : k ∈ Finset.range (n+1)) :
+    (∑ j ∈ Finset.range (n+1), level 0 j * (chip a j k * tally a j d (k+1))) =
+      a/((k:ℝ)+1) * ∑ j ∈ Finset.range (k+1), level 0 j * tally a j d (k+1) := by
+  have hsub : Finset.range (k+1) ⊆ Finset.range (n+1) :=
+    Finset.range_mono (mem_range.mp hk)
+  rw [← sum_subset hsub (f:=fun j => level 0 j * (chip a j k * tally a j d (k+1))) ?_,
+      Finset.mul_sum]
+  · refine sum_congr rfl fun j hj => ?_
+    have h := Nat.le_of_lt_succ (mem_range.mp hj)
+    rw [chip,if_pos h,mul_left_comm]
+  intro j _ hj
+  have hh : ¬j ≤ k := fun h => hj (mem_range.mpr (Nat.lt_succ_of_le h))
+  rw [chip,if_neg hh,zero_mul,mul_zero]
+
+theorem tally_level (a : ℝ) (n d : ℕ) :
+    (∑ j ∈ Finset.range (n+1), level 0 j * tally a j d (n+1)) =
+           a^d * ((n:ℝ)+1) * level (d+1) n := by
+  induction d generalizing n with
+  | zero =>
+    simp only [tally,mul_one,pow_zero,one_mul,level,cesaro,prefixA]
+    field_simp
+  | succ d ih =>
+    simp only [tally,Finset.mul_sum]
+    rw [Finset.sum_comm]
+    calc
+      _ = ∑ k ∈ Finset.range (n+1), a^(d+1)*level (d+1) k := by
+        refine sum_congr rfl fun k hk => ?_
+        rw [tally_collect _ _ _ _ hk,ih,pow_succ]
+        field_simp
+      _ = _ := by
+        rw [← Finset.mul_sum,show level (d+2) n = cesaro (level (d+1)) n by rfl,cesaro,prefixA]
+        field_simp
+
+theorem tally_zero (a : ℝ) (n d : ℕ) :
+    (∑ j ∈ Finset.range (n+1), level 0 j * seriesRow a j (n+1) d) =
+        a^d * ((n:ℝ)+1) * level (d+1) n := tally_level a n d
+
+end NewtonGate
+
+#print axioms NewtonGate.tally_collect
+#print axioms NewtonGate.tally_level
+#print axioms NewtonGate.tally_zero
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem bill_item {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) {k : ℕ} (hk : 0 < k) :
+    chip a 0 k / (1-chip a 0 k) ≤ a/(k:ℝ) := by
+  have hq := (chip_bounds ha hu 0 k).2
+  rw [div_le_div_iff₀ (sub_pos.mpr hq) (Nat.cast_pos.mpr hk),chip,if_pos (Nat.zero_le k)]
+  have hh := mul_nonneg ha (sub_nonneg.mpr hu.le)
+  field_simp
+  nlinarith
+
+theorem bill_log {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) (n : ℕ) :
+    bill a 0 (n+1) ≤ a/(1-a) + a*(1+Real.log n) := by
+  induction n with
+  | zero =>
+    simpa [bill,chip] using (le_add_of_nonneg_right ha : a/(1-a) ≤ a/(1-a)+a)
+  | succ n ih =>
+    rw [bill,Finset.sum_range_succ _ (n+1)]
+    have ht := bill_item ha hu (Nat.succ_pos n)
+    rw [Nat.cast_succ] at ht ⊢
+    change bill a 0 (n+1) + _ ≤ _
+    rcases n with _|n
+    · norm_num [bill,chip] at ht ⊢
+      linarith
+    have hr := mul_le_mul_of_nonneg_left (log_step_down
+      (Nat.cast_pos.mpr (Nat.succ_pos n) : (0:ℝ) < n.succ)) ha
+    rw [mul_one_div] at hr
+    linarith
+
+theorem bill_bound {a : ℝ} (ha : 0 ≤ a) (hu : a < 1)
+    {n N : ℕ} (hn : n ≤ N) :
+    bill a 0 (n+1) ≤ a/(1-a)+a+a*Real.log ((N:ℝ)+1) := by
+  have ht : Real.log n ≤ Real.log ((N:ℝ)+1) := by
+    by_cases hz : n = 0
+    · rw [hz,Nat.cast_zero,Real.log_zero]
+      exact Real.log_nonneg (by simp)
+    exact Real.log_le_log (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hz))
+      ((Nat.cast_le.mpr hn).trans (by linarith))
+  linarith [bill_log ha hu n,mul_le_mul_of_nonneg_left ht ha]
+
+end NewtonGate
+
+#print axioms NewtonGate.bill_item
+#print axioms NewtonGate.bill_log
+#print axioms NewtonGate.bill_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem lower_half {n : ℕ} (hn : 1 ≤ n) : -level 0 n ≤ 960 * half n := by
+  rcases eq_or_lt_of_le hn with he|he
+  · subst n
+    have h := base_level_bound 1
+    norm_num [half,rise] at h ⊢
+    linarith
+  have h2 : 2 ≤ n := he
+  have hh : (2:ℝ) ≤ n := by exact_mod_cast h2
+  have hs : 0 < Real.sqrt n := Real.sqrt_pos.mpr (by linarith)
+  have hl : (1/2:ℝ) ≤ Real.log n :=
+    le_trans (by linarith [Real.log_two_gt_d9] : (1/2:ℝ) ≤ Real.log 2)
+      (Real.log_le_log (by norm_num) hh)
+  have hb := (le_abs_self _).trans (price_bound h2)
+  rw [level,neg_neg]
+  refine hb.trans ?_
+  rw [div_le_iff₀ (mul_pos hs (by linarith : 0 < Real.log n))]
+  linarith [mul_le_mul (half_sqrt hn) hl (by norm_num) (by have := half_pos n; positivity)]
+
+def pairMass (t : ℝ) (n : ℕ) := half n * rise n t
+
+theorem pair_nonneg {t : ℝ} (ht : 0 < t) (n : ℕ) : 0 ≤ pairMass t n :=
+  mul_nonneg (half_pos n).le (rise_pos ht n).le
+
+theorem pair_step {t : ℝ} (ht : 0 < t) (hu : t ≤ 1) (n : ℕ) :
+    (1/2-t) * pairMass t n ≤ ((n:ℝ)+1)*pairMass t n -
+        ((n:ℝ)+2)*pairMass t (n+1) := by
+  have hh : (1/2-t) ≤ ((n:ℝ)+1) -
+      ((n:ℝ)+2)*((n:ℝ)+1/2)*((n:ℝ)+t)/((n:ℝ)+1)^2 := by
+    field_simp
+    nlinarith [mul_le_mul_of_nonneg_right hu (Nat.cast_nonneg n : 0 ≤ (n:ℝ))]
+  refine (mul_le_mul_of_nonneg_right hh (pair_nonneg ht n)).trans_eq ?_
+  rw [sub_mul]
+  unfold pairMass
+  rw [half_step,rise_step n t]
+  field_simp
+  ring
+
+theorem pair_total {t : ℝ} (ht : 0 < t) (hu : t ≤ 1) (N : ℕ) :
+    (1/2-t) * (∑ j ∈ Finset.range (N+1), pairMass t j)
+          + ((N:ℝ)+2)*pairMass t (N+1) ≤ 1/2 := by
+  induction N with
+  | zero =>
+    norm_num [pairMass,half,rise]
+    <;> linarith
+  | succ N ih =>
+    rw [Finset.sum_range_succ _ (N+1),mul_add,Nat.cast_succ]
+    have h := pair_step ht hu (N+1)
+    rw [Nat.cast_succ] at h
+    linarith
+
+end NewtonGate
+
+#print axioms NewtonGate.lower_half
+#print axioms NewtonGate.pair_nonneg
+#print axioms NewtonGate.pair_step
+#print axioms NewtonGate.pair_total
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def slope : ℝ := 1999/2000
+
+theorem slope_range : 0 < slope ∧ slope < 1 := by norm_num [slope]
+
+theorem pair_compensate (n : ℕ) :
+    960 * (∑ j ∈ Finset.range (n+1), pairMass (1-slope) j) ≤ 961 := by
+  have ht : 0 < 1-slope := by norm_num [slope]
+  have h := pair_total ht (by norm_num [slope]) n
+  have hh : 0 ≤ ((n:ℝ)+2) * pairMass (1-slope) (n+1) :=
+    mul_nonneg (by positivity) (pair_nonneg ht _)
+  unfold slope at *
+  linarith
+
+theorem tally_item {n d : ℕ} (hd : bill slope 0 (n+1) ≤ (d:ℝ)+1)
+    (j : ℕ) (hj : j ∈ Finset.range (n+1)) :
+    ((if j = 0 then (961:ℝ) else 0)-960*pairMass (1-slope) j)
+       * seriesRow slope 0 (n+1) (d+1) ≤
+          level 0 j * seriesRow slope j (n+1) (d+1) := by
+  have h0 : 0 ≤ seriesRow slope 0 (n+1) (d+1) := tally_nonneg slope_range.1.le _ _ _
+  by_cases hz : j = 0
+  · subst j
+    have hb := base_level_bound 0
+    refine mul_le_mul_of_nonneg_right ?_ h0
+    norm_num [pairMass,half,rise] at hb ⊢
+    linarith
+  rw [if_neg hz,zero_sub,pairMass]
+  have hi : 0 ≤ seriesRow slope j (n+1) (d+1) := tally_nonneg slope_range.1.le _ _ _
+  have hc := tally_compare slope_range.1.le slope_range.2 hd (mem_range.mp hj).le
+  have hp := half_pos j
+  linarith [mul_le_mul_of_nonneg_right (lower_half (Nat.pos_of_ne_zero hz)) hi,
+    mul_le_mul_of_nonneg_left hc (by positivity : 0 ≤ 960 * half j)]
+
+theorem tally_positive {n d : ℕ} (hd : bill slope 0 (n+1) ≤ (d:ℝ)+1) :
+    0 ≤ level (d+2) n := by
+  have h := sum_le_sum (tally_item hd)
+  rw [tally_zero,← Finset.sum_mul,Finset.sum_sub_distrib,← Finset.mul_sum] at h
+  have he : (∑ j ∈ Finset.range (n+1), if j = 0 then (961:ℝ) else 0) = 961 := by simp
+  rw [he] at h
+  have hp := slope_range.1
+  exact nonneg_of_mul_nonneg_right ((mul_nonneg (sub_nonneg.mpr (pair_compensate n))
+    (tally_nonneg hp.le 0 (d+1) (n+1))).trans h) (by positivity)
+
+theorem better_pass {N d : ℕ}
+    (h : (1999/2000:ℝ) * Real.log ((N:ℝ)+1) + 2001 ≤ d) :
+    passes N d := by
+  have hp := Real.log_nonneg (show 1 ≤ (N:ℝ)+1 by simp)
+  have hd : (2:ℝ) ≤ d := by linarith
+  obtain ⟨k,rfl⟩ := Nat.exists_eq_add_of_le (show 2 ≤ d by exact_mod_cast hd)
+  rw [Nat.add_comm 2] at h ⊢
+  push_cast at h
+  rw [passes_iff]
+  intro n hn
+  apply tally_positive
+  refine (bill_bound slope_range.1.le slope_range.2 hn).trans ?_
+  unfold slope
+  norm_num
+  linarith
+
+#check better_pass
+
+end NewtonGate
+
+#print axioms NewtonGate.slope_range
+#print axioms NewtonGate.pair_compensate
+#print axioms NewtonGate.tally_item
+#print axioms NewtonGate.tally_positive
+#print axioms NewtonGate.better_pass
 end RoundTwo
 end
