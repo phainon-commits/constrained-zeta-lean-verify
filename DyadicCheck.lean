@@ -72,6 +72,7 @@ import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
 import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.Analysis.Normed.Ring.InfiniteSum
+import Mathlib.Analysis.Convex.SpecificFunctions.Basic
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -22865,5 +22866,509 @@ end BiasGate
 #print axioms BiasGate.rare_prefix
 #print axioms BiasGate.not_rare
 #print axioms BiasGate.abundant
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction PrimeGate PsiGate
+open scoped ArithmeticFunction.Moebius
+
+namespace TailGate
+
+theorem grid {N k : ℕ} (hk : 1 ≤ k) (f : ℕ → ℝ) :
+    (∑ j ∈ Icc 1 (N/k), f (k*j)) =
+      ∑ n ∈ Icc 1 N, if k ∣ n then f n else 0 := by
+  have he : (Icc 1 (N/k)).image (fun j => k*j) =
+      (Icc 1 N).filter (fun n => k ∣ n) := by
+    ext n
+    rw [mem_image,mem_filter,mem_Icc]
+    constructor
+    · rintro ⟨j,hj,rfl⟩
+      obtain ⟨hj1,hj2⟩ := mem_Icc.mp hj
+      refine ⟨⟨Nat.mul_pos hk hj1,?_⟩,dvd_mul_right _ _⟩
+      rw [mul_comm]
+      exact (Nat.le_div_iff_mul_le hk).mp hj2
+    · rintro ⟨⟨hn,hu⟩,j,rfl⟩
+      refine ⟨j,mem_Icc.mpr ⟨?_,(Nat.le_div_iff_mul_le hk).mpr ?_⟩,rfl⟩
+      · by_contra! h
+        rw [show j = 0 by omega,mul_zero] at hn
+        omega
+      rw [mul_comm]
+      exact hu
+  rw [← sum_filter,← he,sum_image]
+  exact fun _ _ _ _ h => Nat.eq_of_mul_eq_mul_left hk h
+
+theorem exchange (N : ℕ) (f : ℕ → ℕ → ℝ) :
+    (∑ k ∈ Icc 1 N, ∑ j ∈ Icc 1 (N/k), f k (k*j)) =
+      ∑ n ∈ Icc 1 N, ∑ k ∈ n.divisors, f k n := by
+  calc
+    _ = ∑ k ∈ Icc 1 N, ∑ n ∈ Icc 1 N, if k ∣ n then f k n else 0 :=
+      sum_congr rfl fun k hk => grid (mem_Icc.mp hk).1 (f k)
+    _ = _ := by
+      rw [sum_comm]
+      refine sum_congr rfl fun n hn => ?_
+      obtain ⟨hl,hu⟩ := mem_Icc.mp hn
+      have he : (Icc 1 N).filter (fun k => k ∣ n) = n.divisors := by
+        ext k
+        rw [mem_filter,mem_Icc,Nat.mem_divisors]
+        exact ⟨fun h => ⟨h.2,by omega⟩, fun h =>
+          ⟨⟨Nat.pos_of_dvd_of_pos h.1 hl,(Nat.le_of_dvd hl h.1).trans hu⟩,h.1⟩⟩
+      rw [← sum_filter,he]
+
+theorem trim (N : ℕ) (f : ℕ → ℝ) (h : f 0 = 0) :
+    (∑ n ∈ range (N+1), f n) = ∑ i ∈ Icc 1 N, f i := by
+  have he : range (N+1) = insert 0 (Icc 1 N) := by
+    ext i
+    rw [mem_range,mem_insert,mem_Icc]
+    omega
+  rw [he,sum_insert (by simp),h,zero_add]
+
+theorem total_eq (N : ℕ) : total N = ∑ i ∈ Icc 1 N, vonMangoldt i :=
+  trim N vonMangoldt (by simp)
+
+theorem total_log (N : ℕ) :
+    (∑ k ∈ Icc 1 N, total (N/k)) = ∑ n ∈ Icc 1 N, Real.log n := by
+  calc
+    _ = ∑ k ∈ Icc 1 N, ∑ j ∈ Icc 1 (N/k), vonMangoldt (k*j/k) := by
+      refine sum_congr rfl fun k hk => ?_
+      rw [total_eq]
+      refine sum_congr rfl fun j _ => ?_
+      rw [Nat.mul_div_cancel_left j (mem_Icc.mp hk).1]
+    _ = _ := by
+      rw [exchange N (fun k n => vonMangoldt (n/k))]
+      refine sum_congr rfl fun n _ => ?_
+      rw [Nat.sum_div_divisors,vonMangoldt_sum]
+
+end TailGate
+
+#print axioms TailGate.grid
+#print axioms TailGate.exchange
+#print axioms TailGate.trim
+#print axioms TailGate.total_eq
+#print axioms TailGate.total_log
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction PrimeGate PsiGate
+open scoped ArithmeticFunction.Moebius
+
+namespace TailGate
+
+theorem log_floor (N : ℕ) :
+    (N:ℝ)*Real.log ((N:ℝ)+1) ≤ (∑ k ∈ Icc 1 N, (↑(N/k:ℕ):ℝ)) + N := by
+  have he (k : ℕ) (hk : 1 ≤ k) :
+      (N:ℝ)*(Real.log ((k:ℝ)+1) - Real.log k) ≤ (↑(N/k:ℕ):ℝ)+1 := by
+    have hp : (0:ℝ) < k := Nat.cast_pos.mpr hk
+    rw [← Real.log_div (by positivity) hp.ne']
+    refine (mul_le_mul_of_nonneg_left (Real.log_le_sub_one_of_pos (by positivity))
+      (Nat.cast_nonneg N)).trans ?_
+    have hd : (N:ℝ) ≤ ((↑(N/k:ℕ):ℝ)+1)*k := by
+      exact_mod_cast (show N ≤ (N/k+1)*k by
+        have h := Nat.mod_lt N hk
+        have h' := Nat.div_add_mod N k
+        rw [add_mul,one_mul,mul_comm (N/k)]
+        omega)
+    field_simp
+    linarith
+  have hl (m : ℕ) :
+      ∑ k ∈ Icc 1 m, (Real.log ((k:ℝ)+1)-Real.log k) = Real.log ((m:ℝ)+1) := by
+    induction m with
+    | zero => simp
+    | succ m ih =>
+      rw [sum_Icc_succ_top (Nat.succ_pos m),ih,Nat.cast_succ]
+      ring
+  have h := sum_le_sum (s := Icc 1 N) fun k hk => he k (mem_Icc.mp hk).1
+  rw [← mul_sum,hl,sum_add_distrib,sum_const,nsmul_eq_mul,Nat.card_Icc] at h
+  simpa using h
+
+theorem below_line {c : ℝ} (hc : 1 < c) (L : ℕ) :
+    ∃ n : ℕ, L ≤ n ∧ total n < c*(n:ℝ) := by
+  by_contra! h
+  have hc' : 0 < c := by linarith
+  obtain ⟨N,hN⟩ := exists_nat_gt (Real.exp (c*(L+1)/(c-1)))
+  have hp : (0:ℝ) < N := (Real.exp_pos _).trans hN
+  have hh := (div_lt_iff₀ (by linarith : 0 < c-1)).mp
+    ((Real.lt_log_iff_exp_lt hp).mpr hN)
+  have hb (m : ℕ) : c*(m:ℝ) ≤ total m+c*L := by
+    rcases le_total L m with hm|hm
+    · exact (h m hm).trans (le_add_of_nonneg_right (by positivity))
+    exact (mul_le_mul_of_nonneg_left (Nat.cast_le.mpr hm) hc'.le).trans
+      (le_add_of_nonneg_left (total_nonneg m))
+  have h1 := sum_le_sum (s := Icc 1 N) fun k _ => hb (N/k)
+  rw [← mul_sum,sum_add_distrib,total_log,sum_const,nsmul_eq_mul,Nat.card_Icc,
+    Nat.add_sub_cancel] at h1
+  have h2 : (∑ n ∈ Icc 1 N, Real.log n) ≤ (N:ℝ)*Real.log N := by
+    have hh' := sum_le_sum (s := Icc 1 N) (g := fun _ => Real.log N)
+      fun n hn => Real.log_le_log (Nat.cast_pos.mpr (mem_Icc.mp hn).1)
+        (Nat.cast_le.mpr (mem_Icc.mp hn).2)
+    simpa [Nat.card_Icc] using hh'
+  have h3 := mul_le_mul_of_nonneg_left (log_floor N) hc'.le
+  have h4 := mul_le_mul_of_nonneg_left (Real.log_le_log hp
+    (show (N:ℝ) ≤ (N:ℝ)+1 by linarith)) (mul_pos hc' hp).le
+  linarith only [h1,h2,h3,h4,mul_lt_mul_of_pos_left hh hp]
+
+end TailGate
+
+#print axioms TailGate.log_floor
+#print axioms TailGate.below_line
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction PrimeGate PsiGate
+open scoped ArithmeticFunction.Moebius
+
+namespace TailGate
+
+def swing (n : ℕ) : ℝ := 2*bill n - (n:ℝ)*total n
+
+def roof (c K b : ℝ) (n : ℕ) : ℝ :=
+  c*n*((n:ℝ)+1)+K*n*((n:ℝ)+1)^b
+
+def rise (c K b : ℝ) (n : ℕ) : ℝ :=
+  2*c*((n:ℝ)+1)+K*(1+b)*((n:ℝ)+1)^b
+
+theorem tangent {x b : ℝ} (hx : 1 ≤ x) (hb : 0 ≤ b) (hb' : b ≤ 1) :
+    x*(x+1)^b ≤ (x+b)*x^b := by
+  have hp := zero_lt_one.trans_le hx
+  have h := rpow_one_add_le_one_add_mul_self
+    (by linarith [show 0 < 1/x by positivity] : -1 ≤ 1/x) hb hb'
+  have hu := mul_le_mul_of_nonneg_left h (show 0 ≤ x*x^b by positivity)
+  rw [mul_assoc,← Real.mul_rpow hp.le (by positivity : 0 ≤ 1+1/x),
+    show x*(1+1/x) = x+1 by rw [mul_add,mul_one,mul_div_cancel₀ _ hp.ne']] at hu
+  refine hu.trans (le_of_eq ?_)
+  field_simp
+  ring
+
+theorem roof_step {c K b : ℝ} (hK : 0 ≤ K) (hb : 0 ≤ b) (hb' : b ≤ 1)
+    (n : ℕ) : roof c K b (n+1) ≤ roof c K b n + rise c K b n := by
+  have h := mul_le_mul_of_nonneg_left (tangent
+    (show 1 ≤ (n:ℝ)+1 by simp) hb hb') hK
+  unfold roof rise
+  rw [Nat.cast_succ]
+  linarith only [h]
+
+theorem floor_rise {c K b : ℝ} {n : ℕ} (hn : 1 ≤ n)
+    (hu : swing n ≤ (1-b)*K*n*((n:ℝ)+1)^b)
+    (hl : roof c K b n ≤ bill n) :
+    rise c K b n ≤ total n := by
+  unfold rise
+  apply le_of_mul_le_mul_left _ (Nat.cast_pos.mpr hn : (0:ℝ) < n)
+  unfold swing at hu
+  unfold roof at hl
+  linarith only [hu,hl]
+
+theorem bill_step (n : ℕ) : bill (n+1) = bill n + total n := by
+  have h := err_step n
+  rw [err,err,Nat.cast_succ] at h
+  linarith only [h]
+
+theorem hold {c K b : ℝ} (hK : 0 ≤ K) (hb : 0 ≤ b) (hb' : b ≤ 1)
+    {N : ℕ} (hN : 1 ≤ N)
+    (hu : ∀ n : ℕ, N ≤ n → swing n ≤ (1-b)*K*n*((n:ℝ)+1)^b)
+    (hl : roof c K b N ≤ bill N) :
+    ∀ n : ℕ, N ≤ n → roof c K b n ≤ bill n := by
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base => exact hl
+  | succ n hn ih =>
+    rw [bill_step]
+    exact (roof_step hK hb hb' n).trans
+      (add_le_add ih (floor_rise (hN.trans hn) (hu n hn) ih))
+
+end TailGate
+
+#print axioms TailGate.tangent
+#print axioms TailGate.roof_step
+#print axioms TailGate.floor_rise
+#print axioms TailGate.bill_step
+#print axioms TailGate.hold
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction PrimeGate PsiGate
+open scoped ArithmeticFunction.Moebius
+
+namespace TailGate
+
+theorem cap {K b : ℝ} (hK : 0 ≤ K) (hb : 0 ≤ b) (hb' : b ≤ 1)
+    {N : ℕ} (hN : 1 ≤ N)
+    (hu : ∀ n : ℕ, N ≤ n → swing n ≤ (1-b)*K*n*((n:ℝ)+1)^b) :
+    bill N ≤ roof (1/2) K b N := by
+  by_contra! h
+  let x := (N:ℝ)*((N:ℝ)+1)
+  have hx : 0 < x := by unfold x; positivity
+  let c := (1:ℝ)/2 + (bill N-roof (1/2) K b N)/x
+  have hc : (1:ℝ)/2 < c := lt_add_of_pos_right _ (div_pos (sub_pos.mpr h) hx)
+  have hl : roof c K b N ≤ bill N := by
+    have he := div_mul_cancel₀ (bill N-roof (1/2) K b N) hx.ne'
+    unfold c roof
+    unfold x roof at he
+    linarith only [he]
+  have hp := hold hK hb hb' hN hu hl
+  obtain ⟨n,hn,ht⟩ := below_line (show 1 < 2*c by linarith) N
+  have hr := floor_rise (hN.trans hn) (hu n hn) (hp n hn)
+  unfold rise at hr
+  linarith only [ht,hr,hc,show 0 ≤ K*(1+b)*((n:ℝ)+1)^b by positivity]
+
+theorem roof_bill {K b : ℝ} (hK : 0 ≤ K) (hb : 0 ≤ b) (hb' : b ≤ 1) :
+    ∀ n : ℕ, 1 ≤ n → roof (1/2) K b n ≤
+      (n:ℝ)^2/2+(1+2*K)*n*(n:ℝ)^b := by
+  intro n hn
+  have hn' : (1:ℝ) ≤ n := by exact_mod_cast hn
+  have h1 := Real.one_le_rpow hn' hb
+  have h2 : ((n:ℝ)+1)^b ≤ 2*(n:ℝ)^b := by
+    calc
+      _ ≤ (2*(n:ℝ))^b := Real.rpow_le_rpow (by positivity) (by linarith) hb
+      _ ≤ _ := by
+        rw [Real.mul_rpow (by norm_num : (0:ℝ) ≤ 2) (by positivity)]
+        apply mul_le_mul_of_nonneg_right _ (by positivity)
+        simpa using Real.rpow_le_rpow_of_exponent_le (by norm_num : (1:ℝ) ≤ 2) hb'
+  unfold roof
+  linarith only [mul_le_mul_of_nonneg_left h2 (show 0 ≤ K*n by positivity),
+    mul_le_mul_of_nonneg_left h1 (Nat.cast_nonneg (α := ℝ) n), hn']
+
+theorem bill_of_swing {C b : ℝ} (hC : 0 ≤ C) (hb : 0 ≤ b) (hb' : b < 1)
+    (h : ∀ n : ℕ, 1 ≤ n → swing n ≤ C*n*((n:ℝ)+1)^b) :
+    BillBound b (1+2*(C/(1-b))) := by
+  have hpos := sub_pos.mpr hb'
+  have hk := div_nonneg hC hpos.le
+  intro n hn
+  have hn' : 1 ≤ n := by omega
+  refine (cap hk hb hb'.le hn' ?_).trans (roof_bill hk hb hb'.le n hn')
+  intro m hm
+  rw [mul_div_cancel₀ C hpos.ne']
+  exact h m (hn'.trans hm)
+
+end TailGate
+
+#print axioms TailGate.cap
+#print axioms TailGate.roof_bill
+#print axioms TailGate.bill_of_swing
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction PrimeGate PsiGate
+open scoped ArithmeticFunction.Moebius
+
+namespace TailGate
+
+def gap (N k : ℕ) : ℕ := (N/k) * (k*(N/k+1)-N)
+
+def term (N k : ℕ) : ℝ := (μ k:ℝ)*Real.log k*gap N k
+
+theorem div_pair {k : ℕ} (hk : 1 ≤ k) (N : ℕ) :
+    k*(N/k) ≤ N ∧ N < k*(N/k+1) := by
+  have h := Nat.mod_lt N hk
+  have he := Nat.div_add_mod N k
+  rw [mul_add,mul_one]
+  omega
+
+theorem gap_le {k : ℕ} (hk : 1 ≤ k) (N : ℕ) : gap N k ≤ N := by
+  have h := (div_pair hk N).1
+  unfold gap
+  refine le_trans (Nat.mul_le_mul_left _ (show k*(N/k+1)-N ≤ k by
+    rw [mul_add,mul_one]
+    omega)) (Nat.div_mul_le_self N k)
+
+theorem gap_sum (x y : ℝ) (m : ℕ) :
+    (∑ j ∈ Icc 1 m, (2*x*j-y)) = m*(x*((m:ℝ)+1)-y) := by
+  induction m with
+  | zero => simp
+  | succ n ih =>
+    rw [sum_Icc_succ_top (Nat.succ_pos n),ih,Nat.cast_succ]
+    ring
+
+theorem term_eq {k : ℕ} (hk : 1 ≤ k) (N : ℕ) :
+    term N k =
+       ∑ j ∈ Icc 1 (N/k), (μ k:ℝ)*Real.log k*(2*(↑(k*j:ℕ):ℝ)-N) := by
+  rw [term,gap,Nat.cast_mul,Nat.cast_sub (div_pair hk N).2.le,Nat.cast_mul,
+    Nat.cast_succ,← mul_sum,← gap_sum]
+  congr 1
+  refine sum_congr rfl fun j _ => ?_
+  rw [Nat.cast_mul]
+  ring
+
+theorem von_sum (n : ℕ) :
+    (∑ k ∈ n.divisors, (μ k:ℝ)*Real.log k) = -vonMangoldt n :=
+  sum_moebius_mul_log_eq
+
+theorem bill_eq' (N : ℕ) :
+    bill N = ∑ n ∈ Icc 1 N, ((N:ℝ)-n)*vonMangoldt n := by
+  have ht := trim N (fun n => ((N:ℝ)-n)*vonMangoldt n) (by simp)
+  rw [sum_range_succ] at ht
+  simpa only [bill,sub_self,zero_mul,add_zero] using ht
+
+theorem swing_sum (N : ℕ) : (∑ k ∈ Icc 1 N, term N k) = swing N := by
+  calc
+    _ = ∑ k ∈ Icc 1 N, ∑ j ∈ Icc 1 (N/k),
+            (μ k:ℝ)*Real.log k*(2*(↑(k*j:ℕ):ℝ)-N) :=
+      sum_congr rfl fun k hk => term_eq (mem_Icc.mp hk).1 N
+    _ = _ := by
+      rw [exchange N (fun k n => (μ k:ℝ)*Real.log k*(2*(n:ℝ)-N)),swing,
+        total_eq,bill_eq',mul_sum,mul_sum,← sum_sub_distrib]
+      refine sum_congr rfl fun n _ => ?_
+      rw [← sum_mul,von_sum]
+      ring
+
+end TailGate
+
+#print axioms TailGate.div_pair
+#print axioms TailGate.gap_le
+#print axioms TailGate.gap_sum
+#print axioms TailGate.term_eq
+#print axioms TailGate.von_sum
+#print axioms TailGate.bill_eq'
+#print axioms TailGate.swing_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction PrimeGate PsiGate
+open scoped ArithmeticFunction.Moebius
+
+namespace TailGate
+
+def low (N : ℕ) : ℝ := ∑ k ∈ Icc 1 (Nat.sqrt N), term N k
+
+def high (N : ℕ) : ℝ := ∑ k ∈ Icc 1 N \ Icc 1 (Nat.sqrt N), term N k
+
+theorem split_swing (N : ℕ) : high N + low N = swing N := by
+  rw [high,low,sum_sdiff (Icc_subset_Icc le_rfl (Nat.sqrt_le_self N)),swing_sum]
+
+theorem small_term {N k : ℕ} (hk : 1 ≤ k) (hn : k ≤ N) :
+    |term N k| ≤ Real.log (N+1) * N := by
+  have hl : 0 ≤ Real.log k := Real.log_natCast_nonneg k
+  have hm : |(μ k:ℝ)| ≤ 1 := by exact_mod_cast abs_moebius_le_one (n := k)
+  have he : Real.log k ≤ Real.log ((N:ℝ)+1) :=
+    Real.log_le_log (Nat.cast_pos.mpr hk)
+      ((Nat.cast_le.mpr hn).trans (le_add_of_nonneg_right zero_le_one))
+  rw [term,abs_mul,abs_mul,abs_of_nonneg hl,abs_of_nonneg (Nat.cast_nonneg _)]
+  exact mul_le_mul ((mul_le_of_le_one_left hl hm).trans he)
+    (Nat.cast_le.mpr (gap_le hk N)) (Nat.cast_nonneg _) (hl.trans he)
+
+theorem low_base (N : ℕ) :
+    |low N| ≤ ((N:ℝ)+1)^((1:ℝ)/2)*(Real.log (N+1)*N) := by
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  calc
+    _ ≤ ∑ _k ∈ Icc 1 (Nat.sqrt N), Real.log ((N:ℝ)+1)*N := by
+      refine sum_le_sum fun k hk => small_term (mem_Icc.mp hk).1
+        ((mem_Icc.mp hk).2.trans (Nat.sqrt_le_self _))
+    _ ≤ _ := by
+      rw [sum_const,nsmul_eq_mul,Nat.card_Icc,Nat.add_sub_cancel,← Real.sqrt_eq_rpow]
+      have hl : 0 ≤ Real.log ((N:ℝ)+1) := Real.log_nonneg (by simp)
+      apply mul_le_mul_of_nonneg_right _ (by positivity)
+      apply (Real.le_sqrt (by positivity) (by positivity)).mpr
+      exact (show (Nat.sqrt N:ℝ)^2 ≤ N by exact_mod_cast Nat.sqrt_le' N).trans
+        (le_add_of_nonneg_right zero_le_one)
+
+theorem low_bound {b : ℝ} (hb : 1/2 < b) (N : ℕ) :
+    |low N| ≤ (1/(b-1/2))*N*((N:ℝ)+1)^b := by
+  have ht := sub_pos.mpr hb
+  have hh := Real.log_le_rpow_div (by positivity : (0:ℝ) ≤ (N:ℝ)+1) ht
+  refine (low_base N).trans ?_
+  refine (mul_le_mul_of_nonneg_left
+    (mul_le_mul_of_nonneg_right hh (Nat.cast_nonneg N)) (by positivity)).trans (le_of_eq ?_)
+  set x := (N:ℝ)+1
+  have hx : 0 < x := by unfold x; positivity
+  rw [Real.rpow_sub hx]
+  field_simp
+
+end TailGate
+
+#print axioms TailGate.split_swing
+#print axioms TailGate.small_term
+#print axioms TailGate.low_base
+#print axioms TailGate.low_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction PrimeGate PsiGate
+open scoped ArithmeticFunction.Moebius
+
+namespace TailGate
+
+def Upper (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → a < 1 → ∃ C : ℝ, 0 ≤ C ∧
+    ∀ N : ℕ, 1 ≤ N → high N ≤ C*N*((N:ℝ)+1)^a
+
+theorem bills_of_upper {b : ℝ} (hb : 1/2 ≤ b) (hu : Upper b) :
+    Bills b := by
+  intro a ha ha'
+  have hh := hb.trans_lt ha
+  have he := sub_pos.mpr hh
+  obtain ⟨C,hC,h⟩ := hu a ha ha'
+  let K := C+1/(a-1/2)
+  have hk : 0 ≤ K := by unfold K; positivity
+  have h1 := sub_pos.mpr ha'
+  refine ⟨1+2*(K/(1-a)),by positivity,bill_of_swing hk (by linarith) ha' ?_⟩
+  intro n hn
+  rw [← split_swing]
+  unfold K
+  linarith only [h n hn,(le_abs_self _).trans (low_bound hh n)]
+
+theorem swing_power {a C K : ℝ} (ha : 0 ≤ a) (hc : 0 ≤ C)
+    (hk : 0 ≤ K) (hb : BillBound a C)
+    (hf : ∀ n : ℕ, |(n:ℝ)-total n| ≤ K*((n:ℝ)+1)^a)
+    {n : ℕ} (hn : 1 ≤ n) : swing n ≤ (2*C+K)*n*((n:ℝ)+1)^a := by
+  rcases eq_or_lt_of_le hn with h|h
+  · subst n
+    simp [swing,bill,total,Finset.sum_range_succ] <;> positivity
+  have he := Real.rpow_le_rpow (Nat.cast_nonneg n)
+    (show (n:ℝ) ≤ n+1 by linarith) ha
+  have h1 := mul_le_mul_of_nonneg_left he (show 0 ≤ C*n by positivity)
+  have h2 := mul_le_mul_of_nonneg_left ((abs_le.mp (hf n)).2) (Nat.cast_nonneg n)
+  unfold swing
+  linarith only [hb n h,h1,h2]
+
+theorem upper_of_power {b : ℝ} (hb : 1/2 ≤ b) (hp : Power b) :
+    Upper b := by
+  intro a ha ha'
+  have hh := hb.trans_lt ha
+  have he := sub_pos.mpr hh
+  obtain ⟨C,hC,h⟩ := bills_of_power hb hp a ha ha'
+  obtain ⟨K,hK,hf⟩ := hp a ha
+  refine ⟨2*C+K+1/(a-1/2),by positivity,fun n hn => ?_⟩
+  have ht := swing_power (by linarith : 0 ≤ a) hC hK.le h hf hn
+  have hl := (abs_le.mp (low_bound hh n)).1
+  linarith only [split_swing n,ht,hl]
+
+theorem right_iff_upper {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ Upper b :=
+  ⟨fun h => upper_of_power hb (power hb hb' h),
+   fun h => right_of_bills hb hb' (bills_of_upper hb h)⟩
+
+theorem W_iff_upper : W ↔ Upper (1/2) :=
+  W_iff_RH.trans
+    ⟨fun h => (right_iff_upper le_rfl (by norm_num)).mp (right_of_RH h),
+     fun h => RH_of_right ((right_iff_upper le_rfl (by norm_num)).mpr h)⟩
+
+theorem RH_of_upper (h : Upper (1/2)) : RiemannHypothesis :=
+  RH_of_W (W_iff_upper.mpr h)
+
+#check high
+#check Upper
+#check W_iff_upper
+#check RH_of_upper
+
+end TailGate
+
+#print axioms TailGate.bills_of_upper
+#print axioms TailGate.swing_power
+#print axioms TailGate.upper_of_power
+#print axioms TailGate.right_iff_upper
+#print axioms TailGate.W_iff_upper
+#print axioms TailGate.RH_of_upper
 end RoundTwo
 end
