@@ -5150,7 +5150,7 @@ theorem rise_ratio {t u : ℝ} (ht : 0 < t) (hu : 0 < u) (n : ℕ) :
   have hw := rise_pos hu n
   rw [rise_step, rise_step]
   field_simp
-  <;> ring
+  ring
 
 theorem guard_summable {t u : ℝ} (ht : 0 < t) (htu : t < u) (hu : u ≤ 1) :
     Summable (fun n => guardCoeff u n * rise n t) := by
@@ -5172,7 +5172,9 @@ theorem guard_summable {t u : ℝ} (ht : 0 < t) (htu : t < u) (hu : u ≤ 1) :
       have h1 := rise_pos hp n
       have h2 := rise_pos ht n
       calc
-        _ = (u-t) * (rise n t / rise n u) / ((n:ℝ)+1) := by ring
+        _ = (u-t) * (rise n t / rise n u) / ((n:ℝ)+1) := by
+          simp only [div_eq_mul_inv, mul_inv]
+          ring
         _ ≤ _ := by gcongr
     _ = R 0 - R m := Finset.sum_range_sub' R m
     _ ≤ 1 := by
@@ -5237,7 +5239,7 @@ theorem cesaro_finite (a : ℕ → ℝ) (t : ℝ) (N : ℕ) :
     have h : prefixA a (n+1) = prefixA a n + a n := Finset.sum_range_succ a n
     rw [Finset.sum_range_succ, Finset.sum_range_succ, add_mul, ih, cesaro, h, rise_step]
     field_simp
-    <;> ring
+    ring
 
 theorem prefix_limit {a : ℕ → ℝ} {t : ℝ} (ht : 0 < t) (hu : t < 1)
     (hs : Summable (fun n => a n * rise n t)) :
@@ -5466,10 +5468,10 @@ theorem RH_of_prefix {C d : ℝ} (hd : d ≠ 0)
   filter_upwards [hp] with n hn
   have h1 := rise_pos (by norm_num : (0:ℝ) < 3/4) n
   have h2 : 0 < ((n:ℝ)+1)*rise n (3/4) := by positivity
-  convert div_nonneg hn h2.le using 1
+  refine (div_nonneg hn h2.le).trans_eq ?_
   unfold smoothed cesaro guardCoeff
-  field_simp
-  <;> ring
+  simp only [div_eq_mul_inv,mul_inv]
+  ring
 
 end NewtonGate
 
@@ -5511,7 +5513,7 @@ theorem cumulative_limit {t : ℝ} (ht : 0 < t) (hu : t < 1/2) :
   have hs := (data_series t ht hu).summable
   have h := ((rise_vanish ht (by linarith)).const_mul initial).sub
     ((prefix_limit ht (by linarith) hs).add hs.tendsto_atTop_zero)
-  rw [mul_zero,zero_add,zero_sub] at h
+  rw [mul_zero,zero_add,zero_sub,neg_zero] at h
   refine h.congr' ?_
   filter_upwards [eventually_ge_atTop 1] with n hn
   have he := cumPrice_eq hn
