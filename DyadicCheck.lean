@@ -24008,7 +24008,8 @@ theorem forward (N : ℕ) :
       change side 0 _ ≤ act (src 0) N n at h
       rw [out,terminal_eq hl hu,← act]
       simp only [side,zero_mul,add_zero] at h ⊢
-      exact (abs_sub _ _).trans (add_le_add le_rfl h)
+      have h0 : |partialL n| ≤ src 0 n := by simp [src,side]
+      exact (abs_sub _ _).trans (add_le_add h0 h)
     have hs : 0 ≤ out 0 n := side_nonneg (by norm_num : |(0:ℝ)| ≤ 1)
     linarith only [pow_le_pow_left₀ hs ha 2,sq_nonneg (src 0 n-act (src 0) N n)]
   have h0 : 0 ≤ normSq (src 0) N :=
