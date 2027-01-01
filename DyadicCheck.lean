@@ -16091,3 +16091,303 @@ end ShortGate
 #print axioms ShortGate.W_of_sparseCross
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric Set
+
+theorem circle_weight {r X R : ℝ} (hr : 0 < r) (hx : r ≤ X) (hR : X < R)
+    {g : ℂ → ℂ} (hg : DifferentiableOn ℂ g (closedBall 0 R))
+    {C D : ℝ} (hc : 0 ≤ C) (hd : 0 ≤ D)
+    (hi : ∀ z : ℂ, ‖z‖ ≤ r → ‖g z‖ ≤ C)
+    (ho : ∀ z : ℂ, ‖z‖ ≤ R → ‖g z‖ ≤ D)
+    (n : ℕ) {z : ℂ} (hz : ‖z‖ ≤ X) :
+    ‖g z‖ ≤ C * (X/r)^n + D * (X/R)^n := by
+  have hX := hr.trans_le hx
+  have hRp := hX.trans hR
+  by_cases h : ‖z‖ ≤ r
+  · refine (hi z h).trans (le_add_of_le_of_nonneg ?_ (by positivity))
+    exact le_mul_of_one_le_right hc (one_le_pow₀ ((one_le_div hr).mpr hx))
+  let U := {u : ℂ | r ≤ ‖u‖} ∩ {u : ℂ | ‖u‖ ≤ R}
+  have hs : IsClosed U :=
+    (isClosed_le continuous_const continuous_norm).inter
+      (isClosed_le continuous_norm continuous_const)
+  have hU : U ⊆ closedBall (0:ℂ) R := fun _ hu => mem_closedBall_zero_iff.mpr hu.2
+  have hzU : z ∈ U := ⟨(not_le.mp h).le, hz.trans hR.le⟩
+  let f := fun u : ℂ => g u / u^n
+  have hdiff : DifferentiableOn ℂ f U :=
+    (hg.mono hU).div (differentiableOn_id.pow n)
+      (fun u hu => pow_ne_zero n (norm_pos_iff.mp (hr.trans_le hu.1)))
+  have hdiff' : DiffContOnCl ℂ f U :=
+    ⟨hdiff, by rw [hs.closure_eq]; exact hdiff.continuousOn⟩
+  have hm : ‖f z‖ ≤ C/r^n + D/R^n := by
+    refine norm_le_of_forall_mem_frontier_norm_le (isBounded_closedBall.subset hU)
+      hdiff' ?_ (subset_closure hzU)
+    intro w hw
+    rw [show f w = g w / w^n from rfl, norm_div, norm_pow]
+    rcases frontier_inter_subset _ _ hw with h₁ | h₂
+    · have he : r = ‖w‖ := frontier_le_subset_eq continuous_const continuous_norm h₁.1
+      rw [← he]
+      exact le_add_of_le_of_nonneg (div_le_div_of_nonneg_right (hi w he.ge)
+        (by positivity)) (by positivity)
+    · have he : ‖w‖ = R := frontier_le_subset_eq continuous_norm continuous_const h₂.2
+      rw [he]
+      exact le_add_of_nonneg_of_le (by positivity) (div_le_div_of_nonneg_right
+        (ho w he.le) (by positivity))
+  unfold f at hm
+  rw [norm_div, norm_pow, div_le_iff₀ (pow_pos (hr.trans_le hzU.1) n)] at hm
+  calc
+    _ ≤ (C/r^n + D/R^n) * ‖z‖^n := hm
+    _ ≤ (C/r^n + D/R^n) * X^n := by gcongr
+    _ = _ := by rw [div_pow, div_pow]; ring
+
+theorem circle_bc {r R M : ℝ} (hr : 0 < r) (hR : r < R) (hM : 0 < M)
+    {g : ℂ → ℂ} (hg : DifferentiableOn ℂ g (ball 0 R)) (hg0 : g 0 = 0)
+    (hm : ∀ w : ℂ, ‖w‖ < R → (g w).re ≤ M)
+    (z : ℂ) (hz : ‖z‖ ≤ r) : ‖g z‖ ≤ 2 * M * r / (R-r) := by
+  refine (borelCaratheodory_zero hM hg (fun w hw => hm w (mem_ball_zero_iff.mp hw))
+    (hr.trans hR) (mem_ball_zero_iff.mpr (hz.trans_lt hR)) hg0).trans ?_
+  exact div_le_div₀ (by gcongr) (by positivity) (by gcongr) (sub_pos.mpr hR)
+
+#print axioms circle_weight
+#print axioms circle_bc
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric Set
+
+theorem circle_shrink {X R A ε : ℝ} (hx : 1/2 ≤ X) (hR : X < R)
+    (ha : 0 < A) (he : 0 < ε) :
+    ∃ K : ℝ, ∀ {T : ℝ}, 1 ≤ T → ∀ {g : ℂ → ℂ},
+      DifferentiableOn ℂ g (ball 0 R) → g 0 = 0 →
+      (∀ w : ℂ, ‖w‖ < 1/2 → (g w).re ≤ A) →
+      (∀ w : ℂ, ‖w‖ < R → (g w).re ≤ A + 2*Real.log T) →
+      ∀ z : ℂ, ‖z‖ ≤ X → ‖g z‖ ≤ K + ε * Real.log T := by
+  let Y := (X+R)/2
+  have hY : X < Y := by unfold Y; linarith
+  have hYr : Y < R := by unfold Y; linarith
+  have hX : 0 < X := by linarith
+  have hyp : 0 < Y := hX.trans hY
+  let B := 2*Y/(R-Y)
+  have hB : 0 < B := div_pos (by positivity) (sub_pos.mpr hYr)
+  obtain ⟨n, hn⟩ := exists_pow_lt_of_lt_one (show 0 < ε/(2*B) by positivity)
+    ((div_lt_one hyp).mpr hY)
+  have hn' : 2*B*(X/Y)^n ≤ ε := by
+    rw [mul_comm]
+    exact ((lt_div_iff₀ (by positivity : 0 < 2*B)).mp hn).le
+  refine ⟨2*A * (X/(1/4))^n + A*B*(X/Y)^n, ?_⟩
+  intro T ht g hg hg0 hi ho z hz
+  have hl := Real.log_nonneg ht
+  have hbig : 0 < A + 2*Real.log T := by positivity
+  have hi' : ∀ w : ℂ, ‖w‖ ≤ 1/4 → ‖g w‖ ≤ 2*A := by
+    intro w hw
+    have ht' : DifferentiableOn ℂ g (ball 0 (1/2)) :=
+      hg.mono (ball_subset_ball (hx.trans hR.le))
+    refine (circle_bc (by norm_num : (0:ℝ) < 1/4) (by norm_num) ha ht' hg0 hi w hw).trans_eq ?_
+    ring
+  have ho' : ∀ w : ℂ, ‖w‖ ≤ Y → ‖g w‖ ≤ (A + 2*Real.log T)*B := by
+    intro w hw
+    refine (circle_bc hyp hYr hbig hg hg0 ho w hw).trans_eq ?_
+    unfold B
+    ring
+  refine (circle_weight (by norm_num : (0:ℝ) < 1/4) (by linarith) hY
+    (hg.mono (closedBall_subset_ball hYr)) (by positivity) (by positivity) hi' ho' n hz).trans ?_
+  linarith only [mul_le_mul_of_nonneg_right hn' hl]
+
+#print axioms circle_shrink
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric Set
+
+theorem disk_small_loss {X R A ε : ℝ} (hx : 1/2 ≤ X) (hR : X < R)
+    (ha : 0 < A) (he : 0 < ε) :
+    ∃ K : ℝ, 0 < K ∧ ∀ {T : ℝ}, 1 ≤ T → ∀ {f : ℂ → ℂ},
+      DifferentiableOn ℂ f (ball 0 R) → (∀ z ∈ ball (0:ℂ) R, f z ≠ 0) →
+      (∀ w : ℂ, ‖w‖ < 1/2 → ‖f w‖ ≤ Real.exp A * ‖f 0‖) →
+      (∀ w : ℂ, ‖w‖ < R → ‖f w‖ ≤ Real.exp A * T^2 * ‖f 0‖) →
+      ∀ z : ℂ, ‖z‖ ≤ X → ‖f 0‖ ≤ K * T^ε * ‖f z‖ := by
+  obtain ⟨K, hk⟩ := circle_shrink hx hR ha he
+  refine ⟨Real.exp K, Real.exp_pos K, ?_⟩
+  intro T ht f hd hn hi ho z hz
+  have hp := zero_lt_one.trans_le ht
+  have hh : InnerProductSpace.HarmonicOnNhd (fun w => Real.log ‖f w‖) (ball (0:ℂ) R) :=
+    fun w hw => (hd.analyticOnNhd isOpen_ball w hw).harmonicAt_log_norm (hn w hw)
+  obtain ⟨F, hF, hf⟩ := hh.exists_analyticOnNhd_ball_re_eq
+  have hf' (w : ℂ) (hw : ‖w‖ < R) : (F w).re = Real.log ‖f w‖ :=
+    hf (mem_ball_zero_iff.mpr hw)
+  have hp' (w : ℂ) (hw : ‖w‖ < R) : 0 < ‖f w‖ :=
+    norm_pos_iff.mpr (hn w (mem_ball_zero_iff.mpr hw))
+  have h0 : ‖(0:ℂ)‖ < R := by rw [norm_zero]; linarith
+  have hf0 := hp' 0 h0
+  have hfz := hp' z (hz.trans_lt hR)
+  let g (w : ℂ) := F w - F 0
+  have hg : DifferentiableOn ℂ g (ball 0 R) :=
+    hF.differentiableOn.sub (differentiableOn_const _)
+  have hgi (w : ℂ) (hw : ‖w‖ < 1/2) : (g w).re ≤ A := by
+    have hw' := hw.trans_le (hx.trans hR.le)
+    have hi' := Real.log_le_log (hp' w hw') (hi w hw)
+    rw [Real.log_mul (Real.exp_pos _).ne' hf0.ne', Real.log_exp] at hi'
+    unfold g
+    rw [sub_re, hf' w hw', hf' 0 h0]
+    linarith
+  have hgo (w : ℂ) (hw : ‖w‖ < R) : (g w).re ≤ A + 2*Real.log T := by
+    have ho' := Real.log_le_log (hp' w hw) (ho w hw)
+    rw [Real.log_mul (by positivity) hf0.ne', Real.log_mul (Real.exp_pos _).ne' (by positivity),
+      Real.log_exp, Real.log_pow] at ho'
+    unfold g
+    rw [sub_re, hf' w hw, hf' 0 h0]
+    push_cast at ho'
+    linarith
+  have hh' := (abs_le.mp ((abs_re_le_norm (g z)).trans
+    (hk ht hg (sub_self _) hgi hgo z hz))).1
+  unfold g at hh'
+  rw [sub_re, hf' z (hz.trans_lt hR), hf' 0 h0] at hh'
+  rw [← Real.log_le_log_iff hf0 (by positivity), Real.log_mul (by positivity) hfz.ne',
+    Real.log_mul (by positivity) (by positivity), Real.log_exp, Real.log_rpow hp]
+  linarith
+
+#print axioms disk_small_loss
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex ArithmeticFunction
+open scoped LSeries.notation ArithmeticFunction.Moebius
+
+theorem regularZeta_center_wide {w : ℂ} (hw : w.re = 2) :
+    ‖w-1‖ ≤ dirMajor 2 * ‖regularZeta w‖ := by
+  have hs : 1 < w.re := by linarith
+  have he := LSeries_one_mul_Lseries_moebius hs
+  rw [LSeries_one_eq_riemannZeta hs] at he
+  have hu : ‖LSeries ↗μ w‖ ≤ dirMajor 2 := by
+    apply bounded_dir_series (by norm_num) hw.ge
+    intro n
+    norm_cast
+    exact abs_moebius_le_one
+  have h1 : w ≠ 1 := by rintro rfl; norm_num at hw
+  rw [regularZeta_eq (ne_zero_of_one_lt_re hs) h1, norm_mul]
+  have hmul : 1 ≤ dirMajor 2 * ‖riemannZeta w‖ := by
+    calc
+      1 = ‖LSeries ↗μ w‖ * ‖riemannZeta w‖ := by rw [mul_comm, ← norm_mul, he, norm_one]
+      _ ≤ _ := mul_le_mul_of_nonneg_right hu (norm_nonneg _)
+  calc
+    _ ≤ ‖w-1‖ * (dirMajor 2 * ‖riemannZeta w‖) :=
+      le_mul_of_one_le_right (norm_nonneg _) hmul
+    _ = _ := by ring
+
+theorem center_translate {w u : ℂ} (hw : w.re = 2) (hu : ‖u‖ < 2) :
+    ‖w+u-1‖ ≤ 3 * dirMajor 2 * ‖regularZeta w‖ := by
+  have hm : 1 ≤ ‖w-1‖ := by
+    have h := re_le_norm (w-1)
+    rw [sub_re, one_re, hw] at h
+    linarith
+  rw [show w+u-1 = w-1+u by ring]
+  linarith [norm_add_le (w-1) u, regularZeta_center_wide hw]
+
+theorem center_inner {w u : ℂ} (hw : w.re = 2) (hu : ‖u‖ < 1/2) :
+    ‖regularZeta (w+u)‖ ≤ 3 * dirMajor 2 * dirMajor (3/2) * ‖regularZeta w‖ := by
+  have h : 3/2 ≤ (w+u).re := by
+    rw [add_re, hw]
+    linarith [(abs_le.mp (abs_re_le_norm u)).1]
+  have hn : w + u ≠ 1 := by intro he; rw [he, one_re] at h; norm_num at h
+  rw [regularZeta_eq (ne_zero_of_re_pos (by linarith)) hn, norm_mul]
+  calc
+    _ ≤ (3 * dirMajor 2 * ‖regularZeta w‖) * dirMajor (3/2) :=
+      mul_le_mul (center_translate hw (by linarith : ‖u‖ < 2)) (zeta_major (by norm_num) h)
+        (norm_nonneg _) (by have := dirMajor_pos 2; positivity)
+    _ = _ := by ring
+
+#print axioms regularZeta_center_wide
+#print axioms center_inner
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Metric Set
+
+def Mright (s : ℂ) := (s-1) / regularZeta s
+
+theorem Mright_diff {b : ℝ} (hb : 0 ≤ b) (hr : RightFree b)
+    {s : ℂ} (hs : b < s.re) : DifferentiableAt ℂ Mright s :=
+  (differentiableAt_id.sub_const _).div
+    (regularZeta_diff (ne_zero_of_re_pos (hb.trans_lt hs))) (regularZeta_free hb hr hs)
+
+theorem Mright_growth {b σ ε : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (hl : b < σ) (hu : σ ≤ 3/2) (he : 0 < ε) :
+    ∃ C : ℝ, 0 < C ∧ ∀ s : ℂ, σ ≤ s.re → s.re ≤ 2 →
+      ‖Mright s‖ ≤ C * stripBase s.im ^ ε := by
+  let R := 2 - (σ+b)/2
+  have hR' : 2-σ < R := by unfold R; linarith
+  have hR2 : R < 2 := by unfold R; linarith
+  have hp := dirMajor_pos 2
+  have hp' := dirMajor_pos (3/2)
+  let A := 3 * dirMajor 2 * dirMajor (3/2) + 100 * dirMajor 2 * dirMajor 2
+  have ha : 0 < A := by unfold A; positivity
+  have ha' : A ≤ Real.exp A := by linarith [Real.add_one_le_exp A]
+  obtain ⟨K, hK, hk⟩ := disk_small_loss (by linarith : 1/2 ≤ 2-σ) hR' ha he
+  refine ⟨3 * dirMajor 2 * K, by positivity, ?_⟩
+  intro s hs hs2
+  let w : ℂ := ⟨2, s.im⟩
+  let z := s-w
+  have hw : w.re = 2 := rfl
+  have hwi : w.im = s.im := rfl
+  have hze : z = ((s.re - 2 : ℝ) : ℂ) := by
+    apply Complex.ext <;> simp [z, w]
+  have hz : ‖z‖ ≤ 2-σ := by
+    rw [hze, norm_real, Real.norm_eq_abs, abs_of_nonpos (by linarith : s.re - 2 ≤ 0)]
+    linarith
+  let f := fun u : ℂ => regularZeta (w+u)
+  have hlow (u : ℂ) (h : u ∈ ball (0:ℂ) R) : b < (w+u).re := by
+    have hn := mem_ball_zero_iff.mp h
+    unfold R at hn
+    rw [add_re, hw]
+    linarith [(abs_le.mp (abs_re_le_norm u)).1]
+  have hdif : DifferentiableOn ℂ f (ball 0 R) := by
+    intro u h
+    have h0 : 0 < (w+u).re := by linarith [hlow u h]
+    exact ((regularZeta_diff (ne_zero_of_re_pos h0)).comp u
+      (differentiableAt_const w |>.add differentiableAt_id)).differentiableWithinAt
+  have hi (u : ℂ) (h : ‖u‖ < 1/2) : ‖f u‖ ≤ Real.exp A * ‖f 0‖ := by
+    unfold f
+    rw [add_zero]
+    refine (center_inner hw h).trans (mul_le_mul_of_nonneg_right (le_trans ?_ ha') (norm_nonneg _))
+    exact le_add_of_nonneg_right (by positivity)
+  have ho (u : ℂ) (h : ‖u‖ < R) :
+      ‖f u‖ ≤ Real.exp A * stripBase w.im ^ 2 * ‖f 0‖ := by
+    unfold f
+    rw [add_zero]
+    refine (zeta_disk_upper hw (h.trans hR2)
+      (hb.trans (hlow u (mem_ball_zero_iff.mpr h)).le)).trans ?_
+    calc
+      _ ≤ 100 * dirMajor 2 * stripBase w.im ^ 2 * (dirMajor 2 * ‖regularZeta w‖) :=
+        le_mul_of_one_le_right (by positivity) (regularZeta_center hw)
+      _ = (100 * dirMajor 2 * dirMajor 2) * stripBase w.im ^ 2 * ‖regularZeta w‖ := by ring
+      _ ≤ _ := by
+        gcongr
+        exact (le_add_of_nonneg_left (by positivity)).trans ha'
+  have he' := hk (stripBase_one w.im) hdif (fun u h => regularZeta_free (by linarith : 0 ≤ b)
+    hr (hlow u h)) hi ho z hz
+  have hwz : w+z = s := by unfold z; ring
+  unfold f at he'
+  rw [add_zero, hwz, hwi] at he'
+  have hc := center_translate hw (show ‖z‖ < 2 by linarith)
+  rw [hwz] at hc
+  have hs0 := norm_pos_iff.mpr (regularZeta_free (by linarith : 0 ≤ b) hr (hl.trans_le hs))
+  rw [Mright, norm_div, div_le_iff₀ hs0]
+  calc
+    _ ≤ 3 * dirMajor 2 * ‖regularZeta w‖ := hc
+    _ ≤ 3 * dirMajor 2 * (K * stripBase s.im ^ ε * ‖regularZeta s‖) :=
+      mul_le_mul_of_nonneg_left he' (by positivity)
+    _ = _ := by ring
+
+#print axioms Mright_diff
+#print axioms Mright_growth
+end RoundTwo
+end
