@@ -54,6 +54,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
 import Mathlib.NumberTheory.EulerProduct.DirichletLSeries
 import Mathlib.NumberTheory.LSeries.HurwitzZetaValues
 import Mathlib.Data.Rat.BigOperators
+import Mathlib.Analysis.Normed.Group.Tannery
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5130,5 +5131,427 @@ end NewtonGate
 #print axioms NewtonGate.price_iff
 #print axioms NewtonGate.RH_of_product
 #print axioms NewtonGate.W_of_product
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def guardCoeff (u : ℝ) (n : ℕ) := 1 / (((n:ℝ)+1)*rise n u)
+
+theorem rise_ratio {t u : ℝ} (ht : 0 < t) (hu : 0 < u) (n : ℕ) :
+    rise n t / rise n u - rise (n+1) t / rise (n+1) u =
+      (u-t) * (rise n t / rise n u) / ((n:ℝ)+u) := by
+  have hv := rise_pos ht n
+  have hw := rise_pos hu n
+  rw [rise_step, rise_step]
+  field_simp
+  <;> ring
+
+theorem guard_summable {t u : ℝ} (ht : 0 < t) (htu : t < u) (hu : u ≤ 1) :
+    Summable (fun n => guardCoeff u n * rise n t) := by
+  have hp := ht.trans htu
+  have hd := sub_pos.mpr htu
+  refine summable_of_sum_range_le (c := 1/(u-t))
+    (fun n => ?_) (fun m => ?_)
+  · unfold guardCoeff
+    have := rise_pos hp n
+    have := rise_pos ht n
+    positivity
+  rw [le_div_iff₀ hd, Finset.sum_mul]
+  let R (n : ℕ) := rise n t / rise n u
+  calc
+    _ ≤ ∑ n ∈ Finset.range m, (R n - R (n+1)) := by
+      refine Finset.sum_le_sum fun n _ => ?_
+      unfold guardCoeff R
+      rw [rise_ratio ht hp]
+      have h1 := rise_pos hp n
+      have h2 := rise_pos ht n
+      calc
+        _ = (u-t) * (rise n t / rise n u) / ((n:ℝ)+1) := by ring
+        _ ≤ _ := by gcongr
+    _ = R 0 - R m := Finset.sum_range_sub' R m
+    _ ≤ 1 := by
+      have h0 : R 0 = 1 := by simp [R,rise]
+      rw [h0]
+      exact sub_le_self _ (div_nonneg (rise_pos ht m).le (rise_pos hp m).le)
+
+theorem rise_antitone {t : ℝ} (ht : 0 < t) (hu : t ≤ 1) :
+    Antitone (fun n => rise n t) := by
+  apply antitone_nat_of_succ_le
+  intro n
+  change rise (n+1) t ≤ rise n t
+  rw [rise_step, inv_mul_le_iff₀ (by positivity : 0 < (n:ℝ)+1)]
+  exact mul_le_mul_of_nonneg_right (by linarith) (rise_pos ht n).le
+
+theorem rise_one (n : ℕ) : rise n 1 = 1 := by
+  induction n with
+  | zero => simp [rise]
+  | succ n ih => rw [rise_step, ih,mul_one, inv_mul_cancel₀ (by positivity)]
+
+theorem rise_vanish {t : ℝ} (ht : 0 < t) (hu : t < 1) :
+    Tendsto (fun n => rise n t) atTop (𝓝 0) := by
+  apply tendsto_order.mpr
+  refine ⟨fun a ha => Eventually.of_forall (fun n => ha.trans (rise_pos ht n)), ?_⟩
+  intro c hc
+  obtain ⟨n,hn⟩ : ∃ n, rise n t < c := by
+    by_contra! h
+    have hs := guard_summable ht hu le_rfl
+    apply Real.not_summable_one_div_natCast
+    refine (summable_nat_add_iff 1).mp
+      (Summable.of_nonneg_of_le (fun i => by positivity) (fun i => ?_) (hs.div_const c))
+    rw [guardCoeff, rise_one, mul_one, le_div_iff₀ hc, Nat.cast_add, Nat.cast_one]
+    exact mul_le_mul_of_nonneg_left (h i) (by positivity)
+  filter_upwards [eventually_ge_atTop n] with m hm
+  exact (rise_antitone ht hu.le hm).trans_lt hn
+
+end NewtonGate
+
+#print axioms NewtonGate.rise_ratio
+#print axioms NewtonGate.guard_summable
+#print axioms NewtonGate.rise_antitone
+#print axioms NewtonGate.rise_vanish
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def prefixA (a : ℕ → ℝ) (n : ℕ) := ∑ j ∈ Finset.range n, a j
+def cesaro (a : ℕ → ℝ) (n : ℕ) := prefixA a (n+1) / ((n:ℝ)+1)
+
+theorem cesaro_finite (a : ℕ → ℝ) (t : ℝ) (N : ℕ) :
+    (∑ n ∈ Finset.range N, cesaro a n * rise n t) * (1-t) =
+      (∑ n ∈ Finset.range N, a n * rise n t) - prefixA a N * rise N t := by
+  induction N with
+  | zero => simp [prefixA]
+  | succ n ih =>
+    have h : prefixA a (n+1) = prefixA a n + a n := Finset.sum_range_succ a n
+    rw [Finset.sum_range_succ, Finset.sum_range_succ, add_mul, ih, cesaro, h, rise_step]
+    field_simp
+    <;> ring
+
+theorem prefix_limit {a : ℕ → ℝ} {t : ℝ} (ht : 0 < t) (hu : t < 1)
+    (hs : Summable (fun n => a n * rise n t)) :
+    Tendsto (fun N => prefixA a N * rise N t) atTop (𝓝 0) := by
+  let f (N k : ℕ) := if k < N then a k * rise N t else 0
+  have hv (k : ℕ) : Tendsto (fun N => f N k) atTop (𝓝 ((fun _ : ℕ => (0:ℝ)) k)) := by
+    have h := (rise_vanish ht hu).const_mul (a k)
+    rw [mul_zero] at h
+    refine h.congr' ?_
+    filter_upwards [eventually_gt_atTop k] with N hN
+    simp [f,hN]
+  have hb : ∀ᶠ N in atTop, ∀ k, ‖f N k‖ ≤ ‖a k * rise k t‖ := by
+    filter_upwards with N
+    intro k
+    unfold f
+    split_ifs with h
+    · rw [norm_mul,norm_mul,Real.norm_eq_abs (rise N t), Real.norm_eq_abs (rise k t),
+        abs_of_pos (rise_pos ht _), abs_of_pos (rise_pos ht _)]
+      exact mul_le_mul_of_nonneg_left (rise_antitone ht hu.le h.le) (norm_nonneg _)
+    · rw [norm_zero]
+      exact norm_nonneg _
+  have hh := tendsto_tsum_of_dominated_convergence (g := fun _ => (0:ℝ)) hs.norm hv hb
+  rw [tsum_zero] at hh
+  refine hh.congr' ?_
+  filter_upwards with N
+  rw [tsum_eq_sum (s := Finset.range N), prefixA, Finset.sum_mul]
+  · exact Finset.sum_congr rfl fun k hk => if_pos (Finset.mem_range.mp hk)
+  · exact fun k hk => if_neg (mt Finset.mem_range.mpr hk)
+
+theorem cesaro_norm {a : ℕ → ℝ} {t : ℝ} (ht : 0 < t) (hu : t < 1)
+    (hs : Summable (fun n => a n * rise n t)) :
+    Summable (fun n => ‖cesaro a n * rise n t‖) := by
+  let b := fun n => |a n|
+  let C := ∑' n, b n * rise n t
+  have hsb : Summable (fun n => b n * rise n t) := by
+    refine hs.abs.congr fun n => ?_
+    rw [abs_mul,abs_of_pos (rise_pos ht n)]
+  refine summable_of_sum_range_le (c := C/(1-t)) (fun n => norm_nonneg _) ?_
+  intro N
+  calc
+    _ ≤ ∑ n ∈ Finset.range N, cesaro b n * rise n t := by
+      refine Finset.sum_le_sum fun n _ => ?_
+      rw [Real.norm_eq_abs,abs_mul,abs_of_pos (rise_pos ht n)]
+      refine mul_le_mul_of_nonneg_right ?_ (rise_pos ht n).le
+      rw [cesaro, cesaro, abs_div, abs_of_pos (by positivity : 0 < (n:ℝ)+1)]
+      exact div_le_div_of_nonneg_right (Finset.abs_sum_le_sum_abs _ _) (by positivity)
+    _ ≤ C/(1-t) := by
+      rw [le_div_iff₀ (sub_pos.mpr hu), cesaro_finite]
+      refine (sub_le_self _ (mul_nonneg ?_ (rise_pos ht N).le)).trans ?_
+      · exact Finset.sum_nonneg fun _ _ => abs_nonneg _
+      · exact hsb.sum_le_tsum _ (fun n _ => mul_nonneg (abs_nonneg _) (rise_pos ht n).le)
+
+theorem cesaro_sum {a : ℕ → ℝ} {t c : ℝ} (ht : 0 < t) (hu : t < 1)
+    (hs : HasSum (fun n => a n * rise n t) c) :
+    HasSum (fun n => cesaro a n * rise n t) (c / (1-t)) := by
+  refine (hasSum_iff_tendsto_nat_of_summable_norm (cesaro_norm ht hu hs.summable)).mpr ?_
+  have hh := (hs.tendsto_sum_nat.sub (prefix_limit ht hu hs.summable)).div_const (1-t)
+  rw [sub_zero] at hh
+  refine hh.congr' ?_
+  filter_upwards with N
+  exact (div_eq_iff (sub_pos.mpr hu).ne').mpr (cesaro_finite a t N).symm
+
+end NewtonGate
+
+#print axioms NewtonGate.cesaro_finite
+#print axioms NewtonGate.prefix_limit
+#print axioms NewtonGate.cesaro_norm
+#print axioms NewtonGate.cesaro_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def smoothed := cesaro (values data)
+
+theorem smoothed_sum {x : ℝ} (hx : 0 < x) (hu : x < 1/2) :
+    HasSum (fun n => smoothed n * rise n x) (data x / (1-x)) :=
+  cesaro_sum hx (by linarith) (data_series x hx hu)
+
+theorem total_smoothed {x : ℝ} (hx : 0 < x) (hu : x < 1/2) :
+    total smoothed x = sheet x / (1-x) := by
+  have h := Complex.hasSum_ofReal.mpr (smoothed_sum hx hu)
+  simp only [ofReal_mul, ← poly_real, ofReal_div, ofReal_sub, ofReal_one] at h
+  rw [sheet_real hu]
+  exact h.tsum_eq
+
+theorem total_linear (a b : ℕ → ℝ) (d : ℝ) {t : ℝ}
+    (ha : Summable (fun n => a n * rise n t))
+    (hb : Summable (fun n => b n * rise n t)) :
+    total (fun n => d*a n+b n) t = d * total a t + total b t := by
+  have h1 := Complex.hasSum_ofReal.mpr ha.hasSum
+  have h2 := Complex.hasSum_ofReal.mpr hb.hasSum
+  simp only [ofReal_mul, ← poly_real] at h1 h2
+  unfold total
+  rw [h1.tsum_eq, h2.tsum_eq]
+  exact (((h1.mul_left (d:ℂ)).add h2).congr_fun (by
+    intro n
+    rw [ofReal_add, ofReal_mul, add_mul,mul_assoc])).tsum_eq
+
+theorem sheet_ball {c : ℝ} (hc : c < 1/2) {z : ℂ}
+    (hz : z ∈ ball (c:ℂ) (c-1/4)) :
+    ‖z-1/2‖ < 1/4 ∧ z.re < 3/4 := by
+  have hd : ‖(c:ℂ)-1/2‖ = 1/2-c := by
+    rw [show (c:ℂ)-1/2 = ((c-1/2:ℝ):ℂ) by simp, norm_real, Real.norm_eq_abs,
+      abs_of_neg (by linarith : c-1/2 < 0)]
+    ring
+  rw [mem_ball, dist_eq_norm] at hz
+  have hn : ‖z-1/2‖ < 1/4 := by
+    refine (norm_sub_le_norm_sub_add_norm_sub z (c:ℂ) (1/2)).trans_lt ?_
+    linarith
+  have h := (re_le_norm (z-1/2)).trans_lt hn
+  rw [sub_re,div_ofNat_re,one_re] at h
+  exact ⟨hn,by linarith⟩
+
+theorem extend_reserve {b : ℕ → ℝ} {d : ℝ} (hd : d ≠ 0)
+    (hb : ∀ t : ℝ, 0 < t → t < 3/4 → Summable (fun n => b n * rise n t))
+    (hp : ∀ᶠ n in atTop, 0 ≤ d*smoothed n + b n)
+    (t : ℝ) (ht : 0 < t) (ht' : t < 3/4) :
+    Summable (fun n => smoothed n * rise n t) := by
+  rcases lt_or_ge t (1/2) with h|h
+  · exact (smoothed_sum ht h).summable
+  let a := fun n => d*smoothed n + b n
+  have ha (x : ℝ) (hx : 0 < x) (hu : x < 1/2) :
+      Summable (fun n => a n * rise n x) := by
+    refine (((smoothed_sum hx hu).summable.mul_left d).add (hb x hx (by linarith))).congr ?_
+    intro n
+    simp only [a,add_mul,mul_assoc]
+  have hba := total_analytic (by norm_num) hb
+  obtain ⟨N,hN⟩ := eventually_atTop.mp hp
+  obtain ⟨c,hc,hc'⟩ := exists_between (by linarith : (t+1/4)/2 < 1/2)
+  obtain ⟨u,hu,hu'⟩ := exists_between hc'
+  have hs : Summable (fun n => a n * rise n t) := by
+    refine extend_sum (a := a) hN (by linarith : 0 < c) hu (ha u (by linarith) hu')
+      (G := fun z => (d:ℂ)*(sheet z / (1-z)) + total b z) (r := c-1/4)
+      ?_ ?_ (by linarith) (by linarith)
+    · intro z hz
+      obtain ⟨hz1,hz2⟩ := sheet_ball hc' hz
+      have hn : (1:ℂ)-z ≠ 0 := sub_ne_zero.mpr (fun h0 => by
+        rw [← h0, one_re] at hz2
+        norm_num at hz2)
+      have hg : DifferentiableAt ℂ (fun w => (d:ℂ)*(sheet w / (1-w))) z := by
+        have hd1 := sheet_diff hz1
+        fun_prop
+      exact (hg.add (hba z hz2).differentiableAt).differentiableWithinAt
+    · filter_upwards [lt_mem_nhds (by linarith : 0 < c), gt_mem_nhds hc'] with x hx hx'
+      unfold a
+      rw [total_linear smoothed b d (smoothed_sum hx hx').summable
+        (hb x hx (by linarith)), total_smoothed hx hx']
+  refine (summable_mul_left_iff hd).mp ?_
+  refine (hs.sub (hb t ht ht')).congr fun n => ?_
+  dsimp only [a]
+  ring
+
+end NewtonGate
+
+#print axioms NewtonGate.smoothed_sum
+#print axioms NewtonGate.total_linear
+#print axioms NewtonGate.extend_reserve
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem signed_identity {b : ℕ → ℝ} {d : ℝ} (hd : d ≠ 0)
+    (hb : ∀ t : ℝ, 0 < t → t < 3/4 → Summable (fun n => b n * rise n t))
+    (hp : ∀ᶠ n in atTop, 0 ≤ d*smoothed n + b n)
+    {z : ℂ} (hz : z.re < 3/4) :
+    target z * Complex.exp ((1-z) * total smoothed z) = 1 := by
+  let U := {w : ℂ | w.re < 3/4}
+  let f := fun w => target w * Complex.exp ((1-w) * total smoothed w)
+  have hU : IsOpen U := isOpen_lt continuous_re continuous_const
+  have hg : AnalyticOnNhd ℂ target U :=
+    DifferentiableOn.analyticOnNhd
+      (fun _ hw => (target_diff hw).differentiableWithinAt) hU
+  have ha : AnalyticOnNhd ℂ (total smoothed) U :=
+    total_analytic (by norm_num) (extend_reserve hd hb hp)
+  have hf : AnalyticOnNhd ℂ f U := by
+    intro w hw
+    exact (hg w hw).mul (((analyticAt_const.sub analyticAt_id).mul (ha w hw)).cexp)
+  have hm : ((1/4:ℝ):ℂ) ∈ U := by
+    change (((1/4:ℝ):ℂ)).re < 3/4
+    norm_num
+  refine hf.eqOn_of_preconnected_of_eventuallyEq
+    (g := fun _ => 1) analyticOnNhd_const (convex_halfSpace_re_lt _).isPreconnected
+    hm (near_real (hf _ hm) analyticAt_const ?_) (show z ∈ U from hz)
+  filter_upwards [lt_mem_nhds (by norm_num : (0:ℝ) < 1/4),
+    gt_mem_nhds (by norm_num : (1/4:ℝ) < 1/2)] with x hx hx'
+  have hn : (1:ℂ)-x ≠ 0 := by
+    rw [← ofReal_one, ← ofReal_sub, ofReal_ne_zero]
+    linarith
+  unfold f
+  rw [total_smoothed hx hx',mul_div_cancel₀ _ hn,sheet_real hx',target_real hx']
+
+theorem RH_of_reserve {b : ℕ → ℝ} {d : ℝ} (hd : d ≠ 0)
+    (hb : ∀ t : ℝ, 0 < t → t < 3/4 → Summable (fun n => b n * rise n t))
+    (hp : ∀ᶠ n in atTop, 0 ≤ d*smoothed n + b n) :
+    RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs h0
+  have h1 : s ≠ 1 := by
+    rintro rfl
+    exact riemannZeta_ne_zero_of_one_le_re (by simp) h0
+  have hz : (1-s/2).re < 3/4 := by rw [sub_re, one_re, div_ofNat_re]; linarith
+  have hh := signed_identity hd hb hp hz
+  rw [target, show point (1-s/2) = s by unfold point; ring,
+    regularZeta_eq (ne_zero_of_re_pos (by linarith)) h1, h0] at hh
+  simp at hh
+
+theorem RH_of_prefix {C d : ℝ} (hd : d ≠ 0)
+    (hp : ∀ᶠ n in atTop, 0 ≤ d*prefixA (values data) (n+1) * rise n (3/4) + C) :
+    RiemannHypothesis := by
+  apply RH_of_reserve (b := fun n => C * guardCoeff (3/4) n) hd
+  · intro t ht hu
+    refine ((guard_summable ht hu (by norm_num)).mul_left C).congr fun n => ?_
+    exact (mul_assoc _ _ _).symm
+  filter_upwards [hp] with n hn
+  have h1 := rise_pos (by norm_num : (0:ℝ) < 3/4) n
+  have h2 : 0 < ((n:ℝ)+1)*rise n (3/4) := by positivity
+  convert div_nonneg hn h2.le using 1
+  unfold smoothed cesaro guardCoeff
+  field_simp
+  <;> ring
+
+end NewtonGate
+
+#print axioms NewtonGate.signed_identity
+#print axioms NewtonGate.RH_of_reserve
+#print axioms NewtonGate.RH_of_prefix
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def cumPrice (n : ℕ) : ℚ := ∏ j ∈ Finset.range (n+1), price j
+def initial : ℝ := prefixA (values data) 2 + Real.log (cumPrice 1:ℝ)
+
+theorem cumPrice_pos (n : ℕ) : 0 < (cumPrice n:ℝ) := by
+  rw [cumPrice,Rat.cast_prod]
+  exact Finset.prod_pos fun j _ => price_pos j
+
+theorem cumPrice_step (n : ℕ) : cumPrice (n+1) = cumPrice n * price (n+1) :=
+  Finset.prod_range_succ _ _
+
+theorem cumPrice_eq {n : ℕ} (hn : 1 ≤ n) :
+    prefixA (values data) (n+1) + Real.log (cumPrice n:ℝ) = initial := by
+  induction n, hn using Nat.le_induction with
+  | base => rfl
+  | succ n hn ih =>
+    rw [cumPrice_step, Rat.cast_mul, Real.log_mul (cumPrice_pos n).ne' (price_pos _).ne',
+      prefixA, Finset.sum_range_succ _ (n+1),data_log (by omega : 2 ≤ n+1)]
+    unfold prefixA at ih
+    linarith
+
+theorem cumulative_limit {t : ℝ} (ht : 0 < t) (hu : t < 1/2) :
+    Tendsto (fun n => Real.log (cumPrice n:ℝ) * rise n t) atTop (𝓝 0) := by
+  have hs := (data_series t ht hu).summable
+  have h := ((rise_vanish ht (by linarith)).const_mul initial).sub
+    ((prefix_limit ht (by linarith) hs).add hs.tendsto_atTop_zero)
+  rw [mul_zero,zero_add,zero_sub] at h
+  refine h.congr' ?_
+  filter_upwards [eventually_ge_atTop 1] with n hn
+  have he := cumPrice_eq hn
+  rw [prefixA,Finset.sum_range_succ] at he
+  change initial * rise n t - (prefixA (values data) n * rise n t +
+    values data n * rise n t) = Real.log (cumPrice n:ℝ)*rise n t
+  rw [← add_mul,← sub_mul,prefixA]
+  congr 1
+  linarith
+
+theorem RH_of_cumulative {d C : ℝ} (hd : d ≠ 0)
+    (h : ∀ᶠ n in atTop, d*Real.log (cumPrice n:ℝ) * rise n (3/4) ≤ C) :
+    RiemannHypothesis := by
+  apply RH_of_prefix (C := C + |d*initial|) hd
+  filter_upwards [h, eventually_ge_atTop 1] with n hN hn
+  have he := cumPrice_eq hn
+  have hb : rise n (3/4) ≤ 1 := by
+    have h1 := rise_antitone (t := 3/4) (by norm_num) (by norm_num) (Nat.zero_le n)
+    simpa [rise] using h1
+  have hp := rise_pos (by norm_num : (0:ℝ) < 3/4) n
+  have hl : -(d*initial)*rise n (3/4) ≤ |d*initial| :=
+    (mul_le_mul_of_nonneg_right (neg_le_abs _) hp.le).trans
+      (mul_le_of_le_one_right (abs_nonneg _) hb)
+  rw [show prefixA (values data) (n+1) = initial - Real.log (cumPrice n:ℝ) from by linarith]
+  linarith
+
+theorem W_of_cumulative {d C : ℝ} (hd : d ≠ 0)
+    (h : ∀ᶠ n in atTop, d*Real.log (cumPrice n:ℝ) * rise n (3/4) ≤ C) : W :=
+  W_of_RH (RH_of_cumulative hd h)
+
+#check cumulative_limit
+#check RH_of_cumulative
+#check W_of_cumulative
+
+end NewtonGate
+
+#print axioms NewtonGate.cumPrice_pos
+#print axioms NewtonGate.cumPrice_eq
+#print axioms NewtonGate.cumulative_limit
+#print axioms NewtonGate.RH_of_cumulative
+#print axioms NewtonGate.W_of_cumulative
 end RoundTwo
 end
