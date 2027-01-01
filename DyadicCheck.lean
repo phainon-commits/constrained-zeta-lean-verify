@@ -8330,7 +8330,7 @@ theorem chance_sum (a : ℝ) (n : ℕ) :
   | succ n ih =>
     rw [Finset.sum_range_succ _ (n+1),add_mul,ih,Nat.cast_succ]
     rcases n with _|n
-    · simp [chance]
+    · simp [chance,rise]
     rw [chance_step,Nat.cast_succ]
     field_simp
     ring
@@ -8383,7 +8383,7 @@ theorem survival {a : ℝ} (ha : 0 ≤ a) (hu : a ≤ 1) (d n : ℕ) :
       _ = (∑ j ∈ Finset.range (n+1), (1-512*chance a j/(1+a)^d))/((n:ℝ)+1) := by
         rw [cesaro,prefixA,Finset.sum_sub_distrib,Finset.sum_const,Finset.card_range,
           nsmul_eq_mul,Nat.cast_succ,← Finset.sum_div,← Finset.mul_sum]
-        field_simp <;> ring
+        field_simp
       _ ≤ _ := div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => ih j) (by positivity)
 
 end NewtonGate
@@ -8496,5 +8496,291 @@ end NewtonGate
 #print axioms NewtonGate.chance_pass
 #print axioms NewtonGate.logistic
 #print axioms NewtonGate.log_pass
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def chip (a : ℝ) (j k : ℕ) : ℝ := if j ≤ k then a/((k:ℝ)+1) else 0
+
+def tally (a : ℝ) (j : ℕ) : ℕ → ℕ → ℝ
+  | 0 => fun _ => 1
+  | d+1 => fun N => ∑ k ∈ Finset.range N, chip a j k * tally a j d (k+1)
+
+def seriesRow (a : ℝ) (j N d : ℕ) := tally a j d N
+
+def adds (x : ℝ) (f g : ℕ → ℝ) : Prop :=
+  g 0 = f 0 ∧ ∀ d, g (d+1) = f (d+1) + x * g d
+
+theorem series_add (a : ℝ) (j N : ℕ) :
+    adds (chip a j N) (seriesRow a j N) (seriesRow a j (N+1)) := by
+  refine ⟨rfl,fun d => ?_⟩
+  simp only [seriesRow,tally,Finset.sum_range_succ _ N]
+
+theorem chip_bounds {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) (j k : ℕ) :
+    0 ≤ chip a j k ∧ chip a j k < 1 := by
+  unfold chip
+  split
+  · exact ⟨by positivity,(div_lt_one (by positivity : 0 < (k:ℝ)+1)).mpr (by linarith)⟩
+  exact ⟨le_rfl,zero_lt_one⟩
+
+theorem tally_nonneg {a : ℝ} (ha : 0 ≤ a) (j d N : ℕ) : 0 ≤ tally a j d N := by
+  induction d generalizing N with
+  | zero => rw [tally]; exact zero_le_one
+  | succ d ih =>
+    rw [tally]
+    apply sum_nonneg
+    intro k _
+    exact mul_nonneg (by unfold chip; split <;> positivity) (ih (k+1))
+
+theorem tally_empty (a : ℝ) {N j : ℕ} (h : N ≤ j) (d : ℕ) :
+    tally a j (d+1) N = 0 := by
+  rw [tally]
+  refine Finset.sum_eq_zero fun k hk => ?_
+  have hh := (mem_range.mp hk).trans_le h
+  simp [chip,not_le.mpr hh]
+
+theorem adds.square {x y : ℝ} {f g F G : ℕ → ℝ}
+    (h : adds x f g) (u : adds y f F) (v : adds y g G) : adds x F G := by
+  have he : G 0 = F 0 := v.1.trans (h.1.trans u.1.symm)
+  refine ⟨he,?_⟩
+  intro d
+  induction d with
+  | zero =>
+    rw [v.2,u.2,h.2,v.1,h.1]
+    ring
+  | succ d ih =>
+    rw [v.2 (d+1),u.2 (d+1),h.2 (d+1),
+        show g (d+1) = G (d+1) - y * G d by linarith [v.2 d],ih]
+    ring
+
+theorem series_remove (a : ℝ) {j N : ℕ} (hj : j < N) :
+    adds (a/((j:ℝ)+1)) (seriesRow a (j+1) N) (seriesRow a j N) := by
+  induction N, hj using Nat.le_induction with
+  | base =>
+    refine ⟨rfl,fun d => ?_⟩
+    rw [(series_add a j j).2]
+    simp only [seriesRow,chip,if_pos le_rfl,tally_empty a le_rfl,zero_add]
+  | succ N h ih =>
+    have hh := series_add a (j+1) N
+    rw [show chip a (j+1) N = chip a j N by
+      simp [chip,h,le_trans (Nat.le_succ _) h]] at hh
+    exact ih.square hh (series_add a j N)
+
+end NewtonGate
+
+#print axioms NewtonGate.series_add
+#print axioms NewtonGate.chip_bounds
+#print axioms NewtonGate.tally_nonneg
+#print axioms NewtonGate.tally_empty
+#print axioms NewtonGate.adds.square
+#print axioms NewtonGate.series_remove
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def lag (x : ℝ) (f : ℕ → ℝ) : ℕ → ℝ
+  | 0 => 0
+  | d+1 => x * (f d + lag x f d)
+
+theorem adds.lag_add {y : ℝ} {f g : ℕ → ℝ} (h : adds y f g) (x : ℝ) (d : ℕ) :
+    lag x g (d+1) = lag x f (d+1) + y * lag x g d := by
+  induction d with
+  | zero => simp only [lag,h.1,mul_zero,add_zero]
+  | succ d ih =>
+    rw [lag x g (d+2),lag x f (d+2),h.2,ih]
+    have hh : lag x f (d+1) = x * (g d + lag x g d) - y * lag x g d := by
+      rw [lag x g (d+1)] at ih
+      linarith
+    rw [hh]
+    ring
+
+theorem adds.count {y : ℝ} {f g : ℕ → ℝ} (h : adds y f g) (d : ℕ) :
+    ((d:ℝ)+1) * g (d+1) =
+      ((d:ℝ)+1) * f (d+1) + y * ((d:ℝ) * g d - lag y g d) + lag y g (d+1) := by
+  rw [h.2,lag]
+  ring
+
+theorem tally_count (a : ℝ) (j N d : ℕ) :
+    (d:ℝ) * seriesRow a j N d =
+      ∑ k ∈ Finset.range N, lag (chip a j k) (seriesRow a j N) d := by
+  induction N generalizing d with
+  | zero =>
+    rcases d with _|d
+    · simp
+    simp [seriesRow,tally_empty a (Nat.zero_le _)]
+  | succ N ih =>
+    induction d with
+    | zero => simp [lag]
+    | succ d hd =>
+      have ht := series_add a j N
+      rw [Nat.cast_succ, ht.count,show ((d:ℝ)+1) * seriesRow a j N (d+1) =
+         ∑ k ∈ Finset.range N, lag (chip a j k) (seriesRow a j N) (d+1) by
+           simpa only [Nat.cast_succ] using ih (d+1),hd,Finset.sum_range_succ _ N,
+           add_sub_cancel_right,Finset.sum_range_succ _ N]
+      rw [Finset.mul_sum,← Finset.sum_add_distrib]
+      congr 1
+      exact sum_congr rfl fun k _ => (ht.lag_add _ d).symm
+
+theorem lag_le {x A : ℝ} {f : ℕ → ℝ} (hx : 0 ≤ x) (hu : x < 1) (hA : 0 ≤ A)
+    (d : ℕ) (h : ∀ k < d, f k ≤ A) : lag x f d ≤ x / (1-x) * A := by
+  induction d with
+  | zero =>
+    rw [lag]
+    exact mul_nonneg (div_nonneg hx (by linarith)) hA
+  | succ d ih =>
+    rw [lag]
+    calc
+      _ ≤ x * (A + x/(1-x)*A) :=
+        mul_le_mul_of_nonneg_left (add_le_add (h _ (Nat.lt_succ_self _))
+          (ih fun k hk => h _ (Nat.lt_succ_of_lt hk))) hx
+      _ = _ := by
+        have hn : 1-x ≠ 0 := by linarith
+        field_simp
+        ring
+
+end NewtonGate
+
+#print axioms NewtonGate.adds.lag_add
+#print axioms NewtonGate.adds.count
+#print axioms NewtonGate.tally_count
+#print axioms NewtonGate.lag_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def fades (f : ℕ → ℝ) : Prop :=
+  ∀ d, f (d+1) ≤ f d → f (d+2) ≤ f (d+1)
+
+theorem adds.early {y : ℝ} {f g : ℕ → ℝ} (h : adds y f g) (hy : 0 ≤ y)
+    (hf : fades f) (h0 : 0 ≤ g 0) (d : ℕ) (hd : g (d+1) ≤ g d) :
+    f (d+1) ≤ f d := by
+  induction d with
+  | zero =>
+    have hh := h.2 0
+    linarith [h.1,mul_nonneg hy h0]
+  | succ d ih =>
+    rcases le_total (g (d+1)) (g d) with h1|h1
+    · exact hf d (ih h1)
+    linarith [h.2 d,h.2 (d+1),mul_le_mul_of_nonneg_left h1 hy]
+
+theorem series_fades {a : ℝ} (ha : 0 ≤ a) (j N : ℕ) : fades (seriesRow a j N) := by
+  induction N with
+  | zero =>
+    intro d _
+    simp only [seriesRow,tally_empty a (Nat.zero_le _),le_refl]
+  | succ N ih =>
+    have h := series_add a j N
+    have hx : 0 ≤ chip a j N := by unfold chip; split <;> positivity
+    have hz : 0 ≤ seriesRow a j (N+1) 0 := zero_le_one
+    intro d hd
+    rw [h.2 (d+1)]
+    exact (add_le_add (ih d (h.early hx ih hz d hd))
+      (mul_le_mul_of_nonneg_left hd hx)).trans_eq (h.2 d).symm
+
+theorem fades.record {f : ℕ → ℝ} (h : fades f) {d : ℕ} (hd : f d < f (d+1)) :
+    ∀ j < d+1, f j ≤ f d := by
+  induction d with
+  | zero =>
+    intro j hj
+    rw [show j = 0 by omega]
+  | succ d ih =>
+    have he : f d < f (d+1) := lt_of_not_ge fun h1 => hd.not_ge (h _ h1)
+    intro j hj
+    by_cases h1 : j = d+1
+    · exact le_of_eq (congrArg f h1)
+    exact (ih he j (by omega)).trans he.le
+
+def bill (a : ℝ) (j N : ℕ) :=
+  ∑ k ∈ Finset.range N, chip a j k / (1-chip a j k)
+
+theorem tally_drop {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) {j N d : ℕ}
+    (hd : bill a j N ≤ (d:ℝ)+1) :
+    seriesRow a j N (d+1) ≤ seriesRow a j N d := by
+  by_contra! hh
+  have hm := (series_fades ha j N).record hh
+  have hz : 0 ≤ seriesRow a j N d := tally_nonneg ha _ _ _
+  have hx : (↑(d+1:ℕ):ℝ) * seriesRow a j N (d+1) ≤ bill a j N * seriesRow a j N d := by
+    rw [tally_count,bill,Finset.sum_mul]
+    exact sum_le_sum fun k _ => lag_le (chip_bounds ha hu j k).1
+      (chip_bounds ha hu j k).2 hz _ hm
+  rw [Nat.cast_succ] at hx
+  exact (mul_lt_mul_of_pos_left hh (by positivity : (0:ℝ) < d+1)).not_ge
+    (hx.trans (mul_le_mul_of_nonneg_right hd hz))
+
+end NewtonGate
+
+#print axioms NewtonGate.adds.early
+#print axioms NewtonGate.series_fades
+#print axioms NewtonGate.fades.record
+#print axioms NewtonGate.tally_drop
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem bill_le {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) (j N : ℕ) :
+    bill a j N ≤ bill a 0 N := by
+  apply sum_le_sum
+  intro k _
+  rcases le_or_gt j k with hh|hh
+  · simp [chip,hh]
+  have h := chip_bounds ha hu 0 k
+  simp only [chip,if_neg (not_le.mpr hh),zero_div]
+  exact div_nonneg h.1 (by linarith [h.2])
+
+theorem tally_chain {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) {d N j : ℕ}
+    (hd : bill a 0 N ≤ (d:ℝ)+1) (hj : j < N) :
+    seriesRow a (j+1) N (d+1) ≤
+        (1-a/((j:ℝ)+1)) * seriesRow a j N (d+1) := by
+  have hm := tally_drop ha hu ((bill_le ha hu j N).trans hd)
+  have hh := (series_remove a hj).2 d
+  linarith [mul_le_mul_of_nonneg_left hm
+    (by positivity : 0 ≤ a/((j:ℝ)+1))]
+
+theorem tally_compare {a : ℝ} (ha : 0 ≤ a) (hu : a < 1) {d N j : ℕ}
+    (hd : bill a 0 N ≤ (d:ℝ)+1) (hj : j ≤ N) :
+    seriesRow a j N (d+1) ≤ rise j (1-a) * seriesRow a 0 N (d+1) := by
+  induction j with
+  | zero => simp [rise]
+  | succ j ih =>
+    refine (tally_chain ha hu hd hj).trans ?_
+    have hm := ih (by omega)
+    have hp : 0 ≤ 1-a/((j:ℝ)+1) := sub_nonneg.mpr
+      ((div_le_one (by positivity : 0 < (j:ℝ)+1)).mpr (by linarith))
+    have hr : rise (j+1) (1-a) = (1-a/((j:ℝ)+1))*rise j (1-a) := by
+      rw [rise_step]
+      field_simp
+      ring
+    rw [hr,mul_assoc]
+    exact mul_le_mul_of_nonneg_left hm hp
+
+end NewtonGate
+
+#print axioms NewtonGate.bill_le
+#print axioms NewtonGate.tally_chain
+#print axioms NewtonGate.tally_compare
 end RoundTwo
 end
