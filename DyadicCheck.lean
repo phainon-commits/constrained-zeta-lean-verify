@@ -13857,7 +13857,7 @@ theorem zEvent {m : ℕ} (hm : 1 ≤ m) (N : ℕ) (v : ℤ) (u : Mask) :
   have he : (1/2+1/(m:ℝ)+1/2)*(m:ℝ) = ((m+1:ℕ):ℝ) := by
     push_cast
     field_simp
-    <;> ring
+    ring
   have hr : ((N:ℝ)^((1/2+1/(m:ℝ))+1/2))^m = (N:ℝ)^(m+1) := by
     rw [← Real.rpow_mul_natCast (by positivity),he,Real.rpow_natCast]
   rw [← Int.cast_lt (R := ℝ),Int.cast_pow,Int.cast_natCast,Int.cast_pow,Int.cast_max,
@@ -13897,7 +13897,8 @@ theorem zChance {m k : ℕ} (hm : 1 ≤ m) (hk : 1 ≤ k) (N : ℕ) (v : ℤ) :
       (N:ℝ)^(1/(k:ℝ)) * frequency N v ((N:ℝ)^(1/2+1/(m:ℝ)+1/2)) ≤ 1 := by
   have hp : (k:ℝ) ≠ 0 := (Nat.cast_pos.mpr (show 0 < k from hk)).ne'
   rw [zRate hm,← mul_div_assoc,div_le_iff₀ (by positivity),one_mul]
-  rw [← pow_le_pow_iff_left₀ (by positivity) (by positivity) (show k ≠ 0 by omega),mul_pow,
+  have hb : (0:ℝ) ≤ (N:ℝ)^(1/(k:ℝ)) * (zCount N v m:ℝ) := by positivity
+  rw [← pow_le_pow_iff_left₀ hb (by positivity) (show k ≠ 0 by omega),mul_pow,
     ← Real.rpow_mul_natCast (by positivity),one_div,inv_mul_cancel₀ hp,Real.rpow_one]
   norm_cast
 
