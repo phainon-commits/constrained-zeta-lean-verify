@@ -20782,7 +20782,7 @@ theorem sample_step {a d K b : ℝ} (ha : 1/2 < a) (ha' : a < 1)
       _ ≤ ((N-n:ℕ):ℝ)*(M*(N:ℝ)^u) :=
         sweep_gap hn (fun i hi => prefix_top hu hJ hf hN' hi)
       _ ≤ K*(N:ℝ)^(1-d)*(M*(N:ℝ)^u) := mul_le_mul_of_nonneg_right hgap (by positivity)
-      _ = K*M*(N:ℝ)^((1-d)+u) := by rw [Real.rpow_add hx']; ring
+      _ = K*M*(N:ℝ)^((1-d)+u) := by rw [Real.rpow_add hx' (1-d) u]; ring
       _ ≤ K*M*(N:ℝ)^(c+1) := mul_le_mul_of_nonneg_left
         (Real.rpow_le_rpow_of_exponent_le hx (by unfold u; linarith)) (by positivity)
       _ = K*M*(N:ℝ)^c*N := by rw [Real.rpow_add hx',Real.rpow_one]; ring
