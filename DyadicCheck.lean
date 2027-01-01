@@ -69,6 +69,7 @@ import Mathlib.MeasureTheory.Function.SpecialFunctions.Basic
 import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.Complex.RealDeriv
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -16147,7 +16148,7 @@ theorem circle_bc {r R M : ℝ} (hr : 0 < r) (hR : r < R) (hM : 0 < M)
     (z : ℂ) (hz : ‖z‖ ≤ r) : ‖g z‖ ≤ 2 * M * r / (R-r) := by
   refine (borelCaratheodory_zero hM hg (fun w hw => hm w (mem_ball_zero_iff.mp hw))
     (hr.trans hR) (mem_ball_zero_iff.mpr (hz.trans_lt hR)) hg0).trans ?_
-  exact div_le_div₀ (by gcongr) (by positivity) (by gcongr) (sub_pos.mpr hR)
+  exact div_le_div₀ (by positivity) (by gcongr) (sub_pos.mpr hR) (by gcongr)
 
 #print axioms circle_weight
 #print axioms circle_bc
@@ -16389,5 +16390,542 @@ theorem Mright_growth {b σ ε : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
 
 #print axioms Mright_diff
 #print axioms Mright_growth
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Set Filter Complex MeasureTheory
+
+variable (f : ℕ → ℤ) (F : ℂ → ℂ)
+
+def ordTerm (d : ℕ) (N : ℝ) (n : ℕ) (t : ℝ) : ℂ :=
+  (f n : ℂ) * (((((n:ℝ)/N:ℝ):ℂ) ^ (-line 2 t)) * smoothK d (line 2 t))
+
+def ordIntegrand (d : ℕ) (N : ℝ) (s : ℂ) :=
+  (N:ℂ)^s * (smoothK d s * F s)
+
+def ordSum (d : ℕ) (N : ℝ) : ℂ :=
+  ∑' n : ℕ, (f n : ℂ) * smoothCut d (n/N)
+
+theorem ordTerm_cont (d : ℕ) (N : ℝ) (n : ℕ) : Continuous (ordTerm f d N n) := by
+  have hl : Continuous (line 2) := by unfold line; fun_prop
+  have he : Continuous (fun t => smoothK d (line 2 t)) :=
+    continuous_iff_continuousAt.mpr fun t =>
+      (smoothK_diff d (by rw [line_re]; norm_num : 0 < (line 2 t).re)).continuousAt.comp hl.continuousAt
+  have hc : Continuous (fun t => ((((n:ℝ)/N:ℝ):ℂ) ^ (-line 2 t))) :=
+    hl.neg.const_cpow (.inr fun t => neg_ne_zero.mpr (ne_zero_of_re_pos
+      (by rw [line_re]; norm_num : 0 < (line 2 t).re)))
+  exact (hc.mul he).const_mul _
+
+theorem ordTerm_eq (d : ℕ) {N : ℝ} (hN : 0 < N) (n : ℕ) (t : ℝ) :
+    ordTerm f d N n t =
+      ((N:ℂ)^(line 2 t) * smoothK d (line 2 t)) *
+        (1/(n:ℂ)^(line 2 t) * (f n : ℂ)) := by
+  rw [ordTerm, ofReal_div, cpow_neg, div_cpow_ofReal_nonneg (Nat.cast_nonneg _) hN.le,
+    ofReal_natCast, inv_div, div_eq_mul_inv, one_div]
+  ring
+
+variable (hf : ∀ n, |(f n : ℝ)| ≤ 1)
+
+include hf in
+theorem ord_line2_bound (t : ℝ) (n : ℕ) :
+    ‖1/(n:ℂ)^(line 2 t) * (f n : ℂ)‖ ≤ 1 / (n:ℝ)^(2:ℝ) := by
+  rw [norm_mul, norm_div, norm_one, norm_natCast_cpow_of_re_ne_zero n
+    (by rw [line_re]; norm_num : (line 2 t).re ≠ 0), line_re, ← ofReal_intCast,
+    norm_real, Real.norm_eq_abs]
+  exact mul_le_of_le_one_right (by positivity) (hf _)
+
+variable (he : ∀ s : ℂ, 1 < s.re → F s = ∑' n : ℕ, 1/(n:ℂ)^s * (f n : ℂ))
+
+include hf he in
+theorem ordTerm_sum (d : ℕ) {N : ℝ} (hN : 0 < N) (t : ℝ) :
+    HasSum (fun n => ordTerm f d N n t) (ordIntegrand F d N (line 2 t)) := by
+  have ht : 1 < (line 2 t).re := by rw [line_re]; norm_num
+  have hs : Summable (fun n : ℕ => 1/(n:ℂ)^(line 2 t) * (f n : ℂ)) :=
+    Summable.of_norm_bounded (Real.summable_one_div_nat_rpow.mpr (by norm_num : (1:ℝ) < 2))
+      (ord_line2_bound f hf t)
+  simp_rw [ordTerm_eq f d hN]
+  rw [ordIntegrand, he _ ht, ← mul_assoc]
+  exact hs.hasSum.mul_left _
+
+include hf in
+theorem ordTerm_bound (d : ℕ) {N : ℝ} (hN : 0 < N) (n : ℕ) (t : ℝ) :
+    ‖ordTerm f d N n t‖ ≤
+      (1/(n:ℝ)^(2:ℝ)) * (N^(2:ℝ) * ‖smoothK d (line 2 t)‖) := by
+  rw [ordTerm_eq f d hN, norm_mul, norm_mul, norm_cpow_eq_rpow_re_of_pos hN, line_re, mul_comm]
+  exact mul_le_mul_of_nonneg_right (ord_line2_bound f hf t n) (by positivity)
+
+include hf he in
+theorem ordTerm_int_sum {d : ℕ} (hd : 0 < d) {N : ℝ} (hN : 0 < N) :
+    HasSum (fun n => ∫ t : ℝ, ordTerm f d N n t) (∫ t : ℝ, ordIntegrand F d N (line 2 t)) := by
+  refine hasSum_integral_of_dominated_convergence
+    (fun (n : ℕ) (t : ℝ) => (1/(n:ℝ)^(2:ℝ)) * (N^(2:ℝ) * ‖smoothK d (line 2 t)‖))
+    (fun n => (ordTerm_cont f d N n).aestronglyMeasurable)
+    (fun n => Eventually.of_forall (ordTerm_bound f hf d hN n)) ?_ ?_ (Eventually.of_forall (ordTerm_sum f F hf he d hN))
+  · exact Eventually.of_forall fun t =>
+      (Real.summable_one_div_nat_rpow.mpr (by norm_num : (1:ℝ) < 2)).mul_right _
+  · simp_rw [tsum_mul_right]
+    exact ((smoothK_int hd).norm.const_mul _).const_mul _
+
+include hf he in
+theorem ordSum_integral (h0 : f 0 = 0) {d : ℕ} (hd : 0 < d) {N : ℝ} (hN : 0 < N) :
+    ordSum f d N = (1 / (2 * Real.pi) : ℝ) • (∫ t : ℝ, ordIntegrand F d N (line 2 t)) := by
+  rw [← (ordTerm_int_sum f F hf he hd hN).tsum_eq, ← tsum_const_smul'']
+  refine tsum_congr fun n => ?_
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp [ordTerm,h0]
+  have hx : 0 < (n:ℝ)/N := div_pos (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)) hN
+  simp only [ordTerm, integral_const_mul]
+  rw [← smoothCut_inv hd hx]
+  simp only [real_smul]
+  ring
+
+#print axioms ordTerm_int_sum
+#print axioms ordSum_integral
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Set Filter MeasureTheory Complex
+open scoped Topology Interval
+
+theorem ord_int {p : ℝ} (hp : 1 < p) :
+    Integrable (fun t : ℝ => stripBase t ^ (-p)) := by
+  simpa only [stripBase, Real.norm_eq_abs] using (integrable_one_add_norm
+    (μ := (volume : Measure ℝ)) (r := p) (by simpa using hp))
+
+theorem ord_line_int {p : ℝ} (hp : 1 < p) {f : ℂ → ℂ} {a C : ℝ}
+    (hd : ∀ z : ℂ, z.re = a → DifferentiableAt ℂ f z)
+    (hb : ∀ z : ℂ, z.re = a → ‖f z‖ ≤ C * stripBase z.im ^ (-p)) :
+    Integrable (fun t : ℝ => f (line a t)) := by
+  have hc : Continuous (fun t : ℝ => f (line a t)) := by
+    have hl : Continuous (line a) := by unfold line; fun_prop
+    exact continuous_iff_continuousAt.mpr fun t =>
+      (hd (line a t) (line_re a t)).continuousAt.comp hl.continuousAt
+  refine ((ord_int hp).const_mul C).mono' hc.aestronglyMeasurable ?_
+  exact Eventually.of_forall fun t => by simpa only [line_im] using hb (line a t) (line_re a t)
+
+theorem ord_edge_limit {p : ℝ} (he : 1 < p) {a b C : ℝ} (hab : a ≤ b) {f : ℂ → ℂ}
+    (hb : ∀ z : ℂ, a ≤ z.re → z.re ≤ b → ‖f z‖ ≤ C * stripBase z.im ^ (-p))
+    (g : ℝ → ℝ) (hg : ∀ t, stripBase (g t) = stripBase t) :
+    Tendsto (fun t => ∫ x in a..b, f (line x (g t))) atTop (𝓝 0) := by
+  have ht : Tendsto stripBase atTop atTop := by
+    apply tendsto_atTop_mono' atTop _ tendsto_id
+    exact Eventually.of_forall fun t => by
+      change t ≤ 1 + |t|
+      linarith [le_abs_self t]
+  have hc : Tendsto (fun t : ℝ => C * stripBase t ^ (-p) * |b-a|) atTop (𝓝 0) := by
+    simpa only [Function.comp_def, mul_zero, zero_mul] using
+      (((tendsto_rpow_neg_atTop (zero_lt_one.trans he)).comp ht).const_mul C).mul_const |b-a|
+  rw [tendsto_zero_iff_norm_tendsto_zero]
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hc
+    (Eventually.of_forall fun _ => norm_nonneg _) (Eventually.of_forall fun t => ?_)
+  refine intervalIntegral.norm_integral_le_of_norm_le_const (fun x hx => ?_)
+  rw [uIoc_of_le hab] at hx
+  have he := hb (line x (g t)) (by rw [line_re]; exact hx.1.le)
+    (by rw [line_re]; exact hx.2)
+  rwa [line_im, hg] at he
+
+theorem ord_vertical_shift {p : ℝ} (hp : 1 < p) {a b C : ℝ} (hab : a ≤ b) {f : ℂ → ℂ}
+    (hd : ∀ z : ℂ, a ≤ z.re → z.re ≤ b → DifferentiableAt ℂ f z)
+    (hb : ∀ z : ℂ, a ≤ z.re → z.re ≤ b → ‖f z‖ ≤ C * stripBase z.im ^ (-p)) :
+    (∫ t : ℝ, f (line b t)) = ∫ t : ℝ, f (line a t) := by
+  have ha' := ord_line_int hp (a := a) (f := f) (C := C)
+    (fun z h => hd z h.ge (h.le.trans hab)) (fun z h => hb z h.ge (h.le.trans hab))
+  have hb' := ord_line_int hp (a := b) (f := f) (C := C)
+    (fun z h => hd z (hab.trans h.ge) h.le) (fun z h => hb z (hab.trans h.ge) h.le)
+  have ht := ((ord_edge_limit hp hab hb (fun t => -t) (fun _ => by simp [stripBase])).sub
+    (ord_edge_limit hp hab hb (fun t => t) (fun _ => rfl))).add
+      ((intervalIntegral_tendsto_integral hb' tendsto_neg_atTop_atBot tendsto_id).const_mul I)
+  have ht' := (intervalIntegral_tendsto_integral ha' tendsto_neg_atTop_atBot tendsto_id).const_mul I
+  rw [sub_zero, zero_add] at ht
+  apply mul_left_cancel₀ I_ne_zero
+  refine tendsto_nhds_unique (ht.congr' (Eventually.of_forall fun t => ?_)) ht'
+  have hh := integral_boundary_rect_eq_zero_of_differentiableOn f ⟨a,-t⟩ ⟨b,t⟩ (by
+    intro z hz
+    have hzr : z.re ∈ [[a,b]] := hz.1
+    rw [uIcc_of_le hab] at hzr
+    exact (hd z hzr.1 hzr.2).differentiableWithinAt)
+  simp only [smul_eq_mul] at hh
+  exact sub_eq_zero.mp hh
+
+#print axioms ord_int
+#print axioms ord_vertical_shift
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex MeasureTheory
+
+def powerStep (x : ℝ) (s : ℂ) :=
+  ((↑(x+1) : ℂ)^(s+1) - (x:ℂ)^(s+1))
+
+theorem powerStep_small {x : ℝ} (hx : 0 < x) {s : ℂ} (hs : 0 ≤ s.re)
+    (hu : s.re ≤ 2) : ‖powerStep x s‖ ≤ 3 * (x+1)^s.re * stripBase s.im := by
+  let S := Set.Icc x (x+1)
+  have h1 : s+1 ≠ 0 := ne_zero_of_re_pos (by rw [add_re, one_re]; linarith)
+  have hd : ∀ t ∈ S, HasDerivWithinAt (fun u : ℝ => (u:ℂ)^(s+1))
+      ((s+1)*(t:ℂ)^s) S t := by
+    intro t ht
+    simpa only [add_sub_cancel_right] using
+      (hasDerivAt_ofReal_cpow_const (hx.trans_le ht.1).ne' h1).hasDerivWithinAt (s := S)
+  have hn : ‖s+1‖ ≤ 3 * stripBase s.im := by
+    have h := norm_add_le s (1:ℂ)
+    rw [norm_one] at h
+    linarith [strip_norm hs hu, stripBase_one s.im]
+  have ht := stripBase_pos s.im
+  have hb : ∀ t ∈ S, ‖(s+1)*(t:ℂ)^s‖ ≤ 3 * stripBase s.im * (x+1)^s.re := by
+    intro t h
+    have hp := hx.trans_le h.1
+    rw [norm_mul,norm_cpow_eq_rpow_re_of_pos hp]
+    exact mul_le_mul hn (Real.rpow_le_rpow hp.le h.2 hs) (by positivity) (by positivity)
+  have hxx : x ≤ x+1 := by linarith
+  refine ((convex_Icc x (x+1)).norm_image_sub_le_of_norm_hasDerivWithin_le
+    hd hb (Set.left_mem_Icc.mpr hxx) (Set.right_mem_Icc.mpr hxx)).trans_eq ?_
+  rw [add_sub_cancel_left,norm_one]
+  ring
+
+theorem powerStep_large {x : ℝ} (hx : 0 < x) {s : ℂ} (hs : 0 ≤ s.re) :
+    ‖powerStep x s‖ ≤ 3 * (x+1)^s.re * (x+1) := by
+  refine (norm_sub_le _ _).trans ?_
+  rw [norm_cpow_eq_rpow_re_of_pos (by positivity : 0 < x+1),
+      norm_cpow_eq_rpow_re_of_pos hx, add_re, one_re]
+  have hh := Real.rpow_le_rpow hx.le (by linarith : x ≤ x+1)
+    (by linarith : 0 ≤ s.re+1)
+  rw [Real.rpow_add_one (by positivity : x+1 ≠ 0)] at hh ⊢
+  linarith [show 0 ≤ (x+1)^s.re * (x+1) by positivity]
+
+theorem powerStep_bound {x a : ℝ} (hx : 0 < x) {s : ℂ} (hs : 0 ≤ s.re)
+    (hu : s.re ≤ 2) (ha : 0 ≤ a) (ha' : a ≤ 1) :
+    ‖powerStep x s‖ ≤ 3 * (x+1)^(s.re+a) * stripBase s.im ^ (1-a) := by
+  have hp := stripBase_pos s.im
+  rw [Real.rpow_add (by positivity : 0 < x+1)]
+  rcases le_total (stripBase s.im) (x+1) with h|h
+  · refine (powerStep_small hx hs hu).trans ?_
+    calc
+      _ = 3 * ((x+1)^s.re * stripBase s.im ^ a) * stripBase s.im ^ (1-a) := by
+        rw [mul_assoc 3 ((x+1)^s.re * _), mul_assoc ((x+1)^s.re), ← Real.rpow_add hp, show a+(1-a) = 1 by ring, Real.rpow_one, mul_assoc]
+      _ ≤ _ := by gcongr
+  · refine (powerStep_large hx hs).trans ?_
+    calc
+      _ = 3 * ((x+1)^s.re * (x+1) ^ a) * (x+1) ^ (1-a) := by
+        rw [mul_assoc 3 ((x+1)^s.re * _), mul_assoc ((x+1)^s.re), ← Real.rpow_add (by positivity : 0 < x+1), show a+(1-a) = 1 by ring,
+          Real.rpow_one, mul_assoc]
+      _ ≤ _ := by gcongr; linarith
+
+#print axioms powerStep_small
+#print axioms powerStep_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex MeasureTheory
+
+def ordStep (F : ℂ → ℂ) (x : ℝ) (s : ℂ) :=
+  powerStep x s * (smoothK 1 s * F s)
+
+theorem ordStep_diff {F : ℂ → ℂ} {s : ℂ} (hs : 0 < s.re) (hf : DifferentiableAt ℂ F s)
+    {x : ℝ} (hx : 0 < x) : DifferentiableAt ℂ (ordStep F x) s := by
+  have h1 := (differentiableAt_id (𝕜 := ℂ) (x := s)).add_const (1:ℂ)
+  exact ((h1.const_cpow (.inl (ofReal_ne_zero.mpr (by positivity : x+1 ≠ 0)))).sub
+    (h1.const_cpow (.inl (ofReal_ne_zero.mpr hx.ne')))).mul ((smoothK_diff 1 hs).mul hf)
+
+theorem ordStep_bound {F : ℂ → ℂ} {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re ≤ 2)
+    {x C e : ℝ} (hx : 0 < x) (hc : 0 < C) (he : 0 < e) (he' : 2*e ≤ 1)
+    (hf : ‖F s‖ ≤ C * stripBase s.im ^ e) :
+    ‖ordStep F x s‖ ≤ (3 * (x+1)^(s.re+2*e) * (smoothC 1 * C)) *
+      stripBase s.im ^ (-(1+e)) := by
+  let T := stripBase s.im
+  let X := (x+1)^(s.re+2*e)
+  have ht := stripBase_pos s.im
+  have hT : 0 < T := ht
+  have hX : 0 < X := by unfold X; positivity
+  have hK : ‖smoothK 1 s‖ * T^2 ≤ smoothC 1 := smoothK_bound 1 hs
+  have hpow : T^(1-2*e) * T^e = T^2 * T^(-(1+e)) := by
+    rw [← Real.rpow_add hT, ← Real.rpow_natCast T 2, ← Real.rpow_add hT]
+    congr 1
+    push_cast
+    ring
+  rw [ordStep, norm_mul, norm_mul]
+  calc
+    _ ≤ 3 * X * T^(1-2*e) * (‖smoothK 1 s‖ * (C * T^e)) :=
+      mul_le_mul (powerStep_bound hx (by linarith) hu (by positivity) he')
+        (mul_le_mul_of_nonneg_left hf (norm_nonneg _)) (by positivity) (by positivity)
+    _ = 3 * X * (‖smoothK 1 s‖ * T^2 * C) * T^(-(1+e)) := by
+      linear_combination (3 * X * ‖smoothK 1 s‖ * C) * hpow
+    _ ≤ (3 * X * (smoothC 1 * C)) * T^(-(1+e)) := by gcongr
+
+theorem ordStep_shift {F : ℂ → ℂ} {σ C e : ℝ} (hs : 1/2 ≤ σ) (hu : σ ≤ 2)
+    (hc : 0 < C) (he : 0 < e) (he' : 2*e ≤ 1)
+    (hd : ∀ z : ℂ, σ ≤ z.re → z.re ≤ 2 → DifferentiableAt ℂ F z)
+    (hf : ∀ z : ℂ, σ ≤ z.re → z.re ≤ 2 → ‖F z‖ ≤ C * stripBase z.im ^ e)
+    {x : ℝ} (hx : 0 < x) :
+    ‖∫ t : ℝ, ordStep F x (line 2 t)‖ ≤
+      (3 * (x+1)^(σ+2*e) * (smoothC 1 * C)) * ∫ t : ℝ, stripBase t ^ (-(1+e)) := by
+  have hp : 1 < 1 + e := by linarith
+  have hK := smoothC_pos 1
+  have hi : (∫ t : ℝ, ordStep F x (line 2 t)) = ∫ t : ℝ, ordStep F x (line σ t) := by
+    refine ord_vertical_shift hp (C := 3 * (x+1)^(2+2*e) * (smoothC 1 * C)) hu
+      (fun z hl hr => ordStep_diff (by linarith) (hd z hl hr) hx) ?_
+    intro z hl hr
+    have ht := stripBase_pos z.im
+    refine (ordStep_bound (hs.trans hl) hr hx hc he he' (hf z hl hr)).trans ?_
+    have h : 1 ≤ x+1 := by linarith
+    gcongr
+  rw [hi, ← integral_const_mul]
+  refine norm_integral_le_of_norm_le ((ord_int hp).const_mul _) (Filter.Eventually.of_forall ?_)
+  intro t
+  have ht := line_re σ t
+  simpa only [ht, line_im] using
+    ordStep_bound (hs.trans ht.ge) (ht.le.trans hu) hx hc he he'
+      (hf (line σ t) ht.ge (ht.le.trans hu))
+
+#print axioms ordStep_diff
+#print axioms ordStep_bound
+#print axioms ordStep_shift
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex MeasureTheory Finset
+
+theorem ord_finite (f : ℕ → ℤ) {X N : ℕ} (hx : 0 < X) (hn : N ≤ X) (hu : X ≤ N+1) :
+    (X:ℂ) * ordSum f 1 (X:ℝ) = ∑ n ∈ range (N+1), (f n : ℂ) * ((X:ℂ)-n) := by
+  have hp : (0:ℝ) < X := Nat.cast_pos.mpr hx
+  have he (n : ℕ) (h : n ∉ range (N+1)) : (f n:ℂ)*smoothCut 1 (n/(X:ℝ)) = 0 := by
+    have ht : (X:ℝ) ≤ n := by exact_mod_cast hu.trans (le_of_not_gt (mt mem_range.mpr h))
+    have hh := sub_nonpos.mpr ((one_le_div hp).mpr ht)
+    rw [smoothCut, pow_one, max_eq_right hh, ofReal_zero, mul_zero]
+  rw [ordSum, tsum_eq_sum he, mul_sum]
+  · refine sum_congr rfl fun n h => ?_
+    have ht : (n:ℝ) ≤ X := by exact_mod_cast (Nat.le_of_lt_succ (mem_range.mp h)).trans hn
+    have hh := sub_nonneg.mpr ((div_le_one hp).mpr ht)
+    rw [smoothCut, pow_one, max_eq_left hh, ofReal_sub, ofReal_div, ofReal_one,
+        ofReal_natCast, ofReal_natCast]
+    have hn' : (X:ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hx.ne'
+    field_simp
+    ring
+
+theorem ord_exact (f : ℕ → ℤ) {N : ℕ} (hn : 0 < N) :
+    ((∑ n ∈ range (N+1), f n : ℤ) : ℂ) =
+      (↑((N:ℝ)+1) : ℂ)*ordSum f 1 ((N:ℝ)+1) - (↑(N:ℝ) : ℂ)*ordSum f 1 N := by
+  rw [← Nat.cast_add_one, ofReal_natCast, ofReal_natCast,
+    ord_finite f (Nat.succ_pos N) (Nat.le_succ N) le_rfl, ord_finite f hn le_rfl (Nat.le_succ N),
+    ← sum_sub_distrib, Int.cast_sum]
+  refine sum_congr rfl fun n _ => ?_
+  push_cast
+  ring
+
+theorem ord_int_line {F : ℂ → ℂ} {C : ℝ}
+    (hd : ∀ z : ℂ, z.re = 2 → DifferentiableAt ℂ F z)
+    (hb : ∀ z : ℂ, z.re = 2 → ‖F z‖ ≤ C) {x : ℝ} (hx : 0 < x) :
+    Integrable (fun t : ℝ => ordIntegrand F 1 x (line 2 t)) := by
+  refine line_int (C := x^(2:ℝ) * (smoothC 1 * C)) (f := ordIntegrand F 1 x) ?_ ?_
+  · intro s hs
+    exact (differentiableAt_id.const_cpow (.inl (ofReal_ne_zero.mpr hx.ne'))).mul
+      ((smoothK_diff 1 (by linarith : 0 < s.re)).mul (hd s hs))
+  · intro s hs
+    have h : ‖F s‖ ≤ C * stripBase s.im ^ (0:ℕ) := by simpa using hb s hs
+    rw [ordIntegrand, norm_mul, norm_cpow_eq_rpow_re_of_pos hx, hs, mul_assoc]
+    exact mul_le_mul_of_nonneg_left (strip_major (by linarith) h) (by positivity)
+
+theorem ord_integral (f : ℕ → ℤ) (F : ℂ → ℂ)
+    (hf : ∀ n, |(f n : ℝ)| ≤ 1) (h0 : f 0 = 0)
+    (he : ∀ s : ℂ, 1 < s.re → F s = ∑' n : ℕ, 1/(n:ℂ)^s * (f n : ℂ))
+    {C : ℝ} (hd : ∀ z : ℂ, z.re = 2 → DifferentiableAt ℂ F z)
+    (hb : ∀ z : ℂ, z.re = 2 → ‖F z‖ ≤ C) {N : ℕ} (hn : 0 < N) :
+    ((∑ n ∈ range (N+1), f n : ℤ) : ℂ) =
+      (1 / (2 * Real.pi) : ℝ) • (∫ t : ℝ, ordStep F N (line 2 t)) := by
+  have hx : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  have hy : 0 < (N:ℝ)+1 := by positivity
+  have hi := ord_int_line hd hb hx
+  have hj := ord_int_line hd hb hy
+  have he' (s : ℂ) : ordStep F N s =
+      (↑((N:ℝ)+1) : ℂ)*ordIntegrand F 1 ((N:ℝ)+1) s -
+      (↑(N:ℝ) : ℂ)*ordIntegrand F 1 N s := by
+    rw [ordStep, powerStep, cpow_add _ _ (ofReal_ne_zero.mpr hy.ne'),
+      cpow_add _ _ (ofReal_ne_zero.mpr hx.ne'), cpow_one, cpow_one]
+    unfold ordIntegrand
+    ring
+  rw [ord_exact f hn, ordSum_integral f F hf he h0 (by decide : 0 < 1) hy,
+    ordSum_integral f F hf he h0 (by decide : 0 < 1) hx]
+  simp_rw [he']
+  rw [integral_sub (hj.const_mul _) (hi.const_mul _), integral_const_mul, integral_const_mul]
+  simp only [real_smul]
+  ring
+
+#print axioms ord_exact
+#print axioms ord_integral
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex MeasureTheory Finset
+
+def PrefixPower (f : ℕ → ℤ) (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∃ K : ℝ, 0 < K ∧ ∀ N : ℕ,
+    |((∑ n ∈ range (N+1), f n : ℤ) : ℝ)| ≤ K * ((N:ℝ)+1)^a
+
+theorem ord_power (f : ℕ → ℤ) (F : ℂ → ℂ) {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1)
+    (hf : ∀ n, |(f n : ℝ)| ≤ 1) (h0 : f 0 = 0)
+    (he : ∀ s : ℂ, 1 < s.re → F s = ∑' n : ℕ, 1/(n:ℂ)^s * (f n : ℂ))
+    {C : ℝ} (hd : ∀ z : ℂ, b < z.re → DifferentiableAt ℂ F z)
+    (hc : ∀ z : ℂ, z.re = 2 → ‖F z‖ ≤ C)
+    (hg : ∀ σ e : ℝ, b < σ → σ ≤ 3/2 → 0 < e →
+      ∃ D : ℝ, 0 < D ∧ ∀ z : ℂ, σ ≤ z.re → z.re ≤ 2 → ‖F z‖ ≤ D * stripBase z.im ^ e) :
+    PrefixPower f b := by
+  intro a ha
+  obtain ⟨p,hbp,hp⟩ := exists_between (lt_min ha hb')
+  have hpa := hp.trans_le (min_le_left _ _)
+  have hpu := hp.trans_le (min_le_right _ _)
+  let σ := (b+p)/2
+  let e := (p-b)/4
+  have hs : b < σ := by unfold σ; linarith
+  have hu : σ < 1 := by unfold σ; linarith
+  have hε : 0 < e := by unfold e; linarith
+  have hε' : 2*e ≤ 1 := by unfold e; linarith
+  obtain ⟨D,hD,hg'⟩ := hg σ e hs (by linarith) hε
+  let A := ‖(1 / (2 * Real.pi) : ℝ)‖ * 3 * (smoothC 1 * D) *
+    (∫ t : ℝ, stripBase t ^ (-(1+e)))
+  refine ⟨|A|+1, by positivity, ?_⟩
+  intro N
+  rcases eq_or_ne N 0 with rfl|hne
+  · simp only [Nat.cast_zero, zero_add, sum_range_one, h0, Int.cast_zero, abs_zero, Real.one_rpow]
+    positivity
+  have hn := Nat.pos_of_ne_zero hne
+  have hx : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  have hi := ordStep_shift (hb.trans hs.le) (by linarith) hD hε hε'
+    (fun z hl _ => hd z (hs.trans_le hl)) hg' hx
+  have he' := ord_integral f F hf h0 he (fun z hz => hd z (by linarith)) hc hn
+  rw [← Real.norm_eq_abs, ← Complex.norm_real, ofReal_intCast, he', norm_smul]
+  calc
+    _ ≤ ‖(1 / (2 * Real.pi) : ℝ)‖ *
+        (3 * ((N:ℝ)+1)^(σ+2*e) * (smoothC 1 * D) * ∫ t : ℝ, stripBase t ^ (-(1+e))) :=
+      mul_le_mul_of_nonneg_left hi (norm_nonneg _)
+    _ = A * ((N:ℝ)+1)^p := by rw [show σ+2*e = p by unfold σ e; ring]; unfold A; ring
+    _ ≤ (|A|+1) * ((N:ℝ)+1)^p := mul_le_mul_of_nonneg_right
+      ((le_abs_self _).trans (le_add_of_nonneg_right zero_le_one)) (by positivity)
+    _ ≤ _ := mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le
+      (by linarith) hpa.le) (by positivity)
+
+#print axioms ord_power
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex ArithmeticFunction
+open scoped LSeries.notation ArithmeticFunction.Moebius
+
+theorem Mright_eq {s : ℂ} (hs : 1 < s.re) : Mright s = LSeries ↗μ s := by
+  have h1 : s ≠ 1 := by rintro rfl; simp at hs
+  have he := LSeries_one_mul_Lseries_moebius hs
+  rw [LSeries_one_eq_riemannZeta hs] at he
+  rw [Mright, div_eq_iff (regularZeta_ne_line hs.le), regularZeta_eq (ne_zero_of_one_lt_re hs) h1]
+  linear_combination -(s-1) * he
+
+theorem mertens_power {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) (hr : RightFree b) :
+    PrefixPower (fun n => μ n) b := by
+  refine ord_power _ Mright hb hb' ?_ (by simp) ?_ (C := dirMajor 2)
+    (fun _ h => Mright_diff (by linarith : 0 ≤ b) hr h) ?_
+    (fun _ _ hl hu he => Mright_growth hb hr hl hu he)
+  · intro n
+    exact_mod_cast abs_moebius_le_one (n := n)
+  · intro s hs
+    rw [Mright_eq hs]
+    have hc0 : (↗μ : ℕ → ℂ) 0 = 0 := by simp
+    unfold LSeries
+    refine tsum_congr fun i => ?_
+    rw [LSeries.term_def₀ hc0, cpow_neg, one_div, mul_comm]
+    rfl
+  · intro z hz
+    rw [Mright_eq (by linarith : 1 < z.re)]
+    apply bounded_dir_series (by norm_num) hz.ge
+    intro n
+    norm_cast
+    exact abs_moebius_le_one
+
+theorem Lright_small_growth {b σ ε : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (hl : b < σ) (hu : σ ≤ 3/2) (he : 0 < ε) :
+    ∃ C : ℝ, 0 < C ∧ ∀ s : ℂ, σ ≤ s.re → s.re ≤ 2 →
+      ‖Lright s‖ ≤ C * stripBase s.im ^ ε := by
+  obtain ⟨C,hC,h⟩ := Mright_growth hb hr hl hu he
+  have hp := dirMajor_pos (2*σ)
+  refine ⟨dirMajor (2*σ)*C, by positivity, ?_⟩
+  intro z h1 h2
+  have hz : ‖riemannZeta (2*z)‖ ≤ dirMajor (2*σ) :=
+    zeta_major (by linarith) (by rw [two_mul z, add_re]; linarith)
+  rw [Lright, mul_div_assoc, norm_mul, mul_assoc]
+  exact mul_le_mul hz (h z h1 h2) (norm_nonneg _) hp.le
+
+theorem liouville_power {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) (hr : RightFree b) :
+    PrefixPower (fun n => liouville n) b :=
+  ord_power _ Lright hb hb' liouville_abs (by simp) (fun _ h => Lright_eq h)
+    (C := dirMajor (1+1)) (fun _ h => Lright_diff hb hr h)
+    (fun _ h => Lright_far_major (by norm_num : (0:ℝ) < 1) (by linarith))
+    (fun _ _ hl hu he => Lright_small_growth hb hr hl hu he)
+
+#print axioms Mright_eq
+#print axioms mertens_power
+#print axioms Lright_small_growth
+#print axioms liouville_power
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+theorem sample_of_prefix {b : ℝ} (hb : 1/2 ≤ b)
+    (h : PrefixPower (fun n => μ n) b) {a : ℝ} (ha : b < a) :
+    ∀ᶠ N : ℕ in atTop, ∀ k : ℕ, k < N → |sampleM k| ≤ (N:ℝ)^a := by
+  obtain ⟨p,hp,hu⟩ := exists_between ha
+  obtain ⟨K,hK,hf⟩ := h p hp
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hu)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [ht.eventually (eventually_ge_atTop K)] with N hN
+  intro k hk
+  change K ≤ (N:ℝ)^(a-p) at hN
+  have hx : (k:ℝ)+1 ≤ N := by exact_mod_cast (show k+1 ≤ N by omega)
+  have hn : (0:ℝ) < N := lt_of_lt_of_le (by positivity) hx
+  refine (hf k).trans ?_
+  calc
+    _ ≤ (N:ℝ)^(a-p) * (N:ℝ)^p :=
+      mul_le_mul hN (Real.rpow_le_rpow (by positivity) hx (by linarith)) (by positivity) (by positivity)
+    _ = _ := by rw [← Real.rpow_add hn, sub_add_cancel]
+
+theorem right_of_mertens {b : ℝ} (hb : 1/2 ≤ b)
+    (h : PrefixPower (fun n => μ n) b) : RightFree b := by
+  intro s hs hz
+  obtain ⟨a,ha,hl⟩ := exists_between hs
+  have he := (zero_forces_pile (hb.trans_lt hs) hz (hb.trans_lt ha) hl).and
+    ((sample_of_prefix hb h ha).and (eventually_ge_atTop 1))
+  obtain ⟨N,hN,hf,hn⟩ := he.exists
+  apply hN.not_ge
+  rw [pile_range hn]
+  calc
+    _ ≤ ∑ _k ∈ range N, (N:ℝ)^a := sum_le_sum fun k hk => hf k (mem_range.mp hk)
+    _ = _ := by
+      rw [sum_const,card_range,nsmul_eq_mul,Real.rpow_add_one
+        (Nat.cast_ne_zero.mpr (by omega : N ≠ 0)),mul_comm]
+
+theorem right_iff_mertens {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ PrefixPower (fun n => μ n) b :=
+  ⟨mertens_power hb hb', right_of_mertens hb⟩
+
+end ShortGate
+
+#print axioms ShortGate.sample_of_prefix
+#print axioms ShortGate.right_of_mertens
+#print axioms ShortGate.right_iff_mertens
 end RoundTwo
 end
