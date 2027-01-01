@@ -9497,7 +9497,8 @@ theorem edge_bound (n : ℕ) :
 
   have hlt : n < 2 := lt_of_not_ge hn
   interval_cases n
-  · rw [edge,level,price_zero,show ((1/4:ℚ):ℝ) = ((2:ℝ)^2)⁻¹ by norm_num,
+  · simp only [edge,level]
+    rw [price_zero,show ((1/4:ℚ):ℝ) = ((2:ℝ)^2)⁻¹ by norm_num,
       Real.log_inv,Real.log_pow]
     have h := Real.log_nonneg (by norm_num : (1:ℝ) ≤ 2)
     norm_num [half,rise,abs_mul,abs_of_nonneg h]
@@ -9677,7 +9678,7 @@ theorem start_affine (x : ℝ) :
   ring
 
 theorem target_at_half : (target ((1/2:ℝ):ℂ)).re = 1/8 := by
-  rw [target,show point ((1/2:ℝ):ℂ) = 1 by norm_num [point]; ring,
+  rw [target,show point ((1/2:ℝ):ℂ) = 1 by norm_num [point],
     regularZeta_formula (by norm_num : 0 < (1:ℂ).re)]
   norm_num
 
@@ -9708,9 +9709,11 @@ theorem edgeView_zero : edgeView 0 = Real.log Real.pi := by
 
 theorem edgeView_cont : ContinuousAt edgeView 0 := by
   have h : ContinuousAt (fun e : ℝ => (target ((1/2-e:ℝ):ℂ)).re) 0 := by
-    refine continuous_re.continuousAt.comp ?_
-    exact (target_diff (z:=((1/2-0:ℝ):ℂ)) (by norm_num)).continuousAt.comp
-      (by fun_prop : ContinuousAt (fun e : ℝ => ((1/2-e:ℝ):ℂ)) 0)
+    have hf : ContinuousAt (fun e : ℝ => ((1/2-e:ℝ):ℂ)) 0 := by fun_prop
+    have hg : ContinuousAt (fun e : ℝ => target ((1/2-e:ℝ):ℂ)) 0 :=
+      (target_diff (z:=((1/2-0:ℝ):ℂ)) (by norm_num)).continuousAt.comp
+        (f:=fun e : ℝ => ((1/2-e:ℝ):ℂ)) hf
+    exact continuous_re.continuousAt.comp (f:=fun e : ℝ => target ((1/2-e:ℝ):ℂ)) hg
   have hx := h.log (show (target ((1/2-0:ℝ):ℂ)).re ≠ 0 by rw [sub_zero,target_at_half]; norm_num)
   exact (hx.neg.add (by fun_prop :
     ContinuousAt (fun e : ℝ => (2-2*(1/2-e))*Real.log (2*Real.pi)) 0)).sub continuousAt_const
@@ -9725,5 +9728,344 @@ end NewtonGate
 #print axioms NewtonGate.edgeView_eq
 #print axioms NewtonGate.edgeView_zero
 #print axioms NewtonGate.edgeView_cont
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def assay (f : ℝ → ℝ) (e : ℝ) := ∑' n, edge n * f (tilt e n)
+
+def light (f : ℝ → ℝ) := ∀ {e : ℝ}, 0 < e → e < 1/2 →
+    Summable (fun n => edge n * f (tilt e n))
+
+theorem edge_sum {e : ℝ} (he : 0 < e) (hu : e < 1/2) :
+    HasSum (fun n => edge n * tilt e n) (edgeView e) := by
+  have h := level_sum (by linarith : 0 < 1/2-e) (by linarith) 0
+  rw [pow_zero,div_one,edgeView_eq he] at h
+  refine h.congr_fun fun n => ?_
+  have hp := half_pos n
+  change level 0 n * half n * (rise n (1/2-e)/half n) = _
+  rw [mul_assoc,mul_div_cancel₀ _ hp.ne']
+
+theorem light_power {k : ℕ} (hk : 0 < k) : light (fun x => x^k) := by
+  intro e he hu
+  refine Summable.of_norm_bounded (edge_sum he hu).summable.norm ?_
+  intro n
+  rw [norm_mul,norm_mul,Real.norm_eq_abs (tilt e n ^ k),
+    Real.norm_eq_abs (tilt e n),abs_of_pos (pow_pos (tilt_pos hu n) k),
+    abs_of_pos (tilt_pos hu n)]
+  exact mul_le_mul_of_nonneg_left (pow_le_of_le_one (tilt_pos hu n).le
+    (tilt_le he hu n) hk.ne') (norm_nonneg _)
+
+theorem assay_power_bound {e : ℝ} {k : ℕ} (hk : 0 < k) (he : 0 < e)
+    (hu : e ≤ 1/4) (ht : (k:ℝ)*e < 1/2) :
+    |assay (fun x => x^k) e - edgeView (k*e)| ≤ 8000*(k:ℝ)^2*e := by
+  have h1 := (light_power hk he (by linarith)).hasSum.tendsto_sum_nat
+  have h2 := (edge_sum (by positivity : 0 < (k:ℝ)*e) ht).tendsto_sum_nat
+  exact le_of_tendsto (h1.sub h2).abs (Eventually.of_forall (tilt_power_sum hk he hu ht))
+
+theorem assay_power_limit {k : ℕ} (hk : 0 < k) {q : ℕ → ℝ}
+    (hp : ∀ n, 0 < q n) (hq : Tendsto q atTop (𝓝 0)) :
+    Tendsto (fun n => assay (fun x => x^k) (q n)) atTop (𝓝 (Real.log Real.pi)) := by
+  have h := hq.const_mul (k:ℝ)
+  rw [mul_zero] at h
+  have hv := edgeView_cont.tendsto.comp h
+  rw [edgeView_zero] at hv
+  have hm := hq.const_mul (8000*(k:ℝ)^2)
+  rw [mul_zero] at hm
+  have hs := hv.sub hm
+  have ha := hv.add hm
+  rw [sub_zero] at hs
+  rw [add_zero] at ha
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' hs ha ?_ ?_
+  all_goals
+    filter_upwards [hq.eventually (gt_mem_nhds (by norm_num : (0:ℝ)<1/4)),
+      h.eventually (gt_mem_nhds (by norm_num : (0:ℝ)<1/2))] with n hn hn'
+    have hb := abs_le.mp (assay_power_bound hk (hp n) hn.le hn')
+    simp only [Function.comp_apply]
+    linarith
+
+end NewtonGate
+
+#print axioms NewtonGate.edge_sum
+#print axioms NewtonGate.light_power
+#print axioms NewtonGate.assay_power_bound
+#print axioms NewtonGate.assay_power_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+inductive bare : (ℝ → ℝ) → Prop
+| mon {k : ℕ} (hk : 0 < k) : bare (fun x => x^k)
+| mix (a b : ℝ) {f g : ℝ → ℝ} (hf : bare f) (hg : bare g) :
+    bare (fun x => a * f x + b * g x)
+
+theorem bare.var : bare (fun x => x) := by
+  simpa only [pow_one] using bare.mon (by decide : 0 < 1)
+
+theorem bare.shift {f : ℝ → ℝ} (hf : bare f) (k : ℕ) :
+    bare (fun x => x^k * f x) := by
+  induction hf with
+  | @mon j hj =>
+    simpa only [pow_add] using bare.mon (by omega : 0 < k+j)
+  | @mix a b f g _ _ ih ig =>
+    rw [show (fun x => x^k * (a * f x + b * g x)) =
+         (fun x => a * (x^k * f x) + b * (x^k * g x)) by funext x; ring]
+    exact bare.mix a b ih ig
+
+theorem bare.product {f g : ℝ → ℝ} (hf : bare f) (hg : bare g) :
+    bare (fun x => f x * g x) := by
+  induction hf with
+  | @mon j hj => exact hg.shift j
+  | @mix a b f h _ _ ih ig =>
+    rw [show (fun x => (a * f x + b * h x) * g x) =
+         (fun x => a * (f x * g x) + b * (h x * g x)) by funext x; ring]
+    exact bare.mix a b ih ig
+
+theorem light.mix {f g : ℝ → ℝ} (hf : light f) (hg : light g) (a b : ℝ)
+    {e : ℝ} (he : 0 < e) (hu : e < 1/2) :
+    HasSum (fun n => edge n * (a * f (tilt e n) + b * g (tilt e n)))
+      (a * assay f e + b * assay g e) := by
+  refine (((hf he hu).hasSum.mul_left a).add ((hg he hu).hasSum.mul_left b)).congr_fun ?_
+  intro n
+  ring
+
+theorem bare.light {f : ℝ → ℝ} (hf : bare f) : light f := by
+  induction hf with
+  | mon hk => exact light_power hk
+  | mix a b _ _ ih ig => exact fun he hu => (light.mix ih ig a b he hu).summable
+
+theorem bare.limit {f : ℝ → ℝ} (hf : bare f) {q : ℕ → ℝ}
+    (hp : ∀ n, 0 < q n) (hq : Tendsto q atTop (𝓝 0)) :
+    Tendsto (fun n => assay f (q n)) atTop (𝓝 (f 1 * Real.log Real.pi)) := by
+  induction hf with
+  | mon hk =>
+    rw [one_pow,one_mul]
+    exact assay_power_limit hk hp hq
+  | @mix a b f g hf hg ih ig =>
+    rw [add_mul,mul_assoc,mul_assoc b]
+    refine ((ih.const_mul a).add (ig.const_mul b)).congr' ?_
+    filter_upwards [hq.eventually (gt_mem_nhds (by norm_num : (0:ℝ)<1/2))] with n hn
+    exact (light.mix hf.light hg.light a b (hp n) hn).tsum_eq.symm
+
+end NewtonGate
+
+#print axioms NewtonGate.bare.var
+#print axioms NewtonGate.bare.shift
+#print axioms NewtonGate.bare.product
+#print axioms NewtonGate.light.mix
+#print axioms NewtonGate.bare.light
+#print axioms NewtonGate.bare.limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def cubic (y : ℝ) := 3*(y*y)+(-2)*(y*y*y)
+def march : ℕ → ℝ → ℝ
+  | 0 => fun y => y
+  | l+1 => fun y => cubic (march l y)
+
+theorem march_bare (l : ℕ) : bare (march l) := by
+  induction l with
+  | zero => exact bare.var
+  | succ l ih =>
+    exact bare.mix 3 (-2) (ih.product ih) ((ih.product ih).product ih)
+
+theorem cubic_sym (y : ℝ) : cubic (1-y) = 1-cubic y := by unfold cubic; ring
+
+theorem cubic_nonneg {y : ℝ} (hy : y ≤ 1) : 0 ≤ cubic y := by
+  rw [show cubic y = y^2*(3-2*y) by unfold cubic; ring]
+  exact mul_nonneg (sq_nonneg _) (by linarith)
+
+theorem march_sym (y : ℝ) (l : ℕ) : march l (1-y) = 1-march l y := by
+  induction l with
+  | zero => rfl
+  | succ l ih => rw [march,march,ih,cubic_sym]
+
+theorem march_range {y : ℝ} (hy : 0 ≤ y) (hu : y ≤ 1) (l : ℕ) :
+    0 ≤ march l y ∧ march l y ≤ 1 := by
+  induction l with
+  | zero => exact ⟨hy,hu⟩
+  | succ l ih =>
+    rw [march]
+    refine ⟨cubic_nonneg ih.2,?_⟩
+    have hh := cubic_nonneg (by linarith [ih.1] : 1-march l y ≤ 1)
+    rw [cubic_sym] at hh
+    linarith
+
+theorem cubic_decrease {y d : ℝ} (hy : 0 ≤ y) (hd : 0 < d) (hu : y ≤ 1/2-d) :
+    cubic y ≤ (1-d)*y := by
+  have h : d ≤ (1-y)*(1-2*y) := by
+    nlinarith [mul_le_mul (by linarith : 1/2 ≤ 1-y) (by linarith : 2*d ≤ 1-2*y)
+      (by positivity) (by linarith)]
+  unfold cubic
+  linarith [mul_le_mul_of_nonneg_right h hy]
+
+theorem march_off {y d : ℝ} (hy : 0 ≤ y) (hd : 0 < d) (hu : y ≤ 1/2-d)
+    (l : ℕ) : march l y ≤ (1-d)^l * y := by
+  induction l with
+  | zero => simp [march]
+  | succ l ih =>
+    have hf : 0 ≤ 1-d := by linarith
+    have h1 := pow_le_one₀ hf (by linarith : 1-d ≤ 1) l
+    have hl : march l y ≤ 1/2-d :=
+      (ih.trans (mul_le_of_le_one_left hy h1)).trans hu
+    rw [march,pow_succ',mul_assoc]
+    exact (cubic_decrease (march_range hy (by linarith) l).1 hd hl).trans
+      (mul_le_mul_of_nonneg_left ih hf)
+
+theorem march_one (l : ℕ) : march l 1 = 1 := by
+  induction l with
+  | zero => rfl
+  | succ l ih => rw [march,ih]; norm_num [cubic]
+
+theorem march_limit {q : ℕ → ℝ} (hp : ∀ n, 0 < q n) (hq : Tendsto q atTop (𝓝 0))
+    (l : ℕ) : Tendsto (fun n => assay (march l) (q n)) atTop (𝓝 (Real.log Real.pi)) := by
+  simpa only [march_one,one_mul] using (march_bare l).limit hp hq
+
+end NewtonGate
+
+#print axioms NewtonGate.march_bare
+#print axioms NewtonGate.cubic_sym
+#print axioms NewtonGate.cubic_nonneg
+#print axioms NewtonGate.march_sym
+#print axioms NewtonGate.march_range
+#print axioms NewtonGate.cubic_decrease
+#print axioms NewtonGate.march_off
+#print axioms NewtonGate.march_one
+#print axioms NewtonGate.march_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def mark (x : ℝ) : ℝ := if 1/2 < x then 1 else 0
+
+def clip (e d x : ℝ) := min (2*d+2*e) (max 0 (x-1/2+d+2*e))
+
+theorem clip_nonneg {e d : ℝ} (he : 0 < e) (hd : 0 < d) (x : ℝ) :
+    0 ≤ clip e d x := le_min (by positivity) (le_max_left _ _)
+
+theorem clip_mono (e d : ℝ) : Monotone (clip e d) := by
+  intro x y h
+  unfold clip
+  gcongr
+
+theorem clip_linear {e d x : ℝ}
+    (hl : 1/2-d-2*e ≤ x) (hu : x ≤ 1/2+d) :
+    clip e d x = x-1/2+d+2*e := by
+  unfold clip
+  rw [max_eq_right (by linarith : 0 ≤ x-1/2+d+2*e),min_eq_right (by linarith)]
+
+theorem mark_range {x : ℝ} (hl : 0 ≤ x) (hu : x ≤ 1) (l : ℕ) :
+    |mark x - march l x| ≤ 1 := by
+  have h := march_range hl hu l
+  rw [abs_le,mark]
+  split <;> constructor <;> linarith [h.1,h.2]
+
+theorem mark_off {x d : ℝ} (hl : 0 ≤ x) (hu : x ≤ 1) (hd : 0 < d)
+    (h : x ≤ 1/2-d ∨ 1/2+d ≤ x) (l : ℕ) :
+    |mark x - march l x| ≤ 2*(1-d)^l * spanW x := by
+  have ha := march_range hl hu l
+  rcases h with h|h
+  · rw [mark,if_neg (by linarith : ¬1/2 < x),zero_sub,abs_neg,abs_of_nonneg ha.1]
+    refine (march_off hl hd h l).trans ?_
+    have hp : 0 ≤ (1-d)^l*x := mul_nonneg (pow_nonneg (by linarith) _) hl
+    unfold spanW
+    linarith [mul_le_mul_of_nonneg_left (by linarith : 1 ≤ 2*(1-x)) hp]
+  rw [mark,if_pos (by linarith : 1/2 < x),abs_of_nonneg (sub_nonneg.mpr ha.2),← march_sym]
+  refine (march_off (sub_nonneg.mpr hu) hd (by linarith) l).trans ?_
+  have hp : 0 ≤ (1-d)^l*(1-x) :=
+    mul_nonneg (pow_nonneg (by linarith) _) (sub_nonneg.mpr hu)
+  unfold spanW
+  linarith [mul_le_mul_of_nonneg_left (by linarith : 1 ≤ 2*x) hp]
+
+end NewtonGate
+
+#print axioms NewtonGate.clip_nonneg
+#print axioms NewtonGate.clip_mono
+#print axioms NewtonGate.clip_linear
+#print axioms NewtonGate.mark_range
+#print axioms NewtonGate.mark_off
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem cut_item {d e : ℝ} (hd : 0 < d) (hd' : d ≤ 1/4)
+    (he : 0 < e) (hu : e < 1/2) (l n : ℕ) :
+    |edge n * mark (tilt e n) - edge n * march l (tilt e n)| ≤
+       2*(1-d)^l * (|edge n| * spanW (tilt e n)) +
+         32000 * (clip e d (tilt e n) - clip e d (tilt e (n+1))) := by
+  rw [← mul_sub,abs_mul]
+  have hp := (tilt_pos hu n).le
+  have hl := tilt_le he hu n
+  have hh := (tilt_small he hu n).le
+  by_cases h : tilt e n ≤ 1/2-d ∨ 1/2+d ≤ tilt e n
+  · refine le_add_of_le_of_nonneg ?_
+      (mul_nonneg (by norm_num) (sub_nonneg.mpr (clip_mono e d hh)))
+    rw [mul_left_comm (2*(1-d)^l)]
+    exact mul_le_mul_of_nonneg_left (mark_off hp hl hd h l) (abs_nonneg _)
+  push Not at h
+  have h1 := h.1
+  have h2 := h.2
+  have h3 := tilt_weight he hu n
+  have h4 : 1 ≤ 16 * spanW (tilt e n) := by
+    unfold spanW
+    linarith [mul_le_mul (by linarith : 1/4 ≤ tilt e n)
+      (by linarith : 1/4 ≤ 1 - tilt e n) (by norm_num) hp]
+  refine le_add_of_nonneg_of_le (mul_nonneg
+    (mul_nonneg (by norm_num) (pow_nonneg (by linarith) _))
+    (mul_nonneg (abs_nonneg _) (spanW_nonneg hp hl))) ?_
+  rw [clip_linear (by linarith : 1/2-d-2*e ≤ tilt e n) h2.le,
+    clip_linear (by linarith : 1/2-d-2*e ≤ tilt e (n+1)) (by linarith)]
+  linarith [mul_le_mul_of_nonneg_left h4 (abs_nonneg (edge n)),edge_drop he hu n,
+    mul_le_mul_of_nonneg_left (mark_range hp hl l) (abs_nonneg (edge n))]
+
+theorem cut_sum {d e : ℝ} (hd : 0 < d) (hd' : d ≤ 1/4)
+    (he : 0 < e) (hu : e < 1/2) (l N : ℕ) :
+    |(∑ n ∈ Finset.range N, edge n * mark (tilt e n)) -
+          ∑ n ∈ Finset.range N, edge n * march l (tilt e n)| ≤
+        4000*(1-d)^l + 64000*(d+e) := by
+  rw [← Finset.sum_sub_distrib]
+  refine (abs_sum_le_sum_abs _ _).trans ((sum_le_sum
+    (fun n (_ : n ∈ Finset.range N) => cut_item hd hd' he hu l n)).trans ?_)
+  rw [Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.mul_sum,
+    Finset.sum_range_sub' (fun n => clip e d (tilt e n))]
+  have hc : clip e d (tilt e 0) ≤ 2*d+2*e := min_le_left _ _
+  linarith [clip_nonneg he hd (tilt e N),mul_le_mul_of_nonneg_left
+    (edge_total he hu N) (by exact pow_nonneg (by linarith) _ : 0 ≤ (1-d)^l)]
+
+end NewtonGate
+
+#print axioms NewtonGate.cut_item
+#print axioms NewtonGate.cut_sum
 end RoundTwo
 end
