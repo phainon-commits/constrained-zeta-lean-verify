@@ -60,6 +60,7 @@ import Mathlib.Algebra.BigOperators.Module
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Complex.Liouville
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import Mathlib.Analysis.Real.Pi.Bounds
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -10422,5 +10423,391 @@ end NewtonGate
 
 #print axioms NewtonGate.thin_log
 #print axioms NewtonGate.start_pos
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def odds (j n d : ℕ) :=
+    seriesRow 1 j (n+1) d / seriesRow 1 j (n+1) (d+1)
+
+theorem odds_step {j n : ℕ} (hj : j ≤ n) (d : ℕ) :
+    place (j+1) n (d+1) =
+      (1 - odds j n d/((j:ℝ)+1)) * place j n (d+1) := by
+  have h := (series_remove 1 (Nat.lt_succ_of_le hj)).2 d
+  have hp := row_pos (Nat.lt_succ_of_le hj) (d+1)
+  have h0 := row_pos (Nat.succ_pos n) (d+1)
+  unfold place odds
+  rw [eq_sub_iff_add_eq.mpr h.symm]
+  field_simp
+  ring
+
+theorem odds_lower {a : ℝ} (ha : 0 < a) (hu : a < 1) {j n d : ℕ}
+    (hj : j ≤ n) (hd : a/(1-a)+a+a*Real.log ((n:ℝ)+1) ≤ (d:ℝ)+1) :
+    a ≤ odds j n d := by
+  have h := tally_drop ha.le hu ((bill_le ha.le hu j (n+1)).trans
+      ((bill_bound ha.le hu le_rfl).trans hd))
+  rw [row_scale a,row_scale a,pow_succ,mul_assoc] at h
+  exact (le_div_iff₀ (row_pos (Nat.lt_succ_of_le hj) _)).mpr
+    ((mul_le_mul_iff_right₀ (pow_pos ha d)).mp h)
+
+theorem odds_upper {b : ℝ} {j n d : ℕ} (hj : j ≤ n)
+    (hd : (d:ℝ)+1 ≤ b*(Real.log (((n:ℝ)+1)+1)-Real.log ((j:ℝ)+1))) :
+    odds j n d ≤ b := by
+  have h := row_prev_bound j n d
+  have hp := row_pos (Nat.lt_succ_of_le hj) (d+1)
+  have hl : 0 < Real.log (((n:ℝ)+1)+1)-Real.log ((j:ℝ)+1) :=
+    sub_pos.mpr (Real.log_lt_log (by positivity) (by linarith [(Nat.cast_le.mpr hj : (j:ℝ) ≤ n)]))
+  refine (div_le_iff₀ hp).mpr ((mul_le_mul_iff_right₀ hl).mp ?_)
+  linarith [mul_le_mul_of_nonneg_right hd hp.le]
+
+end NewtonGate
+
+#print axioms NewtonGate.odds_step
+#print axioms NewtonGate.odds_lower
+#print axioms NewtonGate.odds_upper
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def pace (n d : ℕ) := ((d:ℝ)+1) / Real.log ((n:ℝ)+1)
+
+theorem pace_log {n : ℕ → ℕ} (hn : Tendsto n atTop atTop) :
+    Tendsto (fun i => Real.log ((n i:ℝ)+1)) atTop atTop := by
+  refine Real.tendsto_log_atTop.comp (tendsto_atTop_mono ?_
+    (show Tendsto (fun i => (n i:ℝ)) atTop atTop from
+      tendsto_natCast_atTop_atTop.comp hn))
+  intro i
+  exact le_add_of_nonneg_right zero_le_one
+
+theorem pace_adj {n d : ℕ → ℕ} {c : ℝ} (hn : Tendsto n atTop atTop)
+    (hc : Tendsto (fun i => pace (n i) (d i)) atTop (𝓝 c)) (K : ℝ) :
+    Tendsto (fun i => ((d i:ℝ)+1+K)/Real.log ((n i:ℝ)+1)) atTop (𝓝 c) := by
+  have h := hc.add ((pace_log hn).const_div_atTop K)
+  rw [add_zero] at h
+  simpa only [pace,add_div] using h
+
+theorem odds_limit {n d : ℕ → ℕ} {c : ℝ} (hn : Tendsto n atTop atTop)
+    (hc : Tendsto (fun i => pace (n i) (d i)) atTop (𝓝 c))
+    (hp : 0 < c) (hu : c < 1) (j : ℕ) :
+    Tendsto (fun i => odds j (n i) (d i)) atTop (𝓝 c) := by
+  have hl := (pace_log hn).eventually_gt_atTop 0
+  apply tendsto_order.mpr
+  constructor
+  · intro u hu'
+    obtain ⟨a,ha,ha'⟩ := exists_between (max_lt hu' hp)
+    obtain ⟨h1,h2⟩ := max_lt_iff.mp ha
+    filter_upwards [hl,hn.eventually_ge_atTop j,(pace_adj hn hc (-(a/(1-a)+a))).eventually
+      (lt_mem_nhds ha')] with i hi hj hd
+    rw [lt_div_iff₀ hi] at hd
+    exact h1.trans_le (odds_lower h2 (ha'.trans hu) hj (by linarith))
+  intro u hu'
+  obtain ⟨b,hb,hb'⟩ := exists_between hu'
+  filter_upwards [hl,hn.eventually_ge_atTop j,(pace_adj hn hc (b*Real.log ((j:ℝ)+1))).eventually
+    (gt_mem_nhds hb)] with i hi hj hd
+  rw [div_lt_iff₀ hi] at hd
+  have h := Real.log_le_log (by positivity : 0 < (n i:ℝ)+1)
+    (le_add_of_nonneg_right (by norm_num : (0:ℝ) ≤ 1))
+  exact lt_of_le_of_lt (odds_upper hj (by
+    linarith [mul_le_mul_of_nonneg_left h (hp.trans hb).le])) hb'
+
+theorem place_limit {n d : ℕ → ℕ} {c : ℝ} (hn : Tendsto n atTop atTop)
+    (hc : Tendsto (fun i => pace (n i) (d i)) atTop (𝓝 c))
+    (hp : 0 < c) (hu : c < 1) (j : ℕ) :
+    Tendsto (fun i => place j (n i) (d i+1)) atTop (𝓝 (rise j (1-c))) := by
+  induction j with
+  | zero => simp [place_first,rise]
+  | succ j ih =>
+    have h := (tendsto_const_nhds (x:=(1:ℝ))).sub
+      ((odds_limit hn hc hp hu j).div_const ((j:ℝ)+1))
+    rw [show rise (j+1) (1-c) = (1-c/((j:ℝ)+1))*rise j (1-c) by
+      rw [rise_step]; field_simp; ring]
+    refine (h.mul ih).congr' ?_
+    filter_upwards [hn.eventually_ge_atTop j] with i hi
+    exact (odds_step hi (d i)).symm
+
+end NewtonGate
+
+#print axioms NewtonGate.pace_log
+#print axioms NewtonGate.pace_adj
+#print axioms NewtonGate.odds_limit
+#print axioms NewtonGate.place_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def reserveSum (v : ℕ → ℝ) (N : ℕ) :=
+    ∑ j ∈ Finset.range N, edge j * v j
+
+theorem reserve_step (v : ℕ → ℝ) (N : ℕ) :
+    reserveSum v (N+1) = reserveSum v N + edge N * v N :=
+  Finset.sum_range_succ _ _
+
+theorem reserve_tail {v : ℕ → ℝ} (hv : Antitone v) (hv0 : ∀ j, 0 ≤ v j)
+    {M N : ℕ} (hm : M ≤ N) {r L : ℝ}
+    (h : ∀ j ≥ M, |rail (level 0) (1/2) j - L| ≤ r) :
+    |reserveSum v N - reserveSum v M -
+           (rail (level 0) (1/2) N - L) * v N| ≤ r*(2*v M-v N) := by
+  induction N, hm using Nat.le_induction with
+  | base =>
+    rw [sub_self,zero_sub,abs_neg,abs_mul,abs_of_nonneg (hv0 _),
+      show 2*v M - v M = v M by ring]
+    exact mul_le_mul_of_nonneg_right (h M le_rfl) (hv0 _)
+  | succ N hn ih =>
+    let A := fun k => reserveSum v k - reserveSum v M -
+        (rail (level 0) (1/2) k - L) * v k
+    have he : A (N+1) = A N +
+        (rail (level 0) (1/2) (N+1) - L)*(v N-v (N+1)) := by
+      unfold A
+      rw [reserve_step,rail_step,edge,half]
+      ring
+    change |A (N+1)| ≤ _
+    rw [he]
+    refine (abs_add_le _ _).trans ?_
+    have hh := sub_nonneg.mpr (hv (Nat.le_succ N))
+    rw [abs_mul,abs_of_nonneg hh]
+    refine (add_le_add ih (mul_le_mul_of_nonneg_right
+      (h (N+1) (Nat.le_succ_of_le hn)) hh)).trans_eq ?_
+    ring
+
+theorem reserve_error {v : ℕ → ℝ} (hv : Antitone v) (hv0 : ∀ j, 0 ≤ v j) (h1 : v 0 ≤ 1)
+    {M N : ℕ} (hm : M ≤ N) {r L : ℝ} (hr : 0 ≤ r)
+    (h : ∀ j ≥ M, |rail (level 0) (1/2) j - L| ≤ r) :
+    |reserveSum v N - reserveSum v M| ≤ 2*r := by
+  have hl := reserve_tail hv hv0 hm h
+  have hu : |(rail (level 0) (1/2) N - L) * v N| ≤ r * v N := by
+    rw [abs_mul,abs_of_nonneg (hv0 N)]
+    exact mul_le_mul_of_nonneg_right (h N hm) (hv0 N)
+  have hg := abs_sub_le (reserveSum v N - reserveSum v M)
+    ((rail (level 0) (1/2) N - L)*v N) 0
+  rw [sub_zero,sub_zero] at hg
+  linarith [mul_le_mul_of_nonneg_left ((hv (Nat.zero_le M)).trans h1) hr]
+
+theorem half_tail {r : ℝ} (hr : 0 < r) :
+    ∃ M : ℕ, ∀ j ≥ M, |rail (level 0) (1/2) j - Real.log Real.pi| ≤ r := by
+  have hh : Tendsto (rail (level 0) (1/2)) atTop (𝓝 (Real.log Real.pi)) :=
+    (tendsto_add_atTop_iff_nat 1).mp rail_half_limit
+  apply eventually_atTop.mp
+  filter_upwards [Metric.tendsto_nhds.mp hh r hr] with j hj
+  rw [Real.dist_eq] at hj
+  exact hj.le
+
+end NewtonGate
+
+#print axioms NewtonGate.reserve_step
+#print axioms NewtonGate.reserve_tail
+#print axioms NewtonGate.reserve_error
+#print axioms NewtonGate.half_tail
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def biasRow (n d j : ℕ) := place j n (d+1) / half j
+
+theorem bias_zero (n d : ℕ) : biasRow n d 0 = 1 := by
+  simp [biasRow,place_first,half,rise]
+
+theorem bias_nonneg (n d j : ℕ) : 0 ≤ biasRow n d j :=
+  div_nonneg (place_nonneg j _ _) (half_pos j).le
+
+theorem bias_anti {n d : ℕ} (h : (1/2:ℝ)*Real.log ((n:ℝ)+1)+3/2 ≤ (d:ℝ)+1) :
+    Antitone (biasRow n d) := by
+  apply antitone_nat_of_succ_le
+  intro j
+  rcases le_or_gt j n with hh|hh
+  · have hb := bill_bound (by norm_num : (0:ℝ) ≤ 1/2)
+      (by norm_num : (1/2:ℝ) < 1) (le_refl n)
+    have hc := place_step (by norm_num : (0:ℝ) < 1/2) (by norm_num)
+      (d:=d) (hb.trans (by linarith)) hh
+    unfold biasRow
+    rw [div_le_div_iff₀ (half_pos _) (half_pos _)]
+    have he : half (j+1) = (1-1/2/((j:ℝ)+1))*half j := by
+      rw [half_step]
+      field_simp
+      ring
+    rw [he,mul_left_comm (place j n (d+1))]
+    exact (mul_le_mul_of_nonneg_right hc (half_pos j).le).trans_eq (mul_assoc _ _ _)
+  rw [biasRow,place_end (by omega : n < j+1),zero_div]
+  exact bias_nonneg _ _ _
+
+theorem reserve_bias (n d M : ℕ) :
+    reserveSum (biasRow n d) M =
+      ∑ j ∈ Finset.range M, level 0 j * place j n (d+1) := by
+  refine sum_congr rfl fun j _ => ?_
+  rw [edge,biasRow,mul_assoc,mul_div_cancel₀ _ (half_pos j).ne']
+
+theorem bias_level {n d : ℕ} (h : 0 < reserveSum (biasRow n d) (n+1)) :
+    0 < level (d+2) n := by
+  rw [reserve_bias] at h
+  have he : (∑ j ∈ Finset.range (n+1), level 0 j * place j n (d+1)) =
+      ((n:ℝ)+1)*level (d+2) n / seriesRow 1 0 (n+1) (d+1) := by
+    simp only [place,← mul_div_assoc,← Finset.sum_div,tally_zero,one_pow,one_mul]
+  rw [he,lt_div_iff₀ (row_pos (Nat.succ_pos n) _),zero_mul] at h
+  exact pos_of_mul_pos_right h (by positivity)
+
+end NewtonGate
+
+#print axioms NewtonGate.bias_zero
+#print axioms NewtonGate.bias_nonneg
+#print axioms NewtonGate.bias_anti
+#print axioms NewtonGate.reserve_bias
+#print axioms NewtonGate.bias_level
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem bias_limit_finite {n d : ℕ → ℕ} {c : ℝ} (hn : Tendsto n atTop atTop)
+    (hc : Tendsto (fun i => pace (n i) (d i)) atTop (𝓝 c))
+    (hp : 0 < c) (hu : c < 1) (M : ℕ) :
+    Tendsto (fun i => reserveSum (biasRow (n i) (d i)) M) atTop
+      (𝓝 (rail (level 0) (1-c) M)) := by
+  simp only [reserve_bias,rail]
+  exact tendsto_finsetSum _ fun j _ => (place_limit hn hc hp hu j).const_mul (level 0 j)
+
+def centerValue (c : ℝ) :=
+    if c = 1/2 then Real.log Real.pi else startValue (1-c)
+
+theorem center_pos {c : ℝ} (hp : 1/2 ≤ c) (hu : c < 1) :
+    0 < centerValue c := by
+  unfold centerValue
+  split
+  · exact Real.log_pos (by linarith [Real.pi_gt_three])
+  exact start_pos (by linarith) (by linarith)
+
+theorem center_limit {c : ℝ} (hp : 1/2 ≤ c) (hu : c < 1) :
+    Tendsto (rail (level 0) (1-c)) atTop (𝓝 (centerValue c)) := by
+  unfold centerValue
+  split
+  next h =>
+    rw [h,show (1:ℝ)-1/2 = 1/2 by norm_num]
+    exact (tendsto_add_atTop_iff_nat 1).mp rail_half_limit
+  have h := level_sum (by linarith : 0 < 1-c) (by linarith) 0
+  rw [pow_zero,div_one] at h
+  exact h.tendsto_sum_nat
+
+theorem bias_limit {n d : ℕ → ℕ} {c : ℝ} (hn : Tendsto n atTop atTop)
+    (hc : Tendsto (fun i => pace (n i) (d i)) atTop (𝓝 c))
+    (hp : 1/2 ≤ c) (hu : c < 1)
+    (hd : ∀ i, (1/2:ℝ)*Real.log ((n i:ℝ)+1)+3/2 ≤ (d i:ℝ)+1) :
+    Tendsto (fun i => reserveSum (biasRow (n i) (d i)) (n i+1)) atTop
+      (𝓝 (centerValue c)) := by
+  apply Metric.tendsto_nhds.mpr
+  intro r hr
+  have h1 : 0 < r/5 := by positivity
+  obtain ⟨M,hM⟩ := half_tail h1
+  obtain ⟨K,hK⟩ := ((eventually_ge_atTop M).and
+    (Metric.tendsto_nhds.mp (center_limit hp hu) (r/5) h1)).exists
+  have hh := bias_limit_finite hn hc (by linarith) hu K
+  filter_upwards [hn.eventually_ge_atTop K,Metric.tendsto_nhds.mp hh (r/5) h1] with i hi hi'
+  obtain ⟨hkm,hkl⟩ := hK
+  rw [Real.dist_eq] at hi' hkl ⊢
+  have he := reserve_error (bias_anti (hd i)) (bias_nonneg _ _) (bias_zero _ _).le
+    (Nat.le_succ_of_le hi) h1.le (fun j hj => hM j (hkm.trans hj))
+  rw [abs_lt] at hi' hkl ⊢
+  rw [abs_le] at he
+  constructor <;> linarith [hi'.1,hi'.2,hkl.1,hkl.2,he.1,he.2]
+
+end NewtonGate
+
+#print axioms NewtonGate.bias_limit_finite
+#print axioms NewtonGate.center_pos
+#print axioms NewtonGate.center_limit
+#print axioms NewtonGate.bias_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem bad_pace {n d : ℕ} (hl : 9000000 ≤ Real.log ((n:ℝ)+1))
+    (hd : (1/2:ℝ)*Real.log ((n:ℝ)+1)+3/2 ≤ (d:ℝ)+1)
+    (hn : level (d+2) n < 0) :
+    pace n d ∈ Icc (1/2:ℝ) (3999/4000) := by
+  have hp : 0 < Real.log ((n:ℝ)+1) := by linarith
+  have hu : (d:ℝ)+1 < (1999/2000:ℝ)*Real.log ((n:ℝ)+1) + 2001 := by
+    by_contra! h
+    have h1 : passes n (d+2) := better_pass (by push_cast; linarith)
+    exact hn.not_ge ((passes_iff _ _).mp h1 n le_rfl)
+  rw [pace,Set.mem_Icc,le_div_iff₀ hp,div_le_iff₀ hp]
+  constructor <;> linarith
+
+theorem half_pace_eventual :
+    ∃ M : ℕ, ∀ n ≥ M, ∀ d : ℕ,
+      (1/2:ℝ)*Real.log ((n:ℝ)+1)+3/2 ≤ (d:ℝ)+1 → 0 ≤ level (d+2) n := by
+  by_contra! h
+  choose n hn d hd hb using h
+  have ht : Tendsto n atTop atTop := tendsto_atTop_mono hn tendsto_id
+  have he : ∀ᶠ i in atTop, pace (n i) (d i) ∈ Icc (1/2:ℝ) (3999/4000) := by
+    filter_upwards [(pace_log ht).eventually_ge_atTop 9000000] with i hi
+    exact bad_pace hi (hd i) (hb i)
+  obtain ⟨c,hc,φ,hφ,hlim⟩ := isCompact_Icc.tendsto_subseq' he.frequently
+  have hp : 1/2 ≤ c := hc.1
+  have hu : c < 1 := lt_of_le_of_lt hc.2 (by norm_num)
+  have hz := bias_limit (d := d ∘ φ) (ht.comp hφ.tendsto_atTop) hlim hp hu (fun i => hd (φ i))
+  obtain ⟨i,hi⟩ := (hz.eventually (lt_mem_nhds (center_pos hp hu))).exists
+  exact (hb (φ i)).not_ge (bias_level hi).le
+
+theorem half_pace_pass :
+    ∀ᶠ N : ℕ in atTop, ∀ d : ℕ, (1/2:ℝ)*Real.log ((N:ℝ)+1)+5/2 ≤ (d:ℝ) →
+        passes N d := by
+  obtain ⟨M,hM⟩ := half_pace_eventual
+  obtain ⟨D,hD⟩ := passes_exist M
+  filter_upwards [(pace_log tendsto_id).eventually_ge_atTop (2*(D:ℝ))] with N hn
+  intro d hd
+  have hD' : D ≤ d := by
+    exact_mod_cast (by linarith : (D:ℝ) ≤ d)
+  have h2 : 2 ≤ d := by exact_mod_cast (by linarith : (2:ℝ) ≤ d)
+  obtain ⟨k,rfl⟩ := Nat.exists_eq_add_of_le h2
+  rw [Nat.add_comm 2] at hD' hd ⊢
+  push_cast at hd
+  rw [passes_iff]
+  intro n hn'
+  rcases le_total M n with h|h
+  · apply hM n h k
+    have hl := Real.log_le_log (by positivity : 0 < (n:ℝ)+1)
+      (add_le_add (Nat.cast_le.mpr hn') (le_refl (1:ℝ)))
+    linarith
+  exact (passes_iff _ _).mp (passes_mono hD hD') n h
+
+#check half_pace_pass
+
+end NewtonGate
+
+#print axioms NewtonGate.bad_pace
+#print axioms NewtonGate.half_pace_eventual
+#print axioms NewtonGate.half_pace_pass
 end RoundTwo
 end
