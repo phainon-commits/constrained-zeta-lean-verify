@@ -13812,3 +13812,154 @@ end SignGate
 #print axioms SignGate.W_iff_primeSigns
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction
+open scoped Topology BigOperators
+
+namespace SignGate
+
+def zPrefix (n : ℕ) := ∑ k ∈ Icc 1 n, liouville k
+
+def zToss (u : Mask) (n : ℕ) : ℤ :=
+  ∏ p ∈ n.primeFactors, (if (p,0) ∈ u then (-1:ℤ) else 1) ^ n.factorization p
+
+def zSum (N : ℕ) (v : ℤ) (u : Mask) :=
+  ∑ n ∈ Icc 1 (N-1), (|zPrefix n| + v * zPrefix n) * zToss u n
+
+def zCount (N : ℕ) (v : ℤ) (m : ℕ) : ℕ :=
+  ((axis N).powerset.filter fun u =>
+    (N:ℤ)^(m+1) < (max (2*zSum N v u) 0)^m).card
+
+def PrimeTable : Prop :=
+  ∀ m : ℕ, 1 ≤ m → ∃ k : ℕ, 1 ≤ k ∧
+    ∀ M : ℕ, ∃ N : ℕ, max 2 M ≤ N ∧ ∃ v : ℤ, |v| = 1 ∧
+        N * zCount N v m ^ k ≤ (2 ^ (axis N).card) ^ k
+
+theorem cast_zSum (N : ℕ) (v : ℤ) (u : Mask) :
+    (zSum N v u : ℝ) = randomSum N v u := by
+  have ht (n : ℕ) : (zToss u n : ℝ) = toss u n := by
+    rw [toss_formula,zToss,Int.cast_prod]
+    refine prod_congr rfl fun p _ => ?_
+    simp [signAt]
+  have hp (n : ℕ) : (zPrefix n : ℝ) = partialL n := by
+    rw [zPrefix,Int.cast_sum]
+    rfl
+  rw [zSum,Int.cast_sum,random_formula]
+  exact sum_congr rfl fun n _ => by
+    rw [Int.cast_mul,Int.cast_add,Int.cast_abs,Int.cast_mul,ht,hp]
+
+theorem zEvent {m : ℕ} (hm : 1 ≤ m) (N : ℕ) (v : ℤ) (u : Mask) :
+    (N:ℤ)^(m+1) < (max (2*zSum N v u) 0)^m ↔
+    (N:ℝ)^((1/2+1/(m:ℝ))+1/2) < 2*randomSum N v u := by
+  have hp : 0 < (m:ℝ) := Nat.cast_pos.mpr hm
+  have he : (1/2+1/(m:ℝ)+1/2)*(m:ℝ) = ((m+1:ℕ):ℝ) := by
+    push_cast
+    field_simp
+    <;> ring
+  have hr : ((N:ℝ)^((1/2+1/(m:ℝ))+1/2))^m = (N:ℝ)^(m+1) := by
+    rw [← Real.rpow_mul_natCast (by positivity),he,Real.rpow_natCast]
+  rw [← Int.cast_lt (R := ℝ),Int.cast_pow,Int.cast_natCast,Int.cast_pow,Int.cast_max,
+    Int.cast_zero,Int.cast_mul,cast_zSum,Int.cast_ofNat,← hr,
+    pow_lt_pow_iff_left₀ (by positivity) (le_max_right _ _) (show m ≠ 0 by omega),
+    lt_max_iff,or_iff_left (not_lt_of_ge (by positivity))]
+
+theorem zRate {m : ℕ} (hm : 1 ≤ m) (N : ℕ) (v : ℤ) :
+    frequency N v ((N:ℝ)^(1/2+1/(m:ℝ)+1/2)) =
+      (zCount N v m:ℝ) / 2 ^ (axis N).card := by
+  rw [frequency_count N _ (by positivity)]
+  unfold zCount
+  have he : ((axis N).powerset.filter fun u =>
+      (N:ℝ)^(1/2+1/(m:ℝ)+1/2) < 2 * randomSum N v u) =
+    ((axis N).powerset.filter fun u =>
+      (N:ℤ)^(m+1) < (max (2*zSum N v u) 0)^m) :=
+    filter_congr fun u _ => (zEvent hm N v u).symm
+  rw [he]
+
+end SignGate
+
+#print axioms SignGate.cast_zSum
+#print axioms SignGate.zEvent
+#print axioms SignGate.zRate
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset
+open scoped Topology BigOperators
+
+namespace SignGate
+
+theorem zChance {m k : ℕ} (hm : 1 ≤ m) (hk : 1 ≤ k) (N : ℕ) (v : ℤ) :
+    N * zCount N v m ^ k ≤ (2 ^ (axis N).card) ^ k ↔
+      (N:ℝ)^(1/(k:ℝ)) * frequency N v ((N:ℝ)^(1/2+1/(m:ℝ)+1/2)) ≤ 1 := by
+  have hp : (k:ℝ) ≠ 0 := (Nat.cast_pos.mpr (show 0 < k from hk)).ne'
+  rw [zRate hm,← mul_div_assoc,div_le_iff₀ (by positivity),one_mul]
+  rw [← pow_le_pow_iff_left₀ (by positivity) (by positivity) (show k ≠ 0 by omega),mul_pow,
+    ← Real.rpow_mul_natCast (by positivity),one_div,inv_mul_cancel₀ hp,Real.rpow_one]
+  norm_cast
+
+theorem table_of_primeSigns (h : PrimeSigns (1/2)) : PrimeTable := by
+  intro m hm
+  have mp : 0 < (m:ℝ) := Nat.cast_pos.mpr hm
+  obtain ⟨c,hc,hh⟩ := h (1/2+1/(m:ℝ)) (lt_add_of_pos_right _ (by positivity))
+  obtain ⟨j,hj⟩ := exists_nat_one_div_lt hc
+  refine ⟨j+1,by omega,?_⟩
+  intro M
+  obtain ⟨N,hn,v,hv,he⟩ := hh (max 2 M)
+  have hn' : (1:ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  have hj' : 1/(((j+1:ℕ):ℝ)) ≤ c := by simpa using hj.le
+  have hv' : ∃ w : ℤ, |w| = 1 ∧ (w:ℝ) = v := by
+    rcases le_total 0 v with hvp|hvn
+    · rw [abs_of_nonneg hvp] at hv
+      exact ⟨1,by norm_num,by rw [Int.cast_one,hv]⟩
+    · rw [abs_of_nonpos hvn] at hv
+      exact ⟨-1,by norm_num,by push_cast; linarith⟩
+  obtain ⟨w,hw,rfl⟩ := hv'
+  refine ⟨N,hn,w,hw,(zChance hm (by omega : 1 ≤ j+1) N w).mpr ?_⟩
+  exact (mul_le_mul_of_nonneg_right (Real.rpow_le_rpow_of_exponent_le hn' hj')
+      (rate_nonneg _ _ _ _)).trans he
+
+theorem primeSigns_of_table (h : PrimeTable) : PrimeSigns (1/2) := by
+  intro a ha
+  obtain ⟨j,hj⟩ := exists_nat_one_div_lt (sub_pos.mpr ha)
+  let m := j+1
+  have hm : 1 ≤ m := Nat.le_add_left 1 j
+  have ha' : 1/2+1/(m:ℝ)+1/2 ≤ a+1/2 := by
+    unfold m
+    push_cast
+    linarith
+  obtain ⟨k,hk,hc⟩ := h m hm
+  have hp : 0 < (k:ℝ) := Nat.cast_pos.mpr hk
+  refine ⟨1/(k:ℝ),by positivity,?_⟩
+  intro M
+  obtain ⟨N,hn,v,hv,he⟩ := hc M
+  have hn' : (1:ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  refine ⟨N,by omega,(v:ℝ),by exact_mod_cast hv,?_⟩
+  refine le_trans ?_ ((zChance hm hk N v).mp he)
+  refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+  rw [frequency_count _ _ (by positivity),frequency_count _ _ (by positivity)]
+  refine div_le_div_of_nonneg_right (Nat.cast_le.mpr (card_le_card ?_)) (by positivity)
+  intro u hu
+  obtain ⟨h0,h1⟩ := mem_filter.mp hu
+  exact mem_filter.mpr ⟨h0,(Real.rpow_le_rpow_of_exponent_le hn' ha').trans_lt h1⟩
+
+theorem RH_iff_table : RiemannHypothesis ↔ PrimeTable :=
+  RH_iff_primeSigns.trans ⟨table_of_primeSigns,primeSigns_of_table⟩
+
+theorem W_iff_table : W ↔ PrimeTable := W_iff_RH.trans RH_iff_table
+
+#check RH_iff_table
+#check W_iff_table
+
+end SignGate
+
+#print axioms SignGate.zChance
+#print axioms SignGate.table_of_primeSigns
+#print axioms SignGate.primeSigns_of_table
+#print axioms SignGate.RH_iff_table
+#print axioms SignGate.W_iff_table
+end RoundTwo
+end
