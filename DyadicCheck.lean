@@ -4587,3 +4587,132 @@ end FiveGate
 #print axioms FiveGate.select
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+
+namespace FiveGate
+
+def price (active : Bool) (w m b : ℝ) : ℝ :=
+  if active then w*(m+b) else 2000*|b|
+
+theorem price_le {i : Bool} {w u : ℝ} (h : Allowed i w u) (m b : ℝ) :
+    cell i w * m + u*b ≤ price i w m b := by
+  cases i
+  · change |u| ≤ 2000 at h
+    change 0 * m + u*b ≤ 2000*|b|
+    rw [zero_mul,zero_add]
+    exact (le_abs_self _).trans ((abs_mul _ _).le.trans
+      (mul_le_mul_of_nonneg_right h (abs_nonneg _)))
+  · change u = w at h
+    change w*m + u*b ≤ w*(m+b)
+    rw [h,mul_add]
+
+def Fits (m a b c d e : ℝ) : Prop :=
+  ∀ v r s t u : ℝ, (∀ y : ℝ, 880 ≤ v+2000*Real.cos y+
+    r*Real.cos (2*y)+s*Real.cos (3*y)+t*Real.cos (4*y)+u*Real.cos (5*y)) →
+      880*m ≤ v*m+2000*a+r*b+s*c+t*d+u*e
+
+theorem finite_fits {α : Type*} (I : Finset α) (z θ : α → ℝ)
+    (hz : ∀ n ∈ I, 0 ≤ z n) :
+    Fits (∑ n ∈ I, z n) (∑ n ∈ I, z n * Real.cos (θ n))
+      (∑ n ∈ I, z n*Real.cos (2*θ n)) (∑ n ∈ I, z n*Real.cos (3*θ n))
+      (∑ n ∈ I, z n*Real.cos (4*θ n)) (∑ n ∈ I, z n*Real.cos (5*θ n)) := by
+  intro v r s t u h
+  simp only [mul_sum,← sum_add_distrib]
+  refine sum_le_sum fun n hn => ?_
+  have hh := mul_le_mul_of_nonneg_right (h (θ n)) (hz n hn)
+  convert hh using 1
+  ring
+
+theorem one_window {m a b c d e : ℝ} (hf : Fits m a b c d e) (i j k l : Bool) :
+    880*m ≤ 2000*(m+a) + price i 360 m b + price j 160 m c +
+      price k 80 m d + price l 30 m e := by
+  obtain ⟨r,s,t,u,hi,hj,hk,hl,ht⟩ := select i j k l
+  have hh : 880*m ≤ base i j k l*m+2000*a+r*b+s*c+t*d+u*e := by
+    apply hf
+    intro y
+    have h := ht (Real.cos y) (Real.neg_one_le_cos _) (Real.cos_le_one _)
+    rw [← quart_eq,← quint_eq,Real.cos_two_mul,Real.cos_three_mul]
+    exact h
+  unfold base at hh
+  linear_combination hh + price_le hi m b + price_le hj m c +
+    price_le hk m d + price_le hl m e
+
+end FiveGate
+
+#print axioms FiveGate.price_le
+#print axioms FiveGate.finite_fits
+#print axioms FiveGate.one_window
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+
+namespace FiveGate
+
+def charge (b : Bool) (m r : ℝ) := if b then m+r else 0
+
+def loss (b : Bool) (r : ℝ) := if b then 0 else |r|
+
+theorem split_price (i : Bool) (w m b : ℝ) :
+    price i w m b = w*charge i m b + 2000*loss i b := by
+  cases i <;> simp [price,charge,loss]
+
+theorem total_budget {α : Type*} (I : Finset α)
+    (m a b c d e : α → ℝ) (i j k l : α → Bool)
+    (hf : ∀ n ∈ I, Fits (m n) (a n) (b n) (c n) (d n) (e n))
+    {F G H : ℝ}
+    (h1 : ∑ n ∈ I, (m n+a n) ≤ F)
+    (h2 : ∑ n ∈ I, charge (i n) (m n) (b n) ≤ G)
+    (h3 : ∑ n ∈ I, charge (j n) (m n) (c n) ≤ G)
+    (h4 : ∑ n ∈ I, charge (k n) (m n) (d n) ≤ G)
+    (h5 : ∑ n ∈ I, charge (l n) (m n) (e n) ≤ G)
+    (he : ∑ n ∈ I, (loss (i n) (b n) + loss (j n) (c n) +
+      loss (k n) (d n) + loss (l n) (e n)) ≤ H) :
+    88*(∑ n ∈ I, m n) ≤ 200*F+63*G+200*H := by
+  have hi := sum_le_sum (s := I) (fun n hn =>
+    one_window (hf n hn) (i n) (j n) (k n) (l n))
+  simp only [split_price,sum_add_distrib,← mul_sum] at hi
+  simp only [sum_add_distrib] at h1 he
+  linarith only [hi,h1,h2,h3,h4,h5,he]
+
+#check total_budget
+
+end FiveGate
+
+#print axioms FiveGate.split_price
+#print axioms FiveGate.total_budget
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+
+namespace FiveGate
+
+theorem series_fits {α : Type*} (z θ : α → ℝ)
+    (hz : ∀ n, 0 ≤ z n) {m a b c d e : ℝ}
+    (h0 : HasSum z m) (h1 : HasSum (fun n => z n*Real.cos (θ n)) a)
+    (h2 : HasSum (fun n => z n*Real.cos (2*θ n)) b)
+    (h3 : HasSum (fun n => z n*Real.cos (3*θ n)) c)
+    (h4 : HasSum (fun n => z n*Real.cos (4*θ n)) d)
+    (h5 : HasSum (fun n => z n*Real.cos (5*θ n)) e) :
+    Fits m a b c d e := by
+  intro v r s t u h
+  have hr := (((((h0.mul_left v).add (h1.mul_left 2000)).add (h2.mul_left r)).add
+    (h3.mul_left s)).add (h4.mul_left t)).add (h5.mul_left u)
+  refine hasSum_le (fun n => ?_) (h0.mul_left 880) hr
+  have hh := mul_le_mul_of_nonneg_right (h (θ n)) (hz n)
+  dsimp only
+  linear_combination hh
+
+end FiveGate
+
+#print axioms FiveGate.series_fits
+end RoundTwo
+end
