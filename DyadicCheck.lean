@@ -6753,3 +6753,253 @@ end NewtonGate
 #print axioms NewtonGate.enlarge
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def mildAt (m : ℕ → ℕ) (g : Family) (c : ℂ) : Prop := ∃ U ∈ 𝓝 c, mild m g U
+def fastAt (m : ℕ → ℕ) (g : Family) (c : ℂ) : Prop := ∃ U ∈ 𝓝 c, fast m g U
+
+variable {m : ℕ → ℕ} {g f : Family} {c : ℂ} {U : Set ℂ}
+
+theorem fastAt.open_set (m : ℕ → ℕ) (g : Family) : IsOpen {z | fastAt m g z} := by
+  apply isOpen_iff_mem_nhds.mpr
+  rintro z ⟨V,hV,h⟩
+  exact Filter.mem_of_superset (isOpen_interior.mem_nhds (mem_interior_iff_mem_nhds.mpr hV))
+    (fun w hw => ⟨V,mem_interior_iff_mem_nhds.mp hw,h⟩)
+
+theorem spread (hu : IsOpen U) (hc : IsPreconnected U)
+    (hd : ∀ i, DifferentiableOn ℂ (g i) U)
+    (hb : ∀ z ∈ U, mildAt m g z) (hz : c ∈ U) (hs : fastAt m g c) :
+    ∀ z ∈ U, fastAt m g z := by
+  suffices U ⊆ {z | fastAt m g z} from fun _ h => this h
+  apply hc.subset_of_closure_inter_subset (fastAt.open_set m g) ⟨c,hz,hs⟩
+  rintro z ⟨hzu,hzU⟩
+  obtain ⟨V,hV,h⟩ := hb z hzU
+  obtain ⟨R,hR,hr⟩ := nhds_basis_closedBall.mem_iff.mp (inter_mem hV (hu.mem_nhds hzU))
+  obtain ⟨w,hw,hwz⟩ := Metric.mem_closure_iff.mp hzu (R/8) (by positivity)
+  obtain ⟨X,hX,hfast⟩ := (show fastAt m g w from hw)
+  obtain ⟨a,ha,hax⟩ := nhds_basis_closedBall.mem_iff.mp (inter_mem hX
+    (ball_mem_nhds w (show 0 < R/8 by positivity)))
+  let b := min a (R/8)
+  have hb0 := lt_min ha (show 0 < R/8 by positivity)
+  have hle : b ≤ R/8 := min_le_right _ _
+  have hsub : closedBall w (R/2) ⊆ V ∩ U := by
+    refine (closedBall_subset_closedBall' ?_).trans hr
+    rw [dist_comm]
+    linarith
+  have he := enlarge hb0 (show b < R/4 by linarith) (show R/4 < R/2 by linarith)
+    (fun i => (hd i).mono (hsub.trans inter_subset_right))
+    (h.mono (hsub.trans inter_subset_left))
+    (hfast.mono ((closedBall_subset_closedBall (min_le_left a (R/8))).trans
+      (hax.trans inter_subset_left)))
+  exact ⟨_,closedBall_mem_nhds_of_mem (mem_ball.mpr (show dist z w < R/4 by linarith)),he⟩
+
+theorem mildAt.add (hg : mildAt m g c) (hf : mildAt m f c) :
+    mildAt m (fun i z => g i z + f i z) c := by
+  obtain ⟨V,hV,h⟩ := hg
+  obtain ⟨W,hW,k⟩ := hf
+  exact ⟨V ∩ W,inter_mem hV hW,
+    (h.mono inter_subset_left).add (k.mono inter_subset_right)⟩
+
+theorem mildAt.mul (hg : mildAt m g c) (hf : mildAt m f c) :
+    mildAt m (fun i z => g i z * f i z) c := by
+  obtain ⟨V,hV,h⟩ := hg
+  obtain ⟨W,hW,k⟩ := hf
+  exact ⟨V ∩ W,inter_mem hV hW,
+    (h.mono inter_subset_left).mul (k.mono inter_subset_right)⟩
+
+theorem fastAt.mul_mild (hg : fastAt m g c) (hf : mildAt m f c) :
+    fastAt m (fun i z => g i z * f i z) c := by
+  obtain ⟨V,hV,h⟩ := hg
+  obtain ⟨W,hW,k⟩ := hf
+  exact ⟨V ∩ W,inter_mem hV hW,
+    (h.mono inter_subset_left).mul_mild (k.mono inter_subset_right)⟩
+
+theorem fastAt.limit (h : fastAt m g c) : Tendsto (fun i => g i c) atTop (𝓝 0) := by
+  obtain ⟨U,hU,h⟩ := h
+  exact h.limit (mem_of_mem_nhds hU)
+
+theorem fastAt.congr (h : fastAt m g c) (he : ∀ᶠ z in 𝓝 c, ∀ i, g i z = f i z) :
+    fastAt m f c := by
+  obtain ⟨U,hU,h⟩ := h
+  refine ⟨_, inter_mem hU he, ?_⟩
+  intro A hA
+  have h' := h A hA
+  unfold held at *
+  filter_upwards [h'] with i hi z hz
+  rw [← hz.2 i]
+  exact hi z hz.1
+
+theorem mildAt.fixed {v : ℂ → ℂ} (hv : ContinuousAt v c) : mildAt m (fun _ => v) c := by
+  let C := ‖v c‖+1
+  have h : ∀ᶠ z in 𝓝 c, ‖v z‖ < C := hv.norm.eventually (gt_mem_nhds (lt_add_one _))
+  refine ⟨{z | ‖v z‖ < C},h,1+|C|,by positivity,?_⟩
+  unfold held
+  filter_upwards with i z hz
+  exact (show ‖v z‖ < C from hz).le.trans ((by linarith [le_abs_self C] : C ≤ 1+|C|).trans
+    (le_self_pow₀ (by linarith [abs_nonneg C]) (Nat.succ_ne_zero _)))
+
+end NewtonGate
+
+#print axioms NewtonGate.fastAt.open_set
+#print axioms NewtonGate.spread
+#print axioms NewtonGate.mildAt.add
+#print axioms NewtonGate.mildAt.mul
+#print axioms NewtonGate.fastAt.mul_mild
+#print axioms NewtonGate.fastAt.limit
+#print axioms NewtonGate.fastAt.congr
+#print axioms NewtonGate.mildAt.fixed
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+variable {m : ℕ → ℕ} {g : Family} {c : ℂ} {U : Set ℂ}
+
+theorem held.derivative {R A : ℝ} (hR : 0 < R) (hA : 0 < A)
+    (hd : ∀ i, DifferentiableOn ℂ (g i) (closedBall c R))
+    (hg : held m g (closedBall c R) A) :
+    held m (fun i => deriv (g i)) (closedBall c (R/2)) ((1+(R/2)⁻¹)*A) := by
+  unfold held at *
+  filter_upwards [hg] with i hi z hz
+  have hs : closedBall z (R/2) ⊆ closedBall c R :=
+    closedBall_subset_closedBall' (by rw [mem_closedBall] at hz; linarith)
+  have h := Complex.norm_deriv_le_of_forall_mem_sphere_norm_le
+    (by positivity : 0 < R/2) ((hd i).diffContOnCl_ball hs)
+    (fun w hw => hi w (hs (sphere_subset_closedBall hw)))
+  rw [div_eq_mul_inv,mul_comm] at h
+  exact h.trans (absorb (by positivity) hA _)
+
+theorem mildAt.derivative (hu : U ∈ 𝓝 c) (hd : ∀ i, DifferentiableOn ℂ (g i) U)
+    (hg : mildAt m g c) : mildAt m (fun i => deriv (g i)) c := by
+  obtain ⟨V,hV,A,hA,h⟩ := hg
+  obtain ⟨R,hR,hr⟩ := nhds_basis_closedBall.mem_iff.mp (inter_mem hV hu)
+  have he := (h.mono (hr.trans inter_subset_left)).derivative hR hA
+    (fun i => (hd i).mono (hr.trans inter_subset_right))
+  exact ⟨_,closedBall_mem_nhds _ (by positivity : 0 < R/2),_,by positivity,he⟩
+
+theorem fastAt.derivative (hu : U ∈ 𝓝 c) (hd : ∀ i, DifferentiableOn ℂ (g i) U)
+    (hg : fastAt m g c) : fastAt m (fun i => deriv (g i)) c := by
+  obtain ⟨V,hV,h⟩ := hg
+  obtain ⟨R,hR,hr⟩ := nhds_basis_closedBall.mem_iff.mp (inter_mem hV hu)
+  refine ⟨_,closedBall_mem_nhds _ (by positivity : 0 < R/2),?_⟩
+  intro A hA
+  let K := 1+(R/2)⁻¹
+  have hK : 0 < K := by unfold K; positivity
+  have hu' : 0 < A/K := by positivity
+  have he := ((h (A/K) hu').mono (hr.trans inter_subset_left)).derivative hR hu'
+    (fun i => (hd i).mono (hr.trans inter_subset_right))
+  rwa [show (1+(R/2)⁻¹)*(A/K)=A from mul_div_cancel₀ _ hK.ne'] at he
+
+theorem fastAt.derivatives (ho : IsOpen U) (hu : c ∈ U)
+    (hd : ∀ i, AnalyticOnNhd ℂ (g i) U) (hg : fastAt m g c) (k : ℕ) :
+    fastAt m (fun i => iteratedDeriv k (g i)) c := by
+  have hh (k : ℕ) (i : ℕ) : AnalyticOnNhd ℂ (iteratedDeriv k (g i)) U := by
+    induction k with
+    | zero => simpa only [iteratedDeriv_zero] using hd i
+    | succ j hj =>
+      rw [iteratedDeriv_succ]
+      exact fun z hz => (hj z hz).deriv
+  induction k with
+  | zero => simpa only [iteratedDeriv_zero] using hg
+  | succ k ih =>
+    simp only [iteratedDeriv_succ]
+    exact ih.derivative (ho.mem_nhds hu)
+      (fun i z hz => (hh k i z hz).differentiableAt.differentiableWithinAt)
+
+end NewtonGate
+
+#print axioms NewtonGate.held.derivative
+#print axioms NewtonGate.mildAt.derivative
+#print axioms NewtonGate.fastAt.derivative
+#print axioms NewtonGate.fastAt.derivatives
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def residual (v : ℂ → ℂ) (g : Family) : Family := fun i =>
+  deriv v + v * deriv (g i)
+
+variable {m : ℕ → ℕ} {g : Family} {v : ℂ → ℂ} {U : Set ℂ} {c : ℂ}
+
+theorem residual_analytic (hv : AnalyticOnNhd ℂ v U)
+    (hg : ∀ i, AnalyticOnNhd ℂ (g i) U) (i : ℕ) :
+    AnalyticOnNhd ℂ (residual v g i) U :=
+  fun z hz => (hv z hz).deriv.add ((hv z hz).mul (hg i z hz).deriv)
+
+theorem residual_mild (ho : IsOpen U) (hv : AnalyticOnNhd ℂ v U)
+    (hg : ∀ i, AnalyticOnNhd ℂ (g i) U)
+    (hb : ∀ z ∈ U, mildAt m g z) (z : ℂ) (hz : z ∈ U) :
+    mildAt m (residual v g) z := by
+  have hd (i : ℕ) : DifferentiableOn ℂ (g i) U :=
+    fun w hw => (hg i w hw).differentiableAt.differentiableWithinAt
+  have h := (hb z hz).derivative (ho.mem_nhds hz) hd
+  exact (mildAt.fixed (hv z hz).deriv.continuousAt).add
+    ((mildAt.fixed (hv z hz).continuousAt).mul h)
+
+theorem residual_zeros (ho : IsOpen U) (hc : c ∈ U) (hv : AnalyticOnNhd ℂ v U)
+    (hg : ∀ i, AnalyticOnNhd ℂ (g i) U)
+    (hf : fastAt m (residual v g) c) (h0 : v c = 0) :
+    ∀ k, iteratedDeriv k v c = 0 := by
+  intro k
+  induction k using Nat.strong_induction_on with
+  | h k ih =>
+    cases k with
+    | zero => simpa using h0
+    | succ k =>
+      have hmul (i : ℕ) : iteratedDeriv k (v * deriv (g i)) c = 0 := by
+        rw [iteratedDeriv_mul (hv c hc).contDiffAt (hg i c hc).deriv.contDiffAt]
+        refine Finset.sum_eq_zero fun j hj => ?_
+        rw [ih j (mem_range.mp hj),mul_zero,zero_mul]
+      have he : (fun i => iteratedDeriv k (residual v g i) c) =
+          fun _ : ℕ => iteratedDeriv (k+1) v c := by
+        funext i
+        rw [residual,iteratedDeriv_add (hv c hc).deriv.contDiffAt
+          ((hv c hc).mul (hg i c hc).deriv).contDiffAt,hmul,add_zero,iteratedDeriv_succ']
+      have ht := (hf.derivatives ho hc (residual_analytic hv hg) k).limit
+      rw [he] at ht
+      exact tendsto_nhds_unique tendsto_const_nhds ht
+
+theorem residual_nonzero (ho : IsOpen U) (hU : IsPreconnected U) (hc : c ∈ U)
+    (hv : AnalyticOnNhd ℂ v U) (hn : v c ≠ 0) (hg : ∀ i, AnalyticOnNhd ℂ (g i) U)
+    (hb : ∀ z ∈ U, mildAt m g z) (hf : fastAt m (residual v g) c) :
+    ∀ z ∈ U, v z ≠ 0 := by
+  have hd i : DifferentiableOn ℂ (residual v g i) U :=
+    fun w hw => (residual_analytic hv hg i w hw).differentiableAt.differentiableWithinAt
+  intro z hz hz0
+  have ha := spread ho hU hd (residual_mild ho hv hg hb) hc hf z hz
+  have hzero := residual_zeros ho hz hv hg ha hz0
+  obtain ⟨r,hr,hr'⟩ := Metric.isOpen_iff.mp ho _ hz
+  have hder : DifferentiableOn ℂ v (ball z r) :=
+    fun y hy => (hv y (hr' hy)).differentiableAt.differentiableWithinAt
+  have he : v =ᶠ[𝓝 z] fun _ => 0 := by
+    filter_upwards [ball_mem_nhds z hr] with w hw
+    have hs := hasSum_taylorSeries_on_ball hder hw
+    simp only [hzero,smul_zero] at hs
+    exact hs.unique hasSum_zero
+  exact hn (hv.eqOn_of_preconnected_of_eventuallyEq analyticOnNhd_const hU hz he hc)
+
+end NewtonGate
+
+#print axioms NewtonGate.residual_analytic
+#print axioms NewtonGate.residual_mild
+#print axioms NewtonGate.residual_zeros
+#print axioms NewtonGate.residual_nonzero
+end RoundTwo
+end
