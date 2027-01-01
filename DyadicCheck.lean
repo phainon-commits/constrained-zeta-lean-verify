@@ -9222,7 +9222,7 @@ theorem shield_sum {x t : ℝ} (ht : 1/2 ≤ t) (hu : t ≤ 3/4)
   apply fence_sum K hx (by linarith) (by linarith)
   have h := (level_sum hx hy 0).mul_left d
   rw [pow_zero,div_one] at h
-  exact h.congr_fun fun n => (mul_assoc _ _ _).symm
+  exact h.congr_fun fun n => mul_assoc _ _ _
 
 theorem shield_total {x t : ℝ} (ht : 1/2 ≤ t) (hu : t ≤ 3/4)
     (d K : ℝ) (hx : 0 < x) (hy : x < 1/2) :
@@ -9248,20 +9248,21 @@ theorem shield_complete {t d K : ℝ} (ht : 1/2 ≤ t) (hu : t ≤ 3/4)
   rcases lt_or_ge y (1/2) with h1|h1
   · exact (shield_sum ht hu d K hy h1).summable
   obtain ⟨N,hN⟩ := eventually_atTop.mp (shield_positive ht h)
-  obtain ⟨c,hc,hc'⟩ := exists_between (by linarith : (t+1/4)/2 < 1/2)
+  obtain ⟨c,hc,hc'⟩ := exists_between (by linarith : (y+1/4)/2 < 1/2)
   obtain ⟨u,hu1,hu2⟩ := exists_between hc'
   refine extend_sum hN (by linarith : 0 < c) hu1
     (shield_sum ht hu d K (by linarith) hu2).summable
     (G := fun z => ((K:ℂ) + d*(sheet z + block correction 2 z))/((t:ℂ)-z))
-    (r := t-c) ?_ ?_ (by linarith) (by linarith)
+    (r := min (t-c) (c-1/4)) ?_ ?_ (by linarith)
+    (by rw [← sub_lt_iff_lt_add']; exact lt_min (by linarith) (by linarith))
   · intro z hz
-    have hv := (sheet_ball hc' (ball_subset_ball (by linarith : t-c ≤ c-1/4) hz)).1
+    have hv := (sheet_ball hc' (ball_subset_ball (min_le_right (t-c) (c-1/4)) hz)).1
     have hn : (t:ℂ)-z ≠ 0 := by
       rintro hh
       rw [← sub_eq_zero.mp hh] at hz
       rw [mem_ball,dist_eq_norm,← ofReal_sub,norm_real,Real.norm_eq_abs,
           abs_of_pos (by linarith : 0 < t-c)] at hz
-      exact (lt_irrefl _ hz)
+      exact hz.not_ge (min_le_left _ _)
     have hd := sheet_diff hv
     have hb := block_diff correction 2
     apply DifferentiableAt.differentiableWithinAt
