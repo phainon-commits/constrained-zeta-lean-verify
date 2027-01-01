@@ -9360,3 +9360,370 @@ end NewtonGate
 #print axioms NewtonGate.W_of_rail
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def tilt (e : ℝ) (n : ℕ) := fracR (1/2-e) (1/2) n
+def dropSize (e : ℝ) (n : ℕ) := e/((n:ℝ)+1/2)
+
+theorem tilt_zero (e : ℝ) : tilt e 0 = 1 := by simp [tilt,fracR,rise]
+
+theorem tilt_pos {e : ℝ} (hu : e < 1/2) (n : ℕ) : 0 < tilt e n :=
+  fracR_pos (by linarith) (by norm_num) n
+
+theorem tilt_step {e : ℝ} (hu : e < 1/2) (n : ℕ) :
+    tilt e (n+1) = (1-dropSize e n) * tilt e n := by
+  unfold tilt dropSize
+  rw [fracR_step (by linarith : 0 < 1/2-e) (by norm_num : (0:ℝ)<1/2),
+    sub_sub_cancel]
+
+theorem drop_bounds {e : ℝ} (he : 0 ≤ e) (n : ℕ) :
+    0 ≤ dropSize e n ∧ dropSize e n ≤ 2*e := by
+  unfold dropSize
+  exact ⟨by positivity,(div_le_iff₀ (by positivity : 0 < (n:ℝ)+1/2)).mpr
+    (by nlinarith [mul_nonneg he (Nat.cast_nonneg n : 0 ≤ (n:ℝ))])⟩
+
+theorem tilt_small {e : ℝ} (he : 0 < e) (hu : e < 1/2) (n : ℕ) :
+    tilt e (n+1) < tilt e n := by
+  rw [tilt_step hu]
+  exact mul_lt_of_lt_one_left (tilt_pos hu n) (sub_lt_self _ (by unfold dropSize; positivity))
+
+theorem tilt_anti {e : ℝ} (he : 0 < e) (hu : e < 1/2) :
+    StrictAnti (tilt e) := strictAnti_nat_of_succ_lt (tilt_small he hu)
+
+theorem tilt_le {e : ℝ} (he : 0 < e) (hu : e < 1/2) (n : ℕ) : tilt e n ≤ 1 :=
+  ((tilt_anti he hu).antitone (Nat.zero_le n)).trans_eq (tilt_zero e)
+
+theorem tilt_delta {e : ℝ} (hu : e < 1/2) (n : ℕ) :
+    tilt e n - tilt e (n+1) = dropSize e n * tilt e n := by
+  rw [tilt_step hu]
+  ring
+
+theorem tilt_weight {e : ℝ} (he : 0 < e) (hu : e < 1/2) (n : ℕ) :
+    tilt e n - tilt e (n+1) ≤ 2*e := by
+  rw [tilt_delta hu]
+  have h := drop_bounds he.le n
+  exact (mul_le_of_le_one_right h.1 (tilt_le he hu n)).trans h.2
+
+theorem tilt_mono {e f : ℝ} (he : 0 < e) (hef : e ≤ f) (hu : f < 1/2) (n : ℕ) :
+    tilt f n ≤ tilt e n := by
+  induction n with
+  | zero => rw [tilt_zero,tilt_zero]
+  | succ n ih =>
+    have h := hef.trans_lt hu
+    rw [tilt_step hu,tilt_step h]
+    refine mul_le_mul (sub_le_sub_left ?_ _) ih (tilt_pos hu _).le
+      (by linarith [(drop_bounds he.le n).2])
+    exact div_le_div_of_nonneg_right hef (by positivity)
+
+theorem tilt_limit {e : ℝ} (he : 0 < e) (hu : e < 1/2) :
+    Tendsto (tilt e) atTop (𝓝 0) :=
+  fracR_limit (by linarith) (by linarith) (by norm_num)
+
+end NewtonGate
+
+#print axioms NewtonGate.tilt_zero
+#print axioms NewtonGate.tilt_pos
+#print axioms NewtonGate.tilt_step
+#print axioms NewtonGate.drop_bounds
+#print axioms NewtonGate.tilt_small
+#print axioms NewtonGate.tilt_anti
+#print axioms NewtonGate.tilt_le
+#print axioms NewtonGate.tilt_delta
+#print axioms NewtonGate.tilt_weight
+#print axioms NewtonGate.tilt_mono
+#print axioms NewtonGate.tilt_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def edge (n : ℕ) := level 0 n * half n
+
+theorem tilt_gap {e : ℝ} (he : 0 < e) (hu : e < 1/2) (n : ℕ) :
+    1 - tilt e n ≤ e*(2+2*Real.log n) := by
+  induction n with
+  | zero => simp [tilt_zero,he.le]
+  | succ n ih =>
+    rcases eq_or_ne n 0 with h|h
+    · subst n
+      have hh := tilt_weight he hu 0
+      rw [tilt_zero] at hh
+      norm_num
+      linarith
+    have hp : 0 < (n:ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero h)
+    have hv : tilt e n - tilt e (n+1) ≤ e*(2*(1/((n:ℝ)+1))) := by
+      rw [tilt_delta hu]
+      refine (mul_le_of_le_one_right (drop_bounds he.le n).1 (tilt_le he hu n)).trans ?_
+      unfold dropSize
+      field_simp
+      nlinarith
+    rw [Nat.cast_succ]
+    linarith [mul_le_mul_of_nonneg_left (log_step_down hp) he.le]
+
+theorem edge_bound (n : ℕ) :
+    |edge n| * (2+2*Real.log n) ≤ 2000/((n:ℝ)+1/2) := by
+  by_cases hn : 2 ≤ n
+  · have h1 : 1 ≤ n := by omega
+    have ht : (2:ℝ) ≤ n := by exact_mod_cast hn
+    have hl : (1/2:ℝ) ≤ Real.log n :=
+      le_trans (by linarith [Real.log_two_gt_d9] : (1/2:ℝ) ≤ Real.log 2)
+        (Real.log_le_log (by norm_num) ht)
+    have hp := half_pos n
+    have hs : 0 < Real.sqrt n := Real.sqrt_pos.mpr (by linarith)
+    have hl' : 0 < Real.log n := by linarith
+    rw [edge,abs_mul,abs_of_pos hp,level,abs_neg]
+    calc
+      _ ≤ 240/(Real.sqrt n * Real.log n) * half n * (6 * Real.log n) :=
+        mul_le_mul (mul_le_mul_of_nonneg_right (price_bound hn) hp.le)
+          (by linarith) (by positivity) (by positivity)
+      _ = 1440 * half n / Real.sqrt n := by field_simp; ring
+      _ ≤ 2880 * (half n)^2 := by
+        rw [div_le_iff₀ hs]
+        linarith [mul_le_mul_of_nonneg_left (half_sqrt h1) hp.le]
+      _ ≤ _ := by
+        rw [le_div_iff₀ (by positivity : 0 < (n:ℝ)+1/2)]
+        linarith [half_upper n]
+
+  have hlt : n < 2 := lt_of_not_ge hn
+  interval_cases n
+  · rw [edge,level,price_zero,show ((1/4:ℚ):ℝ) = ((2:ℝ)^2)⁻¹ by norm_num,
+      Real.log_inv,Real.log_pow]
+    have h := Real.log_nonneg (by norm_num : (1:ℝ) ≤ 2)
+    norm_num [half,rise,abs_mul,abs_of_nonneg h]
+    linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 2)]
+  · have h := Real.log_nonneg (by norm_num : (1:ℝ) ≤ 60/7)
+    norm_num [edge,level,price_one,half,rise,abs_mul,abs_of_nonneg h]
+    linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 60/7)]
+
+def spanW (x : ℝ) := x * (1-x)
+
+theorem spanW_nonneg {x : ℝ} (hx : 0 ≤ x) (hu : x ≤ 1) : 0 ≤ spanW x :=
+  mul_nonneg hx (sub_nonneg.mpr hu)
+
+theorem edge_drop {e : ℝ} (he : 0 < e) (hu : e < 1/2) (n : ℕ) :
+    |edge n| * spanW (tilt e n) ≤ 2000*(tilt e n - tilt e (n+1)) := by
+  have hp := tilt_pos hu n
+  rw [spanW,tilt_delta hu]
+  calc
+    _ ≤ |edge n| * (tilt e n * (e*(2+2*Real.log n))) :=
+      mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (tilt_gap he hu n) hp.le)
+        (abs_nonneg _)
+    _ = |edge n| * (2+2*Real.log n)*(e*tilt e n) := by ring
+    _ ≤ 2000/((n:ℝ)+1/2) * (e*tilt e n) := mul_le_mul_of_nonneg_right (edge_bound n)
+      (by positivity)
+    _ = _ := by unfold dropSize; ring
+
+theorem edge_total {e : ℝ} (he : 0 < e) (hu : e < 1/2) (N : ℕ) :
+    ∑ j ∈ Finset.range N, |edge j| * spanW (tilt e j) ≤ 2000 := by
+  refine (sum_le_sum (fun j (_ : j ∈ Finset.range N) => edge_drop he hu j)).trans ?_
+  rw [← Finset.mul_sum,Finset.sum_range_sub' (tilt e),tilt_zero]
+  linarith [tilt_pos hu N]
+
+end NewtonGate
+
+#print axioms NewtonGate.tilt_gap
+#print axioms NewtonGate.edge_bound
+#print axioms NewtonGate.spanW_nonneg
+#print axioms NewtonGate.edge_drop
+#print axioms NewtonGate.edge_total
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem unit_approx {x : ℝ} (hx : 0 ≤ x) (hu : x ≤ 1) (k : ℕ) :
+    1 - (k:ℝ)*x ≤ (1-x)^k ∧
+      (1-x)^k ≤ 1 - (k:ℝ)*x + (k:ℝ)^2 * x^2 := by
+  induction k with
+  | zero => norm_num
+  | succ k ih =>
+    rw [pow_succ,Nat.cast_succ]
+    have h := sub_nonneg.mpr hu
+    constructor
+    · refine le_trans ?_ (mul_le_mul_of_nonneg_right ih.1 h)
+      linarith [mul_nonneg (Nat.cast_nonneg k : 0 ≤ (k:ℝ)) (sq_nonneg x)]
+    refine (mul_le_mul_of_nonneg_right ih.2 h).trans ?_
+    have h1 : 0 ≤ (k:ℝ)^2*x^3 := by positivity
+    have h2 : 0 ≤ ((k:ℝ)+1)*x^2 := by positivity
+    linarith
+
+theorem spanW_step {x y k : ℝ} (hx : 0 ≤ x) (hu : x ≤ 1/2)
+    (hy : 0 ≤ y) (hv : y ≤ 1) (hk : 2 ≤ k) :
+    (1-k*x)*spanW y + x*y/2 ≤ spanW ((1-x)*y) := by
+  have h1 := mul_nonneg (sub_nonneg.mpr hk) (sub_nonneg.mpr hv)
+  have h2 := mul_nonneg (sub_nonneg.mpr hu) hy
+  have h3 : 0 ≤ (k-1)*(1-y)+(1-x)*y-1/2 := by linarith
+  unfold spanW
+  linarith [mul_nonneg (mul_nonneg hx hy) h3]
+
+theorem unit_prop {e x y z : ℝ} {k : ℕ} (hk : 2 ≤ (k:ℝ)) (he : 0 ≤ e)
+    (hx : 0 ≤ x) (hu : x ≤ 2*e) (hw : 2*e ≤ 1/2) (hg : (k:ℝ)*x ≤ 1)
+    (hy : 0 ≤ y) (hv : y ≤ 1)
+    (h : |y^k-z| ≤ 4*(k:ℝ)^2*e * spanW y) :
+    |((1-x)*y)^k-(1-(k:ℝ)*x)*z| ≤ 4*(k:ℝ)^2*e * spanW ((1-x)*y) := by
+  have hxy : x ≤ 1/2 := hu.trans hw
+  have h0 := sub_nonneg.mpr hg
+  have hp : 0 ≤ 4*(k:ℝ)^2*e := by positivity
+  have h1 := unit_approx hx (by linarith) k
+  have h2 : y^k ≤ y := pow_le_of_le_one hy hv
+    (by intro heq; rw [heq,Nat.cast_zero] at hk; linarith)
+  have h3 : |((1-x)^k - (1-(k:ℝ)*x)) * y^k| ≤ (k:ℝ)^2*x^2 * y := by
+    rw [abs_of_nonneg (mul_nonneg (sub_nonneg.mpr h1.1) (pow_nonneg hy _))]
+    exact mul_le_mul (by linarith) h2 (pow_nonneg hy _) (by positivity)
+  have h4 : (k:ℝ)^2*x^2 * y ≤ 4*(k:ℝ)^2*e*(x*y/2) := by
+    linarith [mul_le_mul_of_nonneg_right hu (by positivity : 0 ≤ (k:ℝ)^2*x*y)]
+  rw [mul_pow,show (1-x)^k*y^k-(1-(k:ℝ)*x)*z =
+      (1-(k:ℝ)*x)*(y^k-z)+((1-x)^k-(1-(k:ℝ)*x))*y^k by ring]
+  refine (abs_add_le _ _).trans ?_
+  rw [abs_mul (1-(k:ℝ)*x),abs_of_nonneg h0]
+  refine (add_le_add (mul_le_mul_of_nonneg_left h h0) (h3.trans h4)).trans ?_
+  linarith [mul_le_mul_of_nonneg_left (spanW_step hx hxy hy hv hk) hp]
+
+end NewtonGate
+
+#print axioms NewtonGate.unit_approx
+#print axioms NewtonGate.spanW_step
+#print axioms NewtonGate.unit_prop
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem tilt_power {e : ℝ} {k : ℕ} (hk : 0 < k) (he : 0 < e)
+    (hu : e ≤ 1/4) (ht : (k:ℝ)*e < 1/2) (n : ℕ) :
+    |tilt e n ^ k - tilt (k*e) n| ≤ 4*(k:ℝ)^2*e * spanW (tilt e n) := by
+  have hu' : e < 1/2 := by linarith
+  by_cases h1 : k = 1
+  · subst k
+    rw [Nat.cast_one,one_mul,pow_one,sub_self,abs_zero]
+    exact mul_nonneg (by positivity) (spanW_nonneg (tilt_pos hu' n).le (tilt_le he hu' n))
+  have hk' : 2 ≤ (k:ℝ) := by exact_mod_cast (show 2 ≤ k by omega)
+  induction n with
+  | zero => simp [tilt_zero,spanW]
+  | succ n ih =>
+    have h2 := drop_bounds he.le n
+    have hg : (k:ℝ)*dropSize e n ≤ 1 := by
+      linarith [mul_le_mul_of_nonneg_left h2.2 (Nat.cast_nonneg k : 0 ≤ (k:ℝ))]
+    rw [tilt_step hu',tilt_step ht,show dropSize (k*e) n = k * dropSize e n by
+      unfold dropSize; rw [mul_div_assoc]]
+    exact unit_prop hk' he.le h2.1 h2.2 (by linarith) hg
+      (tilt_pos hu' n).le (tilt_le he hu' n) ih
+
+theorem tilt_power_sum {e : ℝ} {k : ℕ} (hk : 0 < k) (he : 0 < e)
+    (hu : e ≤ 1/4) (ht : (k:ℝ)*e < 1/2) (N : ℕ) :
+    |(∑ n ∈ Finset.range N, edge n * tilt e n ^ k) -
+          ∑ n ∈ Finset.range N, edge n * tilt (k*e) n| ≤ 8000*(k:ℝ)^2*e := by
+  rw [← Finset.sum_sub_distrib]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  have hp : 0 ≤ 4*(k:ℝ)^2*e := by positivity
+  calc
+    _ ≤ ∑ n ∈ Finset.range N, 4*(k:ℝ)^2*e * (|edge n| * spanW (tilt e n)) := by
+      refine sum_le_sum fun n _ => ?_
+      rw [← mul_sub,abs_mul,mul_left_comm (4*(k:ℝ)^2*e)]
+      exact mul_le_mul_of_nonneg_left (tilt_power hk he hu ht n) (abs_nonneg _)
+    _ ≤ _ := by
+      rw [← Finset.mul_sum]
+      linarith [mul_le_mul_of_nonneg_left (edge_total he (by linarith) N) hp]
+
+end NewtonGate
+
+#print axioms NewtonGate.tilt_power
+#print axioms NewtonGate.tilt_power_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem correction_at_zero : correction 0 = 2*Real.log (2*Real.pi) - Real.log 16 := by
+  have h := data_bern 0
+  simp [correction,level,price_log,values,alt] at h ⊢
+  linarith
+
+theorem correction_at_one : correction 1 = -(2*Real.log (2*Real.pi)) := by
+  have h := data_bern 0
+  have g := data_bern 1
+  simp [correction,level,price_log,values,alt,Finset.sum_range_succ] at h g ⊢
+  linarith
+
+theorem start_affine (x : ℝ) :
+    startValue x = data x + (2-2*x)*Real.log (2*Real.pi) - Real.log 16 := by
+  simp [startValue,Finset.sum_range_succ,correction_at_zero,correction_at_one,rise]
+  ring
+
+theorem target_at_half : (target ((1/2:ℝ):ℂ)).re = 1/8 := by
+  rw [target,show point ((1/2:ℝ):ℂ) = 1 by norm_num [point]; ring,
+    regularZeta_formula (by norm_num : 0 < (1:ℂ).re)]
+  norm_num
+
+theorem data_re {x : ℝ} (hx : x < 1/2) :
+    data x = - Real.log (target x).re := by
+  have h := congrArg Complex.re (target_real hx)
+  rw [← ofReal_exp,mul_re,ofReal_re,ofReal_im,mul_zero,sub_zero,one_re] at h
+  have hh := congrArg Real.log h
+  rw [Real.log_mul (left_ne_zero_of_mul_eq_one h)
+    (Real.exp_pos _).ne',Real.log_exp,Real.log_one] at hh
+  linarith
+
+def edgeView (e : ℝ) := -Real.log (target ((1/2-e:ℝ):ℂ)).re +
+  (2-2*(1/2-e))*Real.log (2*Real.pi) - Real.log 16
+
+theorem edgeView_eq {e : ℝ} (he : 0 < e) :
+    startValue (1/2-e) = edgeView e := by
+  rw [start_affine,data_re (by linarith)]
+  rfl
+
+theorem edgeView_zero : edgeView 0 = Real.log Real.pi := by
+  unfold edgeView
+  rw [sub_zero,target_at_half,Real.log_mul (by norm_num : (2:ℝ) ≠ 0) Real.pi_pos.ne',
+    show (1/8:ℝ)=((2:ℝ)^3)⁻¹ by norm_num, Real.log_inv,
+    show (16:ℝ)=2^4 by norm_num,Real.log_pow,Real.log_pow]
+  push_cast
+  ring
+
+theorem edgeView_cont : ContinuousAt edgeView 0 := by
+  have h : ContinuousAt (fun e : ℝ => (target ((1/2-e:ℝ):ℂ)).re) 0 := by
+    refine continuous_re.continuousAt.comp ?_
+    exact (target_diff (z:=((1/2-0:ℝ):ℂ)) (by norm_num)).continuousAt.comp
+      (by fun_prop : ContinuousAt (fun e : ℝ => ((1/2-e:ℝ):ℂ)) 0)
+  have hx := h.log (show (target ((1/2-0:ℝ):ℂ)).re ≠ 0 by rw [sub_zero,target_at_half]; norm_num)
+  exact (hx.neg.add (by fun_prop :
+    ContinuousAt (fun e : ℝ => (2-2*(1/2-e))*Real.log (2*Real.pi)) 0)).sub continuousAt_const
+
+end NewtonGate
+
+#print axioms NewtonGate.correction_at_zero
+#print axioms NewtonGate.correction_at_one
+#print axioms NewtonGate.start_affine
+#print axioms NewtonGate.target_at_half
+#print axioms NewtonGate.data_re
+#print axioms NewtonGate.edgeView_eq
+#print axioms NewtonGate.edgeView_zero
+#print axioms NewtonGate.edgeView_cont
+end RoundTwo
+end
