@@ -20869,3 +20869,433 @@ end GridGate
 #print axioms GridGate.W_iff_sparse
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+theorem log_disk {R A : ℝ} (hR : 0 < R) (hA : 1 ≤ A) {f : ℂ → ℂ}
+    (hd : DifferentiableOn ℂ f (ball 0 R)) (hn : ∀ z ∈ ball (0:ℂ) R, f z ≠ 0)
+    (hb : ∀ z ∈ ball (0:ℂ) R, ‖f z‖ ≤ Real.exp A * ‖f 0‖) :
+    ‖logDeriv f 0‖ ≤ (Real.exp 1+1) * (4*A) / R := by
+  have h0 : (0:ℂ) ∈ ball 0 R := mem_ball_self hR
+  have hp (w) (hw : w ∈ ball (0:ℂ) R) : 0 < ‖f w‖ := norm_pos_iff.mpr (hn w hw)
+  have hh : InnerProductSpace.HarmonicOnNhd (fun w => Real.log ‖f w‖) (ball (0:ℂ) R) :=
+    fun w hw => (hd.analyticOnNhd isOpen_ball w hw).harmonicAt_log_norm (hn w hw)
+  obtain ⟨F, hF, he⟩ := hh.exists_analyticOnNhd_ball_re_eq
+  have he' (w) (hw : w ∈ ball (0:ℂ) R) : (F w).re = Real.log ‖f w‖ := he hw
+  let g (w : ℂ) := F w - F 0
+  have hg : DifferentiableOn ℂ g (ball 0 R) :=
+    hF.differentiableOn.sub (differentiableOn_const _)
+  have hA' : 0 < A := by linarith
+  have hm : MapsTo g (ball (0:ℂ) R) {z | z.re ≤ A} := by
+    intro w hw
+    have hw' := Real.log_le_log (hp w hw) (hb w hw)
+    rw [Real.log_mul (Real.exp_pos _).ne' (hp 0 h0).ne',Real.log_exp] at hw'
+    change (F w - F 0).re ≤ A
+    rw [sub_re, he' w hw, he' 0 h0]
+    linarith
+  let r := R/(4*A)
+  have hr : 0 < r := by unfold r; positivity
+  have hr' : r ≤ R := div_le_self hR.le (by linarith)
+  have hs : ball (0:ℂ) r ⊆ ball 0 R := ball_subset_ball hr'
+  have ht : MapsTo f (ball (0:ℂ) r) (closedBall (f 0) ((Real.exp 1+1)*‖f 0‖)) := by
+    intro z hz
+    have hzr := (lt_div_iff₀ (show 0 < 4*A by positivity)).mp
+      (show ‖z‖ < R/(4*A) from mem_ball_zero_iff.mp hz)
+    have hzR := mem_ball_zero_iff.mp (hs hz)
+    have hh' : ‖g z‖ ≤ 1 := by
+      apply (borelCaratheodory_zero hA' hg hm hR (hs hz) (sub_self _)).trans
+      rw [div_le_iff₀ (sub_pos.mpr hzR)]
+      nlinarith [mul_le_mul_of_nonneg_right hA (norm_nonneg z)]
+    have ht := (Complex.abs_re_le_norm (g z)).trans hh'
+    have hu := (abs_le.mp ht).2
+    unfold g at hu
+    rw [sub_re,he' z (hs hz), he' 0 h0] at hu
+    have hc : ‖f z‖ ≤ Real.exp 1 * ‖f 0‖ := by
+      rw [← Real.log_le_log_iff (hp z (hs hz)) (mul_pos (Real.exp_pos _) (hp 0 h0)),
+          Real.log_mul (Real.exp_pos _).ne' (hp 0 h0).ne', Real.log_exp]
+      linarith
+    rw [mem_closedBall,dist_eq_norm]
+    exact (norm_sub_le _ _).trans (by linarith)
+  have hu := Complex.norm_deriv_le_div_of_mapsTo_ball (hd.mono hs) ht hr
+  rw [logDeriv_apply,norm_div,div_le_iff₀ (hp 0 h0)]
+  exact hu.trans (le_of_eq (by unfold r; field_simp; ring))
+
+end PsiGate
+
+#print axioms PsiGate.log_disk
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+theorem log_adjust {A T e : ℝ} {k : ℕ} (ha : 0 < A) (ht : 1 ≤ T) (he : 0 < e) :
+    A*T^k ≤ Real.exp ((1 + A + k/e)*T^e) := by
+  have hp := zero_lt_one.trans_le ht
+  have h := Real.log_le_rpow_div hp.le he
+  have h1 : 1 ≤ T^e := Real.one_le_rpow ht he.le
+  rw [← Real.log_le_log_iff (by positivity) (Real.exp_pos _), Real.log_mul ha.ne'
+    (by positivity), Real.log_pow,Real.log_exp]
+  have h2 := mul_le_mul_of_nonneg_left h (Nat.cast_nonneg k : (0:ℝ) ≤ k)
+  rw [show (k:ℝ)*(T^e/e)=k/e*T^e by ring] at h2
+  nlinarith [Real.log_le_sub_one_of_pos ha]
+
+theorem local_log_growth {b σ e : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (hl : b < σ) (hu : σ ≤ 3/2) (he : 0 < e) :
+    ∃ D : ℝ, 0 < D ∧ ∀ s : ℂ, σ ≤ s.re → s.re ≤ 2 →
+                   ‖logDeriv regularZeta s‖ ≤ D * stripBase s.im ^ e := by
+  obtain ⟨C,hC,k,hk⟩ := regularZeta_inv_strip hb hr hl (by linarith)
+  let R := (σ-b)/4
+  have hR : 0 < R := by unfold R; linarith
+  have hR' : R < 1/2 := by unfold R; linarith
+  let A := 100 * dirMajor 2 * C
+  let P := 1 + A + ((2+k:ℕ):ℝ)/e
+  have hc := dirMajor_pos 2
+  have hA : 0 < A := by unfold A; positivity
+  have hP : 1 ≤ P := le_add_of_le_of_nonneg (le_add_of_nonneg_right hA.le) (by positivity)
+  have hp := zero_lt_one.trans_le hP
+  refine ⟨(Real.exp 1+1)*(4*P)/R,by positivity,?_⟩
+  intro s hs hs'
+  let f := fun z => regularZeta (s+z)
+  let T := stripBase s.im
+  have ht : 1 ≤ T := stripBase_one _
+  have hT : 0 < T := zero_lt_one.trans_le ht
+  have hl' (z : ℂ) (hz : z ∈ ball (0:ℂ) R) : b < (s+z).re := by
+    have h := mem_ball_zero_iff.mp hz
+    rw [add_re]
+    unfold R at h
+    linarith [(abs_le.mp (abs_re_le_norm z)).1]
+  have hd : DifferentiableOn ℂ f (ball 0 R) := fun z hz =>
+    ((regularZeta_diff (ne_zero_of_re_pos (by linarith [hl' z hz] : 0 < (s+z).re))).comp z
+      (differentiableAt_const s |>.add differentiableAt_id)).differentiableWithinAt
+  have hn (z) (hz : z ∈ ball (0:ℂ) R) : f z ≠ 0 :=
+    regularZeta_free (by linarith : 0 ≤ b) hr (hl' z hz)
+  have hf : ‖f 0‖ = ‖regularZeta s‖ := by simp [f]
+  have h0 : 0 < ‖regularZeta s‖ := norm_pos_iff.mpr
+    (regularZeta_free (by linarith : 0 ≤ b) hr (hl.trans_le hs))
+  have hm (z : ℂ) (hz : z ∈ ball (0:ℂ) R) :
+      ‖f z‖ ≤ Real.exp (P*T^e) * ‖f 0‖ := by
+    let w : ℂ := ⟨2,s.im⟩
+    have hw : w.re = 2 := rfl
+    have hw' : ‖s-w‖ ≤ 3/2 := by
+      have he' : s-w = ((s.re - 2 : ℝ) : ℂ) := by apply Complex.ext <;> simp [w]
+      rw [he',norm_real,Real.norm_eq_abs,abs_of_nonpos (by linarith : s.re - 2 ≤ 0)]
+      linarith
+    have hu' : ‖s-w+z‖ < 2 := by
+      have ht' := mem_ball_zero_iff.mp hz
+      linarith [norm_add_le (s-w) z]
+    have hEq : w+(s-w+z)=s+z := by ring
+    have hi := zeta_disk_upper hw hu' (by rw [hEq]; exact hb.trans (hl' z hz).le)
+    rw [hEq] at hi
+    have hg : ‖f z‖ ≤ (100*dirMajor 2) * T^2 := hi
+    rw [hf,← div_le_iff₀ h0,div_eq_mul_inv,← norm_inv]
+    calc
+      _ ≤ ((100*dirMajor 2)*T^2)*(C*T^k) :=
+        mul_le_mul hg (hk s hs hs') (norm_nonneg _) (by positivity)
+      _ = A*T^(2+k:ℕ) := by unfold A; rw [pow_add]; ring
+      _ ≤ _ := log_adjust hA ht he
+  have hv := log_disk hR (one_le_mul_of_one_le_of_one_le hP (Real.one_le_rpow ht he.le)) hd hn hm
+  have hder : HasDerivAt f (deriv regularZeta s) 0 := by
+    have hs0 := regularZeta_diff (ne_zero_of_re_pos (by linarith : 0 < s.re))
+    have hg : HasDerivAt regularZeta (deriv regularZeta s) (s+0) := by simpa using hs0.hasDerivAt
+    simpa [f,Function.comp_def] using hg.comp (0:ℂ) ((hasDerivAt_id' (0:ℂ)).const_add s)
+  rw [logDeriv_apply, hder.deriv, show f 0 = regularZeta s by simp [f]] at hv
+  refine hv.trans_eq ?_
+  change (Real.exp 1+1)*(4*(P*T^e))/R = (Real.exp 1+1)*(4*P)/R*T^e
+  ring
+
+end PsiGate
+
+#print axioms PsiGate.log_adjust
+#print axioms PsiGate.local_log_growth
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+theorem marks_cv {s : ℂ} (hs : 1 < s.re) : MellinConvergent marks s := by
+  let m := volume.restrict (Ioi (0:ℝ))
+  let f := fun (n : ℕ) (t : ℝ) => (t:ℂ)^(s-1) • mark n t
+  have hf (n) : Integrable (f n) m := (mark_mellin n hs).1
+  have ha : Summable (fun n => ∫ t, ‖f n t‖ ∂m) := mark_norm_sum hs
+  have hc : ContinuousOn (fun t : ℝ => (t:ℂ)^(s-1) • marks t) (Ioi 0) := by
+    intro t ht
+    have hp : (t:ℂ) ∈ slitPlane := by rw [mem_slitPlane_iff]; exact Or.inl ht
+    exact (continuous_ofReal.continuousAt.cpow continuousAt_const hp).continuousWithinAt.smul
+      (marks_cont t ht)
+  refine ⟨hc.aestronglyMeasurable measurableSet_Ioi,?_⟩
+  have h (i : ℕ) : ∫⁻ t, ‖f i t‖ₑ ∂m = ‖∫ t, ‖f i t‖ ∂m‖ₑ := by
+    dsimp [enorm]
+    rw [lintegral_coe_eq_integral _ (hf i).norm, coe_nnreal_eq,coe_nnnorm,
+      Real.norm_of_nonneg (integral_nonneg (fun t => norm_nonneg (f i t)))]
+    simp only [coe_nnnorm]
+  refine lt_of_le_of_lt (b := ∫⁻ t, ∑' n, ‖f n t‖ₑ ∂m) ?_ ?_
+  · refine lintegral_mono fun t => ?_
+    change ‖(t:ℂ)^(s-1) • marks t‖ₑ ≤ _
+    rw [marks,smul_eq_mul,← tsum_mul_left]
+    exact enorm_tsum_le_tsum_enorm
+  · rw [lintegral_tsum (fun n => (hf n).1.enorm), funext h,lt_top_iff_ne_top]
+    exact ENNReal.tsum_coe_ne_top_iff_summable.2 <| NNReal.summable_coe.1 ha.abs
+
+def density (s : ℂ) : ℂ := 1/2 + logDeriv regularZeta s
+
+theorem density_diff {s : ℂ} (hs : 0 < s.re) (hn : regularZeta s ≠ 0) :
+    DifferentiableAt ℂ density s := by
+  have h : AnalyticAt ℂ regularZeta s := by
+    have hg : DifferentiableOn ℂ regularZeta {z | 0 < z.re} :=
+      fun z hz => (regularZeta_diff (ne_zero_of_re_pos hz)).differentiableWithinAt
+    exact hg.analyticOnNhd (isOpen_lt continuous_const continuous_re) s hs
+  have hl : DifferentiableAt ℂ (logDeriv regularZeta) s :=
+    h.deriv.differentiableAt.div h.differentiableAt hn
+  exact hl.const_add _
+
+theorem density_eq {s : ℂ} (hs : 1 < s.re) :
+    density s = 1/2 + (1/(s-1)+deriv riemannZeta s/riemannZeta s) := by
+  have hh := regularZeta_diff (ne_zero_of_one_lt_re hs)
+  have hd : HasDerivAt mirror (deriv regularZeta s * (-1)) (-s) := by
+    exact ((show HasDerivAt regularZeta (deriv regularZeta s) (-(-s)) by
+      rw [neg_neg]; exact hh.hasDerivAt).comp (-s) (hasDerivAt_id' (-s)).neg)
+  have ht := mirror_log hs
+  rw [logDeriv_apply,hd.deriv,mirror,neg_neg,mul_neg_one,neg_div,neg_inj] at ht
+  rw [density,logDeriv_apply,ht]
+
+end PsiGate
+
+#print axioms PsiGate.marks_cv
+#print axioms PsiGate.density_diff
+#print axioms PsiGate.density_eq
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+def fixedCost := ‖(1/2:ℂ)‖ + (1 + ∑' n, ‖LSeries.term (fun k => (vonMangoldt k : ℂ)) (2:ℂ) n‖)
+
+theorem density_two {z : ℂ} (hz : z.re = 2) : ‖density z‖ ≤ fixedCost := by
+  have h : 1 < z.re := by linarith
+  let f := fun n => (vonMangoldt n : ℂ)
+  have hf : Summable (LSeries.term f (2:ℂ)) := LSeriesSummable_vonMangoldt (by norm_num)
+  have hg : Summable (LSeries.term f z) := LSeriesSummable_vonMangoldt h
+  have ht : ‖deriv riemannZeta z/riemannZeta z‖ ≤ ∑' n, ‖LSeries.term f (2:ℂ) n‖ := by
+    rw [← norm_neg,← neg_div, ← LSeries_vonMangoldt_eq_deriv_riemannZeta_div h]
+    exact (norm_tsum_le_tsum_norm hg.norm).trans <| hg.norm.tsum_le_tsum
+      (LSeries.norm_term_le_of_re_le_re f (show (2:ℂ).re ≤ z.re by rw [hz]; norm_num)) hf.norm
+  have h₁ : ‖1/(z-1)‖ ≤ 1 := by
+    rw [norm_div,norm_one]
+    apply div_le_self zero_le_one
+    have h₂ := re_le_norm (z-1)
+    rw [sub_re,one_re,hz] at h₂
+    linarith
+  rw [density_eq h]
+  exact (norm_add_le _ _).trans (add_le_add le_rfl
+    ((norm_add_le _ _).trans (add_le_add h₁ ht)))
+
+theorem density_two_diff (z : ℂ) (hz : z.re = 2) : DifferentiableAt ℂ density z := by
+  have hh : 1 < z.re := by linarith
+  apply density_diff (by linarith)
+  have h1 : z ≠ 1 := by rintro rfl; norm_num at hz
+  rw [regularZeta_eq (ne_zero_of_one_lt_re hh) h1]
+  exact mul_ne_zero (sub_ne_zero.mpr h1) (riemannZeta_ne_zero_of_one_le_re hh.le)
+
+theorem deficit_pair {s : ℂ} (hs : 1 < s.re) :
+    HasMellin (deficit 0 0) s (smoothK 1 s * density s) := by
+  have h := ceiling_mellin hs (le_of_lt zero_lt_one) 0
+  have hm := hasMellin_sub h.1 (marks_cv hs)
+  refine ⟨hm.1,hm.2.trans ?_⟩
+  rw [h.2, marks_mellin hs, density_eq hs, smooth_one,ofReal_zero,zero_mul,zero_add]
+  have h0 : s ≠ 0 := ne_zero_of_one_lt_re hs
+  have h1 : s-1 ≠ 0 := sub_ne_zero.mpr (by rintro rfl; simp at hs)
+  have h2 : s+1 ≠ 0 := ne_zero_of_re_pos (by rw [add_re,one_re]; linarith)
+  field_simp
+  ring
+
+end PsiGate
+
+#print axioms PsiGate.density_two
+#print axioms PsiGate.density_two_diff
+#print axioms PsiGate.deficit_pair
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+theorem deficit_cont {x : ℝ} (hx : 0 < x) : ContinuousAt (deficit 0 0) x := by
+  have h := (back_cont 0 0).continuousAt (Ioi_mem_nhds (inv_pos.mpr hx))
+  have h' : ContinuousAt (fun t : ℝ => t⁻¹) x := continuousAt_id.inv₀ hx.ne'
+  simpa [back,Function.comp_def] using h.comp h'
+
+theorem deficit_inv {x : ℝ} (hx : 0 < x) :
+    deficit 0 0 x⁻¹ = (1 / (2 * Real.pi) : ℝ) •
+       (∫ t : ℝ, ordIntegrand density 1 x (line 2 t)) := by
+  have he (t : ℝ) : mellin (deficit 0 0) (line 2 t) =
+      smoothK 1 (line 2 t) * density (line 2 t) :=
+    (deficit_pair (by rw [line_re]; norm_num : 1 < (line 2 t).re)).2
+  have hv : VerticalIntegrable (mellin (deficit 0 0)) 2 := by
+    change Integrable (fun t : ℝ => mellin (deficit 0 0) (line 2 t))
+    simp_rw [he]
+    simpa only [ordIntegrand, ofReal_one, one_cpow, one_mul] using
+      ord_int_line density_two_diff (fun z hz => density_two hz) (by norm_num : (0:ℝ) < 1)
+  have h := mellinInv_mellin_eq 2 (deficit 0 0) (inv_pos.mpr hx)
+    (deficit_pair (by norm_num : 1 < ((2:ℝ):ℂ).re)).1 hv (deficit_cont (inv_pos.mpr hx))
+  change (1 / (2 * Real.pi) : ℝ) • (∫ t : ℝ, ((x⁻¹:ℝ):ℂ) ^ (-line 2 t) •
+    mellin (deficit 0 0) (line 2 t)) = _ at h
+  rw [← h]
+  congr 1
+  refine integral_congr_ae (Eventually.of_forall fun t => ?_)
+  rw [smul_eq_mul,he,ordIntegrand,cpow_neg,ofReal_inv,inv_cpow_ofReal_nonneg hx.le, inv_inv]
+
+def err (N : ℕ) := (N:ℝ)*((N:ℝ)-1)/2 - bill N
+
+theorem err_eq {N : ℕ} (hn : 0 < N) :
+    (err N : ℂ) = (N:ℂ)*deficit 0 0 (N:ℝ)⁻¹ := by
+  have hx : 0 < (N:ℝ) := Nat.cast_pos.mpr hn
+  rw [deficit,ceiling_inv hx,bill_eq hn,max_eq_left (show (1:ℝ) ≤ N by exact_mod_cast (show 1 ≤ N by omega))]
+  unfold err
+  push_cast
+  have hn' : (N:ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+  field_simp
+  ring
+
+end PsiGate
+
+#print axioms PsiGate.deficit_cont
+#print axioms PsiGate.deficit_inv
+#print axioms PsiGate.err_eq
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+def total (N : ℕ) := ∑ n ∈ Finset.range (N+1), vonMangoldt n
+
+theorem err_step (N : ℕ) : err (N+1) - err N = N - total N := by
+  have hb : bill (N+1) - bill N = total N := by
+    have hz : bill N = ∑ n ∈ Finset.range (N+1), ((N:ℝ)-n) * vonMangoldt n := by
+      rw [Finset.sum_range_succ]
+      simp [bill]
+    rw [hz,bill,total,← Finset.sum_sub_distrib]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    push_cast
+    ring
+  rw [err,err,Nat.cast_succ]
+  linarith
+
+theorem total_integral {N : ℕ} (hn : 0 < N) :
+    (↑((N:ℝ)-total N):ℂ) =
+      (1 / (2 * Real.pi) : ℝ) • (∫ t : ℝ, ordStep density N (line 2 t)) := by
+  have hx : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  have hy : (0:ℝ) < (N:ℝ)+1 := by positivity
+  have hi := ord_int_line density_two_diff (fun z hz => density_two hz) hx
+  have hj := ord_int_line density_two_diff (fun z hz => density_two hz) hy
+  have he' (s : ℂ) : ordStep density N s =
+      (↑((N:ℝ)+1) : ℂ)*ordIntegrand density 1 ((N:ℝ)+1) s -
+      (↑(N:ℝ) : ℂ)*ordIntegrand density 1 N s := by
+    rw [ordStep, powerStep, cpow_add _ _ (ofReal_ne_zero.mpr hy.ne'),
+      cpow_add _ _ (ofReal_ne_zero.mpr hx.ne'), cpow_one, cpow_one]
+    unfold ordIntegrand
+    ring
+  rw [← err_step,ofReal_sub,err_eq (Nat.succ_pos N),err_eq hn, Nat.cast_succ (R := ℝ),
+    deficit_inv hy,deficit_inv hx]
+  simp_rw [he']
+  rw [integral_sub (hj.const_mul _) (hi.const_mul _), integral_const_mul, integral_const_mul]
+  simp only [real_smul,ofReal_add,ofReal_natCast,ofReal_one,Nat.cast_succ]
+  ring
+
+end PsiGate
+
+#print axioms PsiGate.err_step
+#print axioms PsiGate.total_integral
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+theorem density_growth {b σ e : ℝ} (hb : 1/2 ≤ b) (hr : RightFree b)
+    (hl : b < σ) (hu : σ ≤ 3/2) (he : 0 < e) :
+    ∃ D : ℝ, 0 < D ∧ ∀ s : ℂ, σ ≤ s.re → s.re ≤ 2 →
+                   ‖density s‖ ≤ D * stripBase s.im ^ e := by
+  obtain ⟨D,hD,hg⟩ := local_log_growth hb hr hl hu he
+  refine ⟨‖(1/2:ℂ)‖+D,by positivity,fun s hs ht => ?_⟩
+  rw [density,add_mul]
+  exact (norm_add_le _ _).trans (add_le_add (le_mul_of_one_le_right (norm_nonneg _)
+    (Real.one_le_rpow (stripBase_one _) he.le)) (hg s hs ht))
+
+def Power (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∃ K : ℝ, 0 < K ∧ ∀ N : ℕ, |(N:ℝ)-total N| ≤ K*((N:ℝ)+1)^a
+
+theorem power {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) (hr : RightFree b) :
+    Power b := by
+  intro a ha
+  obtain ⟨p,hbp,hp⟩ := exists_between (lt_min ha hb')
+  have hpa := hp.trans_le (min_le_left _ _)
+  have hpu := hp.trans_le (min_le_right _ _)
+  let σ := (b+p)/2
+  let e := (p-b)/4
+  have hs : b < σ := by unfold σ; linarith
+  have hu : σ < 1 := by unfold σ; linarith
+  have hε : 0 < e := by unfold e; linarith
+  have hε' : 2*e ≤ 1 := by unfold e; linarith
+  obtain ⟨D,hD,hg'⟩ := density_growth hb hr hs (by linarith) hε
+  let A := ‖(1 / (2 * Real.pi) : ℝ)‖ * 3 * (smoothC 1 * D) *
+    (∫ t : ℝ, stripBase t ^ (-(1+e)))
+  refine ⟨|A|+1, by positivity, ?_⟩
+  intro N
+  rcases eq_or_ne N 0 with rfl|hne
+  · rw [show total 0 = 0 by simp [total],Nat.cast_zero,zero_add,sub_zero,abs_zero,Real.one_rpow]
+    positivity
+  have hn := Nat.pos_of_ne_zero hne
+  have hx : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  have hi := ordStep_shift (hb.trans hs.le) (by linarith) hD hε hε'
+    (fun z hl _ => density_diff (by linarith : 0 < z.re)
+      (regularZeta_free (by linarith : 0 ≤ b) hr (hs.trans_le hl))) hg' hx
+  rw [← Real.norm_eq_abs, ← Complex.norm_real, total_integral hn, norm_smul]
+  calc
+    _ ≤ ‖(1 / (2 * Real.pi) : ℝ)‖ *
+        (3 * ((N:ℝ)+1)^(σ+2*e) * (smoothC 1 * D) * ∫ t : ℝ, stripBase t ^ (-(1+e))) :=
+      mul_le_mul_of_nonneg_left hi (norm_nonneg _)
+    _ = A * ((N:ℝ)+1)^p := by rw [show σ+2*e = p by unfold σ e; ring]; unfold A; ring
+    _ ≤ (|A|+1) * ((N:ℝ)+1)^p := mul_le_mul_of_nonneg_right
+      ((le_abs_self _).trans (le_add_of_nonneg_right zero_le_one)) (by positivity)
+    _ ≤ _ := mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le
+      (by linarith) hpa.le) (by positivity)
+
+end PsiGate
+
+#print axioms PsiGate.density_growth
+#print axioms PsiGate.power
+end RoundTwo
+end
