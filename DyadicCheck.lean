@@ -42,7 +42,6 @@ import Mathlib.Analysis.Complex.Harmonic.Analytic
 import Mathlib.Analysis.Complex.BorelCaratheodory
 import Mathlib.Analysis.MellinInversion
 import Mathlib.Analysis.Complex.CauchyIntegral
-import Mathlib.Analysis.Complex.Trigonometric
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4156,45 +4155,177 @@ noncomputable section
 namespace RoundTwo
 open Finset Filter
 
-namespace FiveGate
+namespace HeightGate
 
-theorem bernstein (x y : ℝ) (hx : 0 ≤ x) (hy : 0 ≤ y)
-    (a b c d e f : ℕ) :
-    0 ≤ a*y^5 + b*x*y^4 + c*x^2*y^3 + d*x^3*y^2 + e*x^4*y + f*x^5 := by
+def theta : ℝ := 47999999 / 147999999
+
+def corner : ℝ := (9*theta-2)/2
+
+def mass (j : ℕ) : ℝ := (2:ℝ)^j
+
+def slope (j : ℕ) : ℝ := (mass j - 2 - j)/(mass j - 1)
+
+def line (j : ℕ) (x : ℝ) : ℝ := (1+(mass j-2-j)*x)/(mass j-1)
+
+def absc (j : ℕ) : ℝ := mass j / (j * mass j + 1)
+
+def ordn (j : ℕ) : ℝ := (mass j - 1) / (j * mass j + 1)
+
+def Region (x y : ℝ) : Prop :=
+  0 ≤ x ∧ x ≤ 1/2 ∧ 0 ≤ y ∧ y ≤ theta ∧ y ≤ 2*(1+x)/9 ∧
+    ∀ j : ℕ, 3 ≤ j → y ≤ line j x
+
+def Exact (B c : ℝ) : Prop :=
+  (∀ x y : ℝ, Region x y → y-B*x ≤ c) ∧
+    ∃ x y : ℝ, Region x y ∧ y-B*x = c
+
+theorem mass_pos (n : ℕ) : 0 < mass n := by unfold mass; positivity
+
+theorem mass_step (n : ℕ) : mass (n+1) = 2 * mass n := by
+  simp only [mass,pow_succ,mul_comm]
+
+theorem mass_bound {n : ℕ} (hn : 3 ≤ n) : (n:ℝ) + 5 ≤ mass n := by
+  induction n, hn using Nat.le_induction with
+  | base => norm_num [mass]
+  | succ n _ ih =>
+    rw [mass_step, Nat.cast_add, Nat.cast_one]
+    linarith [Nat.cast_nonneg (α := ℝ) n]
+
+theorem denom_pos {n : ℕ} (hn : 3 ≤ n) : 0 < mass n - 1 := by
+  linarith [mass_bound hn,Nat.cast_nonneg (α := ℝ) n]
+
+theorem corner_pos (j : ℕ) : 0 < (j:ℝ)*mass j+1 := by
+  have := mass_pos j
   positivity
 
-def quad (x : ℝ) := 2*x^2-1
-def cube (x : ℝ) := 4*x^3-3*x
-def quart (x : ℝ) := 8*x^4-8*x^2+1
-def quint (x : ℝ) := 16*x^5-20*x^3+5*x
+theorem power_support (i j : ℕ) :
+    (1+(i:ℝ)-j)*mass j ≤ mass i := by
+  by_cases h : j ≤ i
+  · induction i, h using Nat.le_induction with
+    | base => simp
+    | succ i hi ih =>
+      rw [mass_step,Nat.cast_add,Nat.cast_one]
+      have hh : (j:ℝ) ≤ i := by exact_mod_cast hi
+      nlinarith only [ih, mul_le_mul_of_nonneg_right hh (mass_pos j).le]
+  · have hh : (i:ℝ)+1 ≤ j := by exact_mod_cast (show i + 1 ≤ j by omega)
+    exact (mul_nonpos_of_nonpos_of_nonneg (by linarith) (mass_pos j).le).trans
+      (mass_pos i).le
 
-theorem quart_eq (t : ℝ) : quart (Real.cos t) = Real.cos (4*t) := by
-  rw [show (4:ℝ)*t=2*(2*t) by ring,Real.cos_two_mul,Real.cos_two_mul,quart]
+theorem ordinal_le (i j : ℕ) (hi : 3 ≤ i) :
+    ordn j ≤ line i (absc j) := by
+  unfold ordn line absc
+  rw [le_div_iff₀ (denom_pos hi)]
+  field_simp [corner_pos j]
+  linarith only [power_support i j]
+
+theorem line_self (j : ℕ) (hj : 3 ≤ j) :
+    ordn j = line j (absc j) := by
+  unfold ordn line absc
+  field_simp [corner_pos j,denom_pos hj]
+  <;> ring
+
+theorem line_next (j : ℕ) (hj : 3 ≤ j) :
+    ordn j = line (j+1) (absc j) := by
+  have hp := denom_pos (n := j+1) (by omega)
+  unfold ordn line absc
+  field_simp [corner_pos j,hp]
+  <;> rw [mass_step,Nat.cast_add,Nat.cast_one]
+  <;> ring
+
+theorem line_shift (j : ℕ) (x z : ℝ) :
+    line j x = line j z + slope j * (x-z) := by
+  unfold slope line
   ring
 
-theorem quint_eq (t : ℝ) : quint (Real.cos t) = Real.cos (5*t) := by
-  have h : Real.cos (5*t) + Real.cos (3*t) = 2 * Real.cos (4*t) * Real.cos t := by
-    rw [Real.cos_add_cos,show (5*t+3*t)/2=4*t by ring,show (5*t-3*t)/2=t by ring]
-  rw [← quart_eq,Real.cos_three_mul,quart] at h
-  rw [quint]
+end HeightGate
+
+#print axioms HeightGate.mass_pos
+#print axioms HeightGate.mass_step
+#print axioms HeightGate.mass_bound
+#print axioms HeightGate.denom_pos
+#print axioms HeightGate.corner_pos
+#print axioms HeightGate.power_support
+#print axioms HeightGate.ordinal_le
+#print axioms HeightGate.line_self
+#print axioms HeightGate.line_next
+#print axioms HeightGate.line_shift
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+
+namespace HeightGate
+
+theorem slope_three : slope 3 = 3/7 := by norm_num [slope, mass]
+
+theorem slope_min {j : ℕ} (hj : 3 ≤ j) : 3/7 ≤ slope j := by
+  unfold slope
+  rw [le_div_iff₀ (denom_pos hj)]
+  have h : 7 * (j:ℝ) + 11 ≤ 4 * mass j := by
+    induction j, hj using Nat.le_induction with
+    | base => norm_num [mass]
+    | succ j _ ih =>
+      rw [mass_step,Nat.cast_add,Nat.cast_one]
+      linarith [Nat.cast_nonneg (α := ℝ) j]
   linarith
 
-def Allowed (active : Bool) (w u : ℝ) : Prop :=
-  if active then u = w else |u| ≤ 2000
+theorem b_line {j : ℕ} (hj : 3 ≤ j) : 4/13 ≤ line j (5/13) := by
+  unfold line
+  rw [le_div_iff₀ (denom_pos hj)]
+  have h : 5 * (j:ℝ) ≤ mass j + 7 := by
+    induction j, hj using Nat.le_induction with
+    | base => norm_num [mass]
+    | succ j hj ih =>
+      rw [mass_step,Nat.cast_add,Nat.cast_one]
+      linarith [mass_bound hj,Nat.cast_nonneg (α := ℝ) j]
+  linarith
 
-def cell (active : Bool) (w : ℝ) : ℝ := if active then w else 0
+theorem on_corner : Region corner theta := by
+  unfold Region
+  refine ⟨?_,?_,?_,le_rfl,?_,?_⟩
+  · norm_num [corner,theta]
+  · norm_num [corner,theta]
+  · norm_num [theta]
+  · norm_num [corner,theta]
+  · intro j hj
+    rw [line_shift j corner (5/13)]
+    have hx : (0:ℝ) ≤ corner - 5/13 := by norm_num [corner,theta]
+    have hs := mul_le_mul_of_nonneg_right (slope_min hj) hx
+    have he : theta ≤ 4/13 + 3/7 * (corner-5/13) := by norm_num [corner,theta]
+    exact he.trans (add_le_add (b_line hj) hs)
 
-def base (i j k l : Bool) := 2000 + cell i 360 + cell j 160 + cell k 80 + cell l 30
+theorem on_b : Region (5/13) (4/13) := by
+  refine ⟨?_,?_,?_,?_,?_,fun _ hj => b_line hj⟩ <;> norm_num [theta]
 
-def Valid (i j k l : Bool) (r s t u : ℝ) : Prop :=
-  ∀ x : ℝ, -1 ≤ x → x ≤ 1 →
-    880 ≤ base i j k l + 2000*x + r*quad x + s*cube x + t*quart x + u*quint x
+theorem on_absc (j : ℕ) (hj : 3 ≤ j) : Region (absc j) (ordn j) := by
+  have hj' : (3:ℝ) ≤ j := by exact_mod_cast hj
+  have hx : absc j ≤ 1/3 := by
+    rw [absc,div_le_iff₀ (corner_pos j)]
+    nlinarith only [mul_le_mul_of_nonneg_right hj' (mass_pos j).le]
+  have hy := ordinal_le 3 j (by omega)
+  norm_num [line,show mass 3 = 8 by norm_num [mass]] at hy
+  refine ⟨div_nonneg (mass_pos j).le (corner_pos j).le, by linarith only [hx],
+    div_nonneg (denom_pos hj).le (corner_pos j).le, ?_, ?_,fun i hi => ordinal_le i j hi⟩
+  · unfold theta
+    linarith only [hx,hy]
+  · linarith only [hx,hy]
 
-end FiveGate
+theorem on_origin : Region 0 0 := by
+  refine ⟨le_rfl,by norm_num,le_rfl,by norm_num [theta],by norm_num,?_⟩
+  intro j hj
+  exact div_nonneg (by simp) (denom_pos hj).le
 
-#print axioms FiveGate.bernstein
-#print axioms FiveGate.quart_eq
-#print axioms FiveGate.quint_eq
+end HeightGate
+
+#print axioms HeightGate.slope_three
+#print axioms HeightGate.slope_min
+#print axioms HeightGate.b_line
+#print axioms HeightGate.on_corner
+#print axioms HeightGate.on_b
+#print axioms HeightGate.on_absc
+#print axioms HeightGate.on_origin
 end RoundTwo
 end
 
@@ -4202,185 +4333,81 @@ noncomputable section
 namespace RoundTwo
 open Finset Filter
 
-namespace FiveGate
+namespace HeightGate
 
-set_option maxHeartbeats 1600000 in
-theorem row0 : Valid false false false false 1504 925 431 119 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      3520 79680 63360 9920 9440 5760
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      5760 48160 164800 230400 104000 15040
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (4*x) (1:ℝ) with h2|g2
-  · have h := bernstein (4*x-0) (1-4*x) (by linarith) (by linarith)
-      481280 1945600 2688000 1414400 278720 107040
-    push_cast at h
-    linear_combination ((1:ℝ)/10240) * h
-  rcases le_total (4*x) (2:ℝ) with h3|g3
-  · have h := bernstein (4*x-1) (2-4*x) (by linarith) (by linarith)
-      107040 791680 3466240 7672320 7810560 2938880
-    push_cast at h
-    linear_combination ((1:ℝ)/10240) * h
-  have h := bernstein (2*x-1) (2-2*x) (by linarith) (by linarith)
-    91840 889440 3366720 6200960 5564480 1951680
-  push_cast at h
-  linear_combination ((1:ℝ)/320) * h
+theorem from_left {x y z w B s : ℝ} (hx : x ≤ z) (hb : B ≤ s)
+    (hh : y ≤ w+s*(x-z)) : y - B*x ≤ w - B*z := by
+  nlinarith only [hh, mul_le_mul_of_nonpos_right hb (sub_nonpos.mpr hx)]
 
-set_option maxHeartbeats 1600000 in
-theorem row1 : Valid true false false false 360 (-636) (-606) (-197) := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      21440 44320 267840 322720 130240 20960
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      20960 79360 119200 219520 354720 164480
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    5140 54930 224000 407780 289100 24010
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem from_right {x y z w B s : ℝ} (hx : z ≤ x) (hb : s ≤ B)
+    (hh : y ≤ w+s*(x-z)) : y - B*x ≤ w - B*z := by
+  nlinarith only [hh, mul_le_mul_of_nonneg_right hb (sub_nonneg.mpr hx)]
 
-set_option maxHeartbeats 1600000 in
-theorem row2 : Valid false true false false 985 160 (-133) (-82) := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      17280 18880 137120 207520 102720 17600
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      17600 73280 89760 50720 81600 51840
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    1620 19200 90940 196620 178480 42100
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem low {B : ℝ} (hb : 0 ≤ B) (he : B ≤ 2/9) :
+    Exact B (theta - B*corner) := by
+  refine ⟨?_,corner,theta,on_corner,rfl⟩
+  intro x y h
+  rcases le_total x corner with hx|hx
+  · apply from_left hx he
+    unfold corner
+    linarith only [h.2.2.2.2.1]
+  · apply from_right hx hb
+    simpa only [zero_mul, add_zero] using h.2.2.2.1
 
-set_option maxHeartbeats 1600000 in
-theorem row3 : Valid true true false false 360 160 439 228 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      16320 189760 80640 7040 155040 91680
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      91680 761760 2433920 3575040 2324800 550080
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    17190 112550 250380 208540 65310 48270
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem middle {B : ℝ} (hb : 2/9 ≤ B) (he : B ≤ 3/7) :
+    Exact B ((4-5*B)/13) := by
+  rw [show (4-5*B)/13 = 4/13 - B*(5/13) by ring]
+  refine ⟨?_,5/13,4/13,on_b,rfl⟩
+  intro x y h
+  rcases le_total x (5/13) with hx|hx
+  · apply from_left hx he
+    have hy := h.2.2.2.2.2 3 (by omega)
+    norm_num [line,mass] at hy
+    linarith only [hy]
+  · apply from_right hx hb
+    linarith only [h.2.2.2.2.1]
 
-set_option maxHeartbeats 1600000 in
-theorem row4 : Valid false false true false 1232 501 80 (-22) := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      10560 12960 94400 165600 95040 17920
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      17920 84160 122080 51840 14880 15360
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    480 6270 38520 107180 127880 49910
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem high {B : ℝ} {j : ℕ} (hj : 3 ≤ j)
+    (hb : slope j ≤ B) (he : B ≤ slope (j+1)) :
+    Exact B ((mass j*(1-B)-1)/(j*mass j+1)) := by
+  rw [show (mass j*(1-B)-1)/(j*mass j+1) = ordn j - B*absc j by
+    unfold ordn absc
+    ring]
+  refine ⟨?_,absc j,ordn j,on_absc j hj,rfl⟩
+  intro x y h
+  rcases le_total x (absc j) with hx|hx
+  · apply from_left hx he
+    have hl := h.2.2.2.2.2 (j+1) (by omega)
+    rw [line_shift (j+1) x (absc j), ← line_next j hj] at hl
+    exact hl
+  · apply from_right hx hb
+    have hl := h.2.2.2.2.2 j hj
+    rw [line_shift j x (absc j), ← line_self j hj] at hl
+    exact hl
 
-set_option maxHeartbeats 1600000 in
-theorem row5 : Valid true false true false 360 (-144) 80 105 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      12480 159840 126400 7520 57600 45920
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      45920 401600 1383520 2209920 1574880 409600
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    12800 93570 247080 281060 137560 39610
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem endpoint : Exact 1 0 := by
+  refine ⟨?_,0,0,on_origin,by ring⟩
+  intro x y h
+  by_contra! hp
+  have hd : 0 < y-x := by linarith
+  obtain ⟨n,hn⟩ := exists_nat_gt (1/(y-x))
+  let j := n+3
+  have hj : 3 ≤ j := by unfold j; omega
+  have hne : (n:ℝ) ≤ j := by exact_mod_cast (show n ≤ j by unfold j; omega)
+  have hgt : 1/(y-x) < mass j-1 := by linarith only [hne,hn,mass_bound hj]
+  have hh := (div_lt_iff₀ hd).mp hgt
+  have hl := h.2.2.2.2.2 j hj
+  rw [line, le_div_iff₀ (denom_pos hj)] at hl
+  nlinarith only [hh,hl,h.1,mul_nonneg (Nat.cast_nonneg (α := ℝ) j) h.1]
 
-set_option maxHeartbeats 1600000 in
-theorem row6 : Valid false true true false 808 160 80 68 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      6400 132480 153600 33920 8960 13440
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      13440 125440 499840 910080 713600 202240
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    6320 50200 147360 196880 127280 44760
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+end HeightGate
 
-set_option maxHeartbeats 1600000 in
-theorem row7 : Valid true true true false 360 160 80 (-54) := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (4*x) ((-3):ℝ) with h0|g0
-  · have h := bernstein (4*x-(-4)) ((-3)-4*x) (by linarith) (by linarith)
-      552960 1152000 3814400 8544000 7686400 2349120
-    push_cast at h
-    linear_combination ((1:ℝ)/10240) * h
-  rcases le_total (4*x) ((-2):ℝ) with h1|g1
-  · have h := bernstein (4*x-(-3)) ((-2)-4*x) (by linarith) (by linarith)
-      2349120 15804800 41017600 50905600 30387200 7034880
-    push_cast at h
-    linear_combination ((1:ℝ)/10240) * h
-  rcases le_total (2*x) (0:ℝ) with h2|g2
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      219840 1398400 3358400 3814400 2104000 460800
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    14400 84500 194800 238600 165200 42660
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
-
-end FiveGate
-
-#print axioms FiveGate.row0
-#print axioms FiveGate.row1
-#print axioms FiveGate.row2
-#print axioms FiveGate.row3
-#print axioms FiveGate.row4
-#print axioms FiveGate.row5
-#print axioms FiveGate.row6
-#print axioms FiveGate.row7
+#print axioms HeightGate.from_left
+#print axioms HeightGate.from_right
+#print axioms HeightGate.low
+#print axioms HeightGate.middle
+#print axioms HeightGate.high
+#print axioms HeightGate.endpoint
 end RoundTwo
 end
 
@@ -4388,330 +4415,72 @@ noncomputable section
 namespace RoundTwo
 open Finset Filter
 
-namespace FiveGate
+namespace HeightGate
 
-set_option maxHeartbeats 1600000 in
-theorem row8 : Valid false false false true 1382 722 245 30 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      8000 8000 24000 73920 59040 13920
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      13920 80160 158400 116160 23360 4160
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    130 490 8700 47340 89490 55290
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem growth {n : ℕ} (hn : 4 ≤ n) : (n:ℝ)^2 ≤ mass n := by
+  induction n, hn using Nat.le_induction with
+  | base => norm_num [mass]
+  | succ n hn ih =>
+    have h : (4:ℝ) ≤ n := by exact_mod_cast hn
+    rw [mass_step,Nat.cast_add,Nat.cast_one]
+    nlinarith
 
-set_option maxHeartbeats 1600000 in
-theorem row9 : Valid true false false true 360 (-338) (-154) 30 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      7680 155520 194560 38400 4160 17280
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      17280 168640 696320 1318400 1087360 318720
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    9960 81440 245680 328480 183560 34080
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem eventually_above {B : ℝ} (hb : B < 1) :
+    ∃ n : ℕ, 3 ≤ n ∧ B ≤ slope n := by
+  obtain ⟨k,hk⟩ := exists_nat_gt (1/(1-B))
+  let n := k+4
+  have hn : 4 ≤ n := by unfold n; omega
+  have hn' : (4:ℝ) ≤ n := by exact_mod_cast hn
+  have hkn : (k:ℝ)+4 = n := by unfold n; norm_num
+  have hr : 1/(1-B) < (n:ℝ)-1 := by linarith
+  have hr' := (div_lt_iff₀ (by linarith : 0 < 1-B)).mp hr
+  refine ⟨n, by omega, ?_⟩
+  rw [slope,le_div_iff₀ (denom_pos (by omega : 3 ≤ n))]
+  have hm := mul_le_mul_of_nonneg_right (growth hn) (by linarith : 0 ≤ 1-B)
+  nlinarith only [hm, mul_le_mul_of_nonneg_right hr'.le (by linarith : 0 ≤ (n:ℝ)+1)]
 
-set_option maxHeartbeats 1600000 in
-theorem row10 : Valid false true false true 903 160 (-13) 30 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      3200 141760 244320 124640 17280 3200
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      3200 14720 114400 344800 363200 126080
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    3940 36400 125300 197300 143560 43900
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem cover {B : ℝ} (hb : 3/7 ≤ B) (he : B < 1) :
+    ∃ j : ℕ, 3 ≤ j ∧ slope j ≤ B ∧ B ≤ slope (j+1) := by
+  obtain ⟨n,hn,h⟩ := eventually_above he
+  induction n, hn using Nat.le_induction with
+  | base =>
+    exact ⟨3, le_rfl, by rwa [slope_three], h.trans (by norm_num [slope,mass])⟩
+  | succ n hn ih =>
+    rcases le_total (slope n) B with h'|h'
+    · exact ⟨n,hn,h',h⟩
+    · exact ih h'
 
-set_option maxHeartbeats 1600000 in
-theorem row11 : Valid true true false true 360 160 207 30 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (4*x) ((-3):ℝ) with h0|g0
-  · have h := bernstein (4*x-(-4)) ((-3)-4*x) (by linarith) (by linarith)
-      481280 967680 1669120 3728640 3884480 1343360
-    push_cast at h
-    linear_combination ((1:ℝ)/10240) * h
-  rcases le_total (4*x) ((-2):ℝ) with h1|g1
-  · have h := bernstein (4*x-(-3)) ((-2)-4*x) (by linarith) (by linarith)
-      1343360 9549120 26387200 34944000 22200320 5442560
-    push_cast at h
-    linear_combination ((1:ℝ)/10240) * h
-  rcases le_total (2*x) (0:ℝ) with h2|g2
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      170080 1163680 3024960 3710720 2160000 485440
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    15170 92550 209140 224220 131930 44270
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem attained {B : ℝ} (h : 0 ≤ B) (hb : B ≤ 1) : ∃ c, Exact B c := by
+  rcases le_total B (2/9) with h1|h1
+  · exact ⟨_,low h h1⟩
+  rcases le_total B (3/7) with h2|h2
+  · exact ⟨_,middle h1 h2⟩
+  rcases hb.eq_or_lt with hh | hh
+  · subst B
+    exact ⟨_,endpoint⟩
+  obtain ⟨j,hj,h3,h4⟩ := cover h2 hh
+  exact ⟨_,high hj h3 h4⟩
 
-set_option maxHeartbeats 1600000 in
-theorem row12 : Valid false false true true 1186 452 80 30 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      4480 149440 324800 260480 86720 10880
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      10880 22080 1920 27200 71360 39680
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    1240 14140 61480 124080 120480 49780
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+theorem examples :
+    Exact (1/3) (7/39) ∧ Exact (1/2) (3/25) ∧ Exact (3/5) (11/125) ∧
+    Exact (2/3) (1/15) ∧ Exact (4/5) (11/325) := by
+  refine ⟨?_,?_,?_,?_,?_⟩
+  · convert middle (B := 1/3) (by norm_num) (by norm_num) using 1 <;> norm_num
+  · convert high (B := 1/2) (j := 3) (by omega) (by norm_num [slope,mass])
+      (by norm_num [slope,mass]) using 1 <;> norm_num [mass]
+  · convert high (B := 3/5) (j := 3) (by omega) (by norm_num [slope,mass])
+      (by norm_num [slope,mass]) using 1 <;> norm_num [mass]
+  · convert high (B := 2/3) (j := 3) (by omega) (by norm_num [slope,mass])
+      (by norm_num [slope,mass]) using 1 <;> norm_num [mass]
+  · convert high (B := 4/5) (j := 4) (by omega) (by norm_num [slope,mass])
+      (by norm_num [slope,mass]) using 1 <;> norm_num [mass]
 
-set_option maxHeartbeats 1600000 in
-theorem row13 : Valid true false true true 360 (-57) 80 30 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      18240 13920 1600 160160 244800 95360
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      95360 708800 2016160 2712960 1724640 419200
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    13100 88710 224640 264380 150580 40030
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
+end HeightGate
 
-set_option maxHeartbeats 1600000 in
-theorem row14 : Valid false true true true 818 160 80 30 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (2*x) ((-1):ℝ) with h0|g0
-  · have h := bernstein (2*x-(-2)) ((-1)-2*x) (by linarith) (by linarith)
-      31360 98880 75200 37120 52160 27520
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  rcases le_total (2*x) (0:ℝ) with h1|g1
-  · have h := bernstein (2*x-(-1)) (0-2*x) (by linarith) (by linarith)
-      27520 223040 720640 1097280 776000 208640
-    push_cast at h
-    linear_combination ((1:ℝ)/320) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    6520 49300 141960 195680 136480 44780
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
-
-set_option maxHeartbeats 1600000 in
-theorem row15 : Valid true true true true 360 160 80 30 := by
-  intro x hx hy
-  norm_num [base,cell,quad,cube,quart,quint]
-  rcases le_total (1*x) (0:ℝ) with h0|g0
-  · have h := bernstein (1*x-(-1)) (0-1*x) (by linarith) (by linarith)
-      0 14700 48800 81000 56800 14700
-    push_cast at h
-    linear_combination ((1:ℝ)/10) * h
-  have h := bernstein (1*x-0) (1-1*x) (by linarith) (by linarith)
-    14700 90200 214600 250000 149900 43800
-  push_cast at h
-  linear_combination ((1:ℝ)/10) * h
-
-end FiveGate
-
-#print axioms FiveGate.row8
-#print axioms FiveGate.row9
-#print axioms FiveGate.row10
-#print axioms FiveGate.row11
-#print axioms FiveGate.row12
-#print axioms FiveGate.row13
-#print axioms FiveGate.row14
-#print axioms FiveGate.row15
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset Filter
-
-namespace FiveGate
-
-theorem select (i j k l : Bool) :
-    ∃ r s t u : ℝ, Allowed i 360 r ∧ Allowed j 160 s ∧
-      Allowed k 80 t ∧ Allowed l 30 u ∧ Valid i j k l r s t u := by
-  cases i <;> cases j <;> cases k <;> cases l
-  · refine ⟨1504,925,431,119,?_,?_,?_,?_,row0⟩ <;> norm_num [Allowed]
-  · refine ⟨1382,722,245,30,?_,?_,?_,?_,row8⟩ <;> norm_num [Allowed]
-  · refine ⟨1232,501,80,-22,?_,?_,?_,?_,row4⟩ <;> norm_num [Allowed]
-  · refine ⟨1186,452,80,30,?_,?_,?_,?_,row12⟩ <;> norm_num [Allowed]
-  · refine ⟨985,160,-133,-82,?_,?_,?_,?_,row2⟩ <;> norm_num [Allowed]
-  · refine ⟨903,160,-13,30,?_,?_,?_,?_,row10⟩ <;> norm_num [Allowed]
-  · refine ⟨808,160,80,68,?_,?_,?_,?_,row6⟩ <;> norm_num [Allowed]
-  · refine ⟨818,160,80,30,?_,?_,?_,?_,row14⟩ <;> norm_num [Allowed]
-  · refine ⟨360,-636,-606,-197,?_,?_,?_,?_,row1⟩ <;> norm_num [Allowed]
-  · refine ⟨360,-338,-154,30,?_,?_,?_,?_,row9⟩ <;> norm_num [Allowed]
-  · refine ⟨360,-144,80,105,?_,?_,?_,?_,row5⟩ <;> norm_num [Allowed]
-  · refine ⟨360,-57,80,30,?_,?_,?_,?_,row13⟩ <;> norm_num [Allowed]
-  · refine ⟨360,160,439,228,?_,?_,?_,?_,row3⟩ <;> norm_num [Allowed]
-  · refine ⟨360,160,207,30,?_,?_,?_,?_,row11⟩ <;> norm_num [Allowed]
-  · refine ⟨360,160,80,-54,?_,?_,?_,?_,row7⟩ <;> norm_num [Allowed]
-  · refine ⟨360,160,80,30,?_,?_,?_,?_,row15⟩ <;> norm_num [Allowed]
-
-end FiveGate
-
-#print axioms FiveGate.select
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset Filter
-
-namespace FiveGate
-
-def price (active : Bool) (w m b : ℝ) : ℝ :=
-  if active then w*(m+b) else 2000*|b|
-
-theorem price_le {i : Bool} {w u : ℝ} (h : Allowed i w u) (m b : ℝ) :
-    cell i w * m + u*b ≤ price i w m b := by
-  cases i
-  · change |u| ≤ 2000 at h
-    change 0 * m + u*b ≤ 2000*|b|
-    rw [zero_mul,zero_add]
-    exact (le_abs_self _).trans ((abs_mul _ _).le.trans
-      (mul_le_mul_of_nonneg_right h (abs_nonneg _)))
-  · change u = w at h
-    change w*m + u*b ≤ w*(m+b)
-    rw [h,mul_add]
-
-def Fits (m a b c d e : ℝ) : Prop :=
-  ∀ v r s t u : ℝ, (∀ y : ℝ, 880 ≤ v+2000*Real.cos y+
-    r*Real.cos (2*y)+s*Real.cos (3*y)+t*Real.cos (4*y)+u*Real.cos (5*y)) →
-      880*m ≤ v*m+2000*a+r*b+s*c+t*d+u*e
-
-theorem finite_fits {α : Type*} (I : Finset α) (z θ : α → ℝ)
-    (hz : ∀ n ∈ I, 0 ≤ z n) :
-    Fits (∑ n ∈ I, z n) (∑ n ∈ I, z n * Real.cos (θ n))
-      (∑ n ∈ I, z n*Real.cos (2*θ n)) (∑ n ∈ I, z n*Real.cos (3*θ n))
-      (∑ n ∈ I, z n*Real.cos (4*θ n)) (∑ n ∈ I, z n*Real.cos (5*θ n)) := by
-  intro v r s t u h
-  simp only [mul_sum,← sum_add_distrib]
-  refine sum_le_sum fun n hn => ?_
-  have hh := mul_le_mul_of_nonneg_right (h (θ n)) (hz n hn)
-  convert hh using 1
-  ring
-
-theorem one_window {m a b c d e : ℝ} (hf : Fits m a b c d e) (i j k l : Bool) :
-    880*m ≤ 2000*(m+a) + price i 360 m b + price j 160 m c +
-      price k 80 m d + price l 30 m e := by
-  obtain ⟨r,s,t,u,hi,hj,hk,hl,ht⟩ := select i j k l
-  have hh : 880*m ≤ base i j k l*m+2000*a+r*b+s*c+t*d+u*e := by
-    apply hf
-    intro y
-    have h := ht (Real.cos y) (Real.neg_one_le_cos _) (Real.cos_le_one _)
-    rw [← quart_eq,← quint_eq,Real.cos_two_mul,Real.cos_three_mul]
-    exact h
-  unfold base at hh
-  linear_combination hh + price_le hi m b + price_le hj m c +
-    price_le hk m d + price_le hl m e
-
-end FiveGate
-
-#print axioms FiveGate.price_le
-#print axioms FiveGate.finite_fits
-#print axioms FiveGate.one_window
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset Filter
-
-namespace FiveGate
-
-def charge (b : Bool) (m r : ℝ) := if b then m+r else 0
-
-def loss (b : Bool) (r : ℝ) := if b then 0 else |r|
-
-theorem split_price (i : Bool) (w m b : ℝ) :
-    price i w m b = w*charge i m b + 2000*loss i b := by
-  cases i <;> simp [price,charge,loss]
-
-theorem total_budget {α : Type*} (I : Finset α)
-    (m a b c d e : α → ℝ) (i j k l : α → Bool)
-    (hf : ∀ n ∈ I, Fits (m n) (a n) (b n) (c n) (d n) (e n))
-    {F G H : ℝ}
-    (h1 : ∑ n ∈ I, (m n+a n) ≤ F)
-    (h2 : ∑ n ∈ I, charge (i n) (m n) (b n) ≤ G)
-    (h3 : ∑ n ∈ I, charge (j n) (m n) (c n) ≤ G)
-    (h4 : ∑ n ∈ I, charge (k n) (m n) (d n) ≤ G)
-    (h5 : ∑ n ∈ I, charge (l n) (m n) (e n) ≤ G)
-    (he : ∑ n ∈ I, (loss (i n) (b n) + loss (j n) (c n) +
-      loss (k n) (d n) + loss (l n) (e n)) ≤ H) :
-    88*(∑ n ∈ I, m n) ≤ 200*F+63*G+200*H := by
-  have hi := sum_le_sum (s := I) (fun n hn =>
-    one_window (hf n hn) (i n) (j n) (k n) (l n))
-  simp only [split_price,sum_add_distrib,← mul_sum] at hi
-  simp only [sum_add_distrib] at h1 he
-  linarith only [hi,h1,h2,h3,h4,h5,he]
-
-#check total_budget
-
-end FiveGate
-
-#print axioms FiveGate.split_price
-#print axioms FiveGate.total_budget
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset Filter
-
-namespace FiveGate
-
-theorem series_fits {α : Type*} (z θ : α → ℝ)
-    (hz : ∀ n, 0 ≤ z n) {m a b c d e : ℝ}
-    (h0 : HasSum z m) (h1 : HasSum (fun n => z n*Real.cos (θ n)) a)
-    (h2 : HasSum (fun n => z n*Real.cos (2*θ n)) b)
-    (h3 : HasSum (fun n => z n*Real.cos (3*θ n)) c)
-    (h4 : HasSum (fun n => z n*Real.cos (4*θ n)) d)
-    (h5 : HasSum (fun n => z n*Real.cos (5*θ n)) e) :
-    Fits m a b c d e := by
-  intro v r s t u h
-  have hr := (((((h0.mul_left v).add (h1.mul_left 2000)).add (h2.mul_left r)).add
-    (h3.mul_left s)).add (h4.mul_left t)).add (h5.mul_left u)
-  refine hasSum_le (fun n => ?_) (h0.mul_left 880) hr
-  have hh := mul_le_mul_of_nonneg_right (h (θ n)) (hz n)
-  linear_combination hh
-
-end FiveGate
-
-#print axioms FiveGate.series_fits
+#print axioms HeightGate.growth
+#print axioms HeightGate.eventually_above
+#print axioms HeightGate.cover
+#print axioms HeightGate.attained
+#print axioms HeightGate.examples
 end RoundTwo
 end
