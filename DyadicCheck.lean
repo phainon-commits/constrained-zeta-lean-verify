@@ -8100,3 +8100,200 @@ end NewtonGate
 #print axioms NewtonGate.W_of_sparseDepth
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem debtTerm_step (d n : ℕ) :
+    debtTerm (d+1) n ≤ cesaro (debtTerm d) n := by
+  have hn : 0 < (n:ℝ)+1 := by positivity
+  simp only [debtTerm,level,cesaro,prefixA,abs_div,abs_of_pos hn,
+    Finset.sum_sub_distrib,← sub_div]
+  exact div_le_div_of_nonneg_right (sub_le_sub (Finset.abs_sum_le_sum_abs _ _) le_rfl) hn.le
+
+theorem debt_step (d N : ℕ) : debt (d+1) N ≤ 4 * debt d N := by
+  calc
+    _ ≤ ∑ n ∈ Finset.range N, cesaro (debtTerm d) n * rise n (3/4) :=
+      sum_le_sum fun n _ => mul_le_mul_of_nonneg_right (debtTerm_step d n)
+        (rise_pos (by norm_num) _).le
+    _ ≤ _ := by
+      have h := cesaro_finite (debtTerm d) (3/4) N
+      have hp : 0 ≤ prefixA (debtTerm d) N := sum_nonneg fun n _ => debt_pos _ _
+      unfold debt
+      linarith [mul_nonneg hp (rise_pos (by norm_num : (0:ℝ) < 3/4) N).le]
+
+theorem debt_nonneg (d N : ℕ) : 0 ≤ debt d N :=
+  sum_nonneg fun _ _ => mul_nonneg (debt_pos _ _) (rise_pos (by norm_num) _).le
+
+theorem debt_pad {d k : ℕ} (h : d ≤ k) (N : ℕ) : debt k N ≤ 4^k * debt d N := by
+  induction k, h using Nat.le_induction with
+  | base => exact le_mul_of_one_le_left (debt_nonneg _ _) (one_le_pow₀ (by norm_num))
+  | succ k _ ih =>
+    rw [pow_succ',mul_assoc]
+    exact (debt_step k N).trans (mul_le_mul_of_nonneg_left ih (by norm_num))
+
+def subpower : Prop :=
+  ∃ C : ℝ, 0 < C ∧ ∀ B : ℕ, ∃ d k N : ℕ, d ≤ k ∧ B^(k+1) ≤ N ∧ debt d N ≤ C^(k+1)
+
+theorem subpower.soft (h : subpower) : softDepth := by
+  obtain ⟨C,hC,h⟩ := h
+  refine ⟨4*C,by positivity,?_⟩
+  intro B
+  obtain ⟨d,k,N,hd,hN,hp⟩ := h B
+  refine ⟨k,N,hN,(debt_pad hd N).trans ?_⟩
+  rw [mul_pow]
+  exact mul_le_mul (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 4) (Nat.le_succ k)) hp
+    (debt_nonneg _ _) (by positivity)
+
+theorem RH_of_subpower (h : subpower) : RiemannHypothesis := RH_of_softDepth h.soft
+
+theorem W_of_subpower (h : subpower) : W := W_of_softDepth h.soft
+
+end NewtonGate
+
+#print axioms NewtonGate.debtTerm_step
+#print axioms NewtonGate.debt_step
+#print axioms NewtonGate.debt_nonneg
+#print axioms NewtonGate.debt_pad
+#print axioms NewtonGate.subpower.soft
+#print axioms NewtonGate.RH_of_subpower
+#print axioms NewtonGate.W_of_subpower
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem level_half :
+    ∃ C : ℝ, 0 < C ∧ ∀ d n, |level d n| ≤ C * 2^d * half n := by
+  obtain ⟨N,hN⟩ := eventually_atTop.mp (price_small 1 zero_lt_one)
+  let C := 1 + ∑ n ∈ Finset.range N, |level 0 n| / half n
+  have hc : 1 ≤ C := le_add_of_nonneg_right <|
+    sum_nonneg fun i _ => div_nonneg (abs_nonneg _) (half_pos i).le
+  refine ⟨C,by linarith,?_⟩
+  intro d
+  induction d with
+  | zero =>
+    intro n
+    rw [pow_zero,mul_one]
+    rcases lt_or_ge n N with hn | hn
+    · rw [← div_le_iff₀ (half_pos n)]
+      exact (single_le_sum (f := fun i => |level 0 i| / half i)
+        (fun i _ => div_nonneg (abs_nonneg _) (half_pos i).le)
+        (mem_range.mpr hn)).trans (le_add_of_nonneg_left zero_le_one)
+    simpa only [level,abs_neg] using (hN _ hn).trans
+      (mul_le_mul_of_nonneg_right hc (half_pos n).le)
+  | succ d ih =>
+    intro n
+    have hp := half_pos n
+    have hC : 0 < C := by linarith
+    rw [level,cesaro,prefixA,abs_div,abs_of_pos (by positivity : 0 < (n:ℝ)+1),
+      div_le_iff₀ (by positivity : 0 < (n:ℝ)+1)]
+    calc
+      _ ≤ ∑ j ∈ Finset.range (n+1), C * 2^d * half j :=
+        (Finset.abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => ih j)
+      _ = C * 2^d * ((2*(n:ℝ)+1)*half n) := by rw [← Finset.mul_sum,half_sum]
+      _ ≤ _ := by
+        rw [pow_succ]
+        linarith [show 0 < C*2^d*half n by positivity]
+
+def toll (n : ℕ) : ℚ :=
+  Ring.multichoose (1/2:ℚ) n * Ring.multichoose (3/4:ℚ) n
+
+def fine (N d : ℕ) := ∑ n ∈ failures N d, toll n
+
+theorem rat_rise (n : ℕ) (q : ℚ) : ((Ring.multichoose q n : ℚ) : ℝ) = rise n q := by
+  induction n with
+  | zero => simp [rise]
+  | succ n ih =>
+    rw [step,rise_step]
+    push_cast
+    rw [ih]
+
+theorem toll_cast (n : ℕ) : (toll n:ℝ) = half n * rise n (3/4) := by
+  rw [toll,Rat.cast_mul,rat_rise,rat_rise]
+  norm_num [half]
+
+end NewtonGate
+
+#print axioms NewtonGate.level_half
+#print axioms NewtonGate.rat_rise
+#print axioms NewtonGate.toll_cast
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem debt_fine :
+    ∃ C : ℝ, 0 < C ∧ ∀ N d, debt d N ≤ C * 2^d * (fine N d:ℝ) := by
+  obtain ⟨C,hC,h⟩ := level_half
+  refine ⟨2*C,by positivity,?_⟩
+  intro N d
+  have hz (n : ℕ) (hn : n ∈ Finset.range N) (ha : n ∉ failures N d) :
+      debtTerm d n * rise n (3/4) = 0 := by
+    have hh : ticket N d n ≤ 1 :=
+      le_of_not_gt (fun hk => ha (Finset.mem_filter.mpr ⟨hn,hk⟩))
+    have hk := (ticket_iff d (mem_range.mp hn).le).mp hh
+    rw [debtTerm,abs_of_nonneg hk,sub_self,zero_mul]
+  unfold debt fine
+  rw [← sum_subset (show failures N d ⊆ Finset.range N from filter_subset _ _) hz,
+    Rat.cast_sum,Finset.mul_sum]
+  apply Finset.sum_le_sum
+  intro n _
+  rw [toll_cast,← mul_assoc]
+  apply mul_le_mul_of_nonneg_right _ (rise_pos (by norm_num) _).le
+  unfold debtTerm
+  linarith [h d n, neg_le_abs (level d n)]
+
+def cheap : Prop :=
+  ∀ B : ℕ, ∃ d k N : ℕ, d ≤ k ∧ B^(k+1) ≤ N ∧ fine N d ≤ 2^(k+1)
+
+theorem cheap.sub (h : cheap) : subpower := by
+  obtain ⟨C,hC,hf⟩ := debt_fine
+  refine ⟨(1+C)*4,by positivity,?_⟩
+  intro B
+  obtain ⟨d,k,N,hd,hN,hp⟩ := h B
+  refine ⟨d,k,N,hd,hN,(hf N d).trans ?_⟩
+  have hh : (fine N d:ℝ) ≤ 2^(k+1) := by exact_mod_cast hp
+  calc
+    _ ≤ C * 2^d * 2^(k+1) := mul_le_mul_of_nonneg_left hh (by positivity)
+    _ ≤ C * 2^(k+1) * 2^(k+1) := by
+      have he := pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (hd.trans (Nat.le_succ k))
+      exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left he hC.le) (by positivity)
+    _ = C * 4^(k+1) := by rw [mul_assoc,← mul_pow]; norm_num
+    _ ≤ _ := absorb hC.le (by norm_num) _
+
+theorem RH_of_cheap (h : cheap) : RiemannHypothesis := RH_of_subpower h.sub
+
+theorem W_of_cheap (h : cheap) : W := W_of_subpower h.sub
+
+theorem RH_of_rational_cost (h : ∀ B : ℕ, ∃ d k N : ℕ, d ≤ k ∧ B^(k+1) ≤ N ∧
+    (∑ n ∈ (Finset.range N).filter (fun n => 1 < ticket N d n),
+      Ring.multichoose (1/2:ℚ) n * Ring.multichoose (3/4:ℚ) n) ≤ 2^(k+1)) :
+    RiemannHypothesis := RH_of_cheap h
+
+#check RH_of_rational_cost
+#check W_of_cheap
+
+end NewtonGate
+
+#print axioms NewtonGate.debt_fine
+#print axioms NewtonGate.cheap.sub
+#print axioms NewtonGate.RH_of_cheap
+#print axioms NewtonGate.W_of_cheap
+#print axioms NewtonGate.RH_of_rational_cost
+end RoundTwo
+end
