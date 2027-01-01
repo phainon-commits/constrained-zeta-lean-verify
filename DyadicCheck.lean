@@ -20304,7 +20304,7 @@ theorem local_large {x t A : ℝ} (hx : 0 < x) (hxt : 32*x ≤ t) (hA : 0 < A)
        abs_of_nonneg (sq_nonneg v)]
   refine le_trans ?_ (div_le_div_of_nonneg_right
     (mul_le_mul (hf v hl hv.2) h1 (by norm_num) (abs_nonneg _)) (sq_nonneg v))
-  exact le_of_eq (by field_simp <;> ring)
+  exact le_of_eq (by field_simp; ring)
 
 def width := 32 * exp 576
 
@@ -20560,7 +20560,7 @@ theorem minus_of_prefix {b : ℝ} (hb : 1/2 ≤ b)
   · simp [addPair,partialL_zero,Real.zero_rpow hp.ne']
   have hx : 1 ≤ (n:ℝ) := by exact_mod_cast (show 1 ≤ n by omega)
   have he (i : ℕ) (hi : i ≤ n) : |partialL i| ≤ K*(2:ℝ)^a*(n:ℝ)^a := by
-    rw [partialL_range,mul_assoc,← Real.mul_rpow (by norm_num) (Nat.cast_nonneg n)]
+    rw [RawGate.partialL_range,mul_assoc,← Real.mul_rpow (by norm_num) (Nat.cast_nonneg n)]
     have hi' : (i:ℝ) ≤ n := Nat.cast_le.mpr hi
     exact (hf i).trans (mul_le_mul_of_nonneg_left
        (Real.rpow_le_rpow (by positivity) (by linarith) hp.le) hK.le)
