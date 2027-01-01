@@ -7717,7 +7717,7 @@ theorem at_origin (d : ℕ → ℕ) :
     (hv.analyticOnNhd ho _ hm).mul (hu.analyticOnNhd ho _ hm).cexp
   have he : (fun z => target z * Complex.exp (sheet z)) =ᶠ[𝓝 (c:ℂ)] fun _ => 1 := by
     refine near_real ha analyticAt_const ?_
-    filter_upwards [lt_mem_nhds (by linarith : 0 < c),gt_mem_nhds hc] with x _ hx
+    filter_upwards [gt_mem_nhds hc] with x hx
     rw [sheet_real hx,target_real hx]
   exact local_residual ho hm hu hv (fun i => (lifted_diff d i).differentiableOn)
     he (local_lift d hp hc)
@@ -7768,5 +7768,334 @@ end NewtonGate
 #print axioms NewtonGate.RH_of_slowDepth
 #print axioms NewtonGate.W_of_slowDepth
 #print axioms NewtonGate.RH_of_unbounded_bases
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def debtTerm (d n : ℕ) := |level d n| - level d n
+
+def debt (d N : ℕ) := ∑ n ∈ Finset.range N, debtTerm d n * rise n (3/4)
+
+def chargeRows (d : ℕ → ℕ) : Prop :=
+  ∃ K : ℝ, 0 < K ∧ ∀ i, debt (d i) (wall (width d) i) ≤ K^(d i+1)
+
+def unsigned (d m : ℕ → ℕ) : Family := fun i =>
+  block (fun n => |level (d i) n|) (wall m i)
+
+def changeBlock (d : ℕ → ℕ) : Family := fun i =>
+  block (debtTerm (d i)) (wall (width d) i)
+
+theorem debt_pos (d n : ℕ) : 0 ≤ debtTerm d n :=
+  sub_nonneg.mpr (le_abs_self _)
+
+theorem debt_mono (d : ℕ) : Monotone (debt d) := by
+  intro N M h
+  exact sum_le_sum_of_subset_of_nonneg (Finset.range_mono h)
+    (fun i _ _ => mul_nonneg (debt_pos _ _) (rise_pos (by norm_num) i).le)
+
+theorem chargeRows.change {d : ℕ → ℕ} (hd : chargeRows d) {c r : ℝ}
+    (hc : 0 < c) (hr : c+r ≤ 3/4) :
+    mild d (changeBlock d) (closedBall (c:ℂ) r) := by
+  obtain ⟨K,hK,h⟩ := hd
+  refine ⟨K,hK,?_⟩
+  unfold held
+  filter_upwards with i z hz
+  have h1 : ‖z‖ ≤ 3/4 := by
+    have hh := norm_le_norm_add_norm_sub' z (c:ℂ)
+    rw [norm_real,Real.norm_eq_abs,abs_of_pos hc] at hh
+    rw [mem_closedBall,dist_eq_norm] at hz
+    linarith
+  refine le_trans ?_ (h i)
+  unfold changeBlock debt block
+  refine (norm_sum_le _ _).trans (sum_le_sum fun n _ => ?_)
+  rw [norm_mul,norm_real,Real.norm_eq_abs,abs_of_nonneg (debt_pos _ _)]
+  exact mul_le_mul_of_nonneg_left (norm_poly_le h1 n) (debt_pos _ _)
+
+theorem unsigned_mild (d : ℕ → ℕ) :
+    mild (width d) (unsigned d d) (closedBall (0:ℂ) 1) := by
+  obtain ⟨C,hC,h⟩ := level_cap
+  refine ⟨(1+C)*2,by positivity,?_⟩
+  unfold held
+  filter_upwards with i z hz
+  rw [mem_closedBall,dist_zero_right] at hz
+  calc
+    _ ≤ ∑ _j ∈ Finset.range (wall d i), C := by
+      refine (norm_sum_le _ _).trans (sum_le_sum fun j _ => ?_)
+      rw [norm_mul,norm_real,Real.norm_eq_abs,abs_abs]
+      exact (mul_le_of_le_one_right (abs_nonneg _)
+        ((norm_poly_le hz _).trans_eq (rise_one _))).trans (h _ _)
+    _ = C * 2^(width d i) := by simp [wall,mul_comm]
+    _ ≤ _ := (mul_le_mul_of_nonneg_left
+      (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (Nat.le_succ _)) hC.le).trans
+        (absorb hC.le (by norm_num) _)
+
+theorem combined (d : ℕ → ℕ) (i : ℕ) :
+    (model d i + changeBlock d i) + (partialLevel d (width d) i - model d i) =
+      unsigned d (width d) i := by
+  rw [show ∀ a b c : ℂ → ℂ, (a+b)+(c-a)=b+c by intros; abel]
+  funext z
+  simp only [Pi.add_apply,changeBlock,partialLevel,unsigned,block]
+  rw [← Finset.sum_add_distrib]
+  refine sum_congr rfl fun j _ => ?_
+  rw [debtTerm,ofReal_sub,sub_mul]
+  abel
+
+end NewtonGate
+
+#print axioms NewtonGate.debt_pos
+#print axioms NewtonGate.debt_mono
+#print axioms NewtonGate.chargeRows.change
+#print axioms NewtonGate.unsigned_mild
+#print axioms NewtonGate.combined
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem chargeRows.local_bound {d : ℕ → ℕ} (hd : chargeRows d)
+    {c s r : ℝ} (hp : 1/4 < c) (hc : c < 1/2) (hs : 0 < s)
+    (hsr : s < r) (hr : r < c-1/4) :
+    mild d (unsigned d d) (closedBall (c:ℂ) s) := by
+  let F := partialLevel d (width d)
+  let E : Family := fun i z => F i z - model d i z
+  obtain ⟨U,hU,h⟩ := trunc_close d (width d) (width_ge d) hp hc
+  obtain ⟨a,ha,haU⟩ := nhds_basis_closedBall.mem_iff.mp hU
+  let w := min a s
+  have hw := lt_min ha hs
+  have hwr : w < r := lt_of_le_of_lt (min_le_right _ _) hsr
+  have hr' : r < 1-c := by linarith
+  have hg (i : ℕ) : DifferentiableOn ℂ (model d i) (closedBall (c:ℂ) r) :=
+    (model_diff d hc i).mono (closedBall_subset_ball hr)
+  have he (i : ℕ) : DifferentiableOn ℂ (E i) (closedBall (c:ℂ) w) :=
+    ((partial_diff d (width d) i).differentiableOn.sub (hg i)).mono
+      (closedBall_subset_closedBall hwr.le)
+  have hu : closedBall (c:ℂ) (1-c) ⊆ closedBall (0:ℂ) 1 := by
+    apply closedBall_subset_closedBall'
+    rw [dist_zero_right,norm_real,Real.norm_eq_abs,abs_of_pos (by linarith : 0 < c)]
+    linarith
+  have hq (i : ℕ) : Differentiable ℂ (changeBlock d i) := block_diff _ _
+  have hu' (i : ℕ) : Differentiable ℂ (unsigned d d i) := block_diff _ _
+  refine mixed_bound (g := fun i => model d i + changeBlock d i) hw hwr hs hsr hr'
+    (fun i => (hu' i).differentiableOn) (fun i => (hg i).add (hq i).differentiableOn) he
+    ((unsigned_mild d).mono hu)
+    ((model_mild d hc hr).add (hd.change (by linarith) (by linarith)))
+    (h.mono ((closedBall_subset_closedBall (min_le_left a s)).trans haU)) ?_
+  intro i k
+  have hc' : (c:ℂ) ∈ ball (c:ℂ) (c-1/4) := mem_ball_self (by linarith)
+  have hm := (model_diff d hc i).analyticOnNhd isOpen_ball (c:ℂ) hc'
+  have h1 : AnalyticAt ℂ (model d i + changeBlock d i) (c:ℂ) :=
+    hm.add ((hq i).analyticAt _)
+  have h2 : AnalyticAt ℂ (partialLevel d (width d) i - model d i) (c:ℂ) :=
+    ((partial_diff d (width d) i).analyticAt _).sub hm
+  refine (ordered_jets (v := fun n => |level (d i) n|) (by linarith : 0 < c)
+    (wall_nested d i) (fun _ _ => abs_nonneg _) k).trans ?_
+  change ‖iteratedDeriv k (unsigned d (width d) i) (c:ℂ)‖ ≤ _
+  rw [← combined, iteratedDeriv_add h1.contDiffAt h2.contDiffAt]
+  exact norm_add_le _ _
+
+theorem chargeRows.real_bound {d : ℕ → ℕ} (hd : chargeRows d)
+    {t : ℝ} (ht : 1/2 ≤ t) (ht' : t < 3/4) :
+    ∃ A : ℝ, 0 < A ∧ ∀ᶠ i in atTop, ‖unsigned d d i t‖ ≤ A^(d i+1) := by
+  obtain ⟨c,hc,hc'⟩ := exists_between (by linarith : (t+1/4)/2 < 1/2)
+  obtain ⟨r,hr,hr'⟩ := exists_between (by linarith : t-c < c-1/4)
+  obtain ⟨A,hA,h⟩ := hd.local_bound (by linarith) hc' (by linarith) hr hr'
+  have he : (t:ℂ) ∈ closedBall (c:ℂ) (t-c) := by
+    rw [mem_closedBall, dist_eq_norm, ← ofReal_sub, norm_real, Real.norm_eq_abs,
+      abs_of_nonneg (by linarith : 0 ≤ t-c)]
+  exact ⟨A,hA,Filter.Eventually.mono h fun i hi => hi _ he⟩
+
+end NewtonGate
+
+#print axioms NewtonGate.chargeRows.local_bound
+#print axioms NewtonGate.chargeRows.real_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem block_unsigned {a : ℕ → ℝ} {M : ℕ} {t C : ℝ} {z : ℂ}
+    (ht : 0 < t) (h : ∀ i, ‖poly i z‖ ≤ C * rise i t) :
+    ‖block a M z‖ ≤ C * ‖block (fun i => |a i|) M t‖ := by
+  have he : block (fun i => |a i|) M t =
+      ((∑ i ∈ Finset.range M, |a i| * rise i t : ℝ) : ℂ) := by
+    simp [block,poly_real]
+  rw [he,norm_real,Real.norm_eq_abs,abs_of_nonneg
+    (sum_nonneg (fun i _ => mul_nonneg (abs_nonneg _) (rise_pos ht i).le))]
+  rw [Finset.mul_sum]
+  refine (norm_sum_le _ _).trans (sum_le_sum fun i _ => ?_)
+  rw [norm_mul,norm_real,Real.norm_eq_abs,mul_left_comm C]
+  exact mul_le_mul_of_nonneg_left (h i) (abs_nonneg _)
+
+theorem chargeRows.half_plane {d : ℕ → ℕ} (hd : chargeRows d)
+    {z : ℂ} (hz : z.re < 3/4) :
+    mildAt d (partialLevel d d) z := by
+  obtain ⟨t,ht,ht'⟩ := exists_between (show max z.re (1/2) < 3/4 by
+    exact max_lt hz (by norm_num))
+  obtain ⟨hz',ht0⟩ := max_lt_iff.mp ht
+  obtain ⟨b,hb,hb'⟩ := exists_between hz'
+  obtain ⟨A,hA,h⟩ := hd.real_bound ht0.le ht'
+  have ht1 : 0 < t := by linarith
+  obtain ⟨K,hK⟩ := rect_bound ht1 hb' (show 0 < ‖z‖+1 by positivity)
+  let U := {w : ℂ | w.re < b} ∩ {w : ℂ | ‖w‖ < ‖z‖+1}
+  have ho : IsOpen U := (isOpen_lt continuous_re continuous_const).inter
+    (isOpen_lt continuous_norm continuous_const)
+  refine ⟨U,ho.mem_nhds ⟨hb,lt_add_one ‖z‖⟩,(1+|K|)*A,by positivity,?_⟩
+  unfold held
+  filter_upwards [h] with i hi w hw
+  have hh (j : ℕ) : ‖poly j w‖ ≤ |K| * rise j t :=
+    (hK w hw.1 hw.2 _).trans (mul_le_mul_of_nonneg_right
+      (le_abs_self _) (rise_pos ht1 _).le)
+  exact (block_unsigned (a := level (d i)) (M := wall d i) ht1 hh).trans
+    ((mul_le_mul_of_nonneg_left hi (abs_nonneg K)).trans (absorb (abs_nonneg K) hA _))
+
+theorem chargeRows.lifted_mild {d : ℕ → ℕ} (hd : chargeRows d)
+    {z : ℂ} (hz : z.re < 3/4) : mildAt d (lifted d) z := by
+  have h := (powers_mild d z).mul (hd.half_plane hz)
+  have hb : ContinuousAt (fun w => -block correction 2 w) z :=
+    (block_diff correction 2).continuous.continuousAt.neg
+  unfold lifted
+  simpa only [sub_eq_add_neg] using h.add (mildAt.fixed hb)
+
+end NewtonGate
+
+#print axioms NewtonGate.block_unsigned
+#print axioms NewtonGate.chargeRows.half_plane
+#print axioms NewtonGate.chargeRows.lifted_mild
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def softDepth : Prop :=
+  ∃ K : ℝ, 0 < K ∧ ∀ B : ℕ, ∃ d N : ℕ, B^(d+1) ≤ N ∧ debt d N ≤ K^(d+1)
+
+theorem softDepth.rows (h : softDepth) : ∃ d : ℕ → ℕ, chargeRows d := by
+  obtain ⟨K,hK,h⟩ := h
+  choose d N hN hp using fun i : ℕ => h (2^((i+2)^2))
+  refine ⟨d,K,hK,?_⟩
+  intro i
+  refine le_trans (debt_mono (d i) ?_) (hp i)
+  have hh := hN i
+  rw [← pow_mul] at hh
+  refine le_trans ?_ hh
+  apply Nat.pow_le_pow_right (by decide)
+  unfold width
+  nlinarith [Nat.zero_le (i * d i)]
+
+theorem no_zero_of_softDepth (h : softDepth) {z : ℂ} (hz : z.re < 3/4) :
+    target z ≠ 0 := by
+  obtain ⟨d,hd⟩ := h.rows
+  have hg : chargeRows d := hd
+  let U := {w : ℂ | w.re < 3/4}
+  have ho : IsOpen U := isOpen_lt continuous_re continuous_const
+  have hv : AnalyticOnNhd ℂ target U := DifferentiableOn.analyticOnNhd
+    (fun _ hw => (target_diff hw).differentiableWithinAt) ho
+  have hm : ((3/8:ℝ):ℂ) ∈ U := by norm_num [U]
+  have hn : target ((3/8:ℝ):ℂ) ≠ 0 := by
+    intro hh
+    have he := target_real (by norm_num : (3/8:ℝ) < 1/2)
+    rw [hh,zero_mul] at he
+    exact zero_ne_one he
+  exact residual_nonzero ho (convex_halfSpace_re_lt _).isPreconnected hm hv hn
+    (fun i w _ => (lifted_diff d i).analyticAt w)
+    (fun _ hw => hg.lifted_mild hw) (at_origin d) z hz
+
+theorem RH_of_softDepth (h : softDepth) : RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs h0
+  have h1 : s ≠ 1 := by
+    rintro rfl
+    exact riemannZeta_ne_zero_of_one_le_re (by simp) h0
+  have hz : (1-s/2).re < 3/4 := by rw [sub_re,one_re,div_ofNat_re]; linarith
+  apply no_zero_of_softDepth h hz
+  rw [target,show point (1-s/2) = s by unfold point; ring,
+      regularZeta_eq (ne_zero_of_re_pos (by linarith)) h1,h0]
+  simp
+
+theorem W_of_softDepth (h : softDepth) : W := W_of_RH (RH_of_softDepth h)
+
+
+def failures (N d : ℕ) :=
+  (Finset.range N).filter (fun n => 1 < ticket N d n)
+
+theorem debt_failures :
+    ∃ C : ℝ, 0 < C ∧ ∀ N d, debt d N ≤ C * ((failures N d).card:ℝ) := by
+  obtain ⟨C,hC,h⟩ := level_cap
+  refine ⟨2*C,by positivity,?_⟩
+  intro N d
+  have hz (n : ℕ) (hn : n ∈ Finset.range N) (ha : n ∉ failures N d) :
+      debtTerm d n * rise n (3/4) = 0 := by
+    have hh : ticket N d n ≤ 1 :=
+      le_of_not_gt (fun hk => ha (Finset.mem_filter.mpr ⟨hn,hk⟩))
+    have hk := (ticket_iff d (mem_range.mp hn).le).mp hh
+    rw [debtTerm,abs_of_nonneg hk,sub_self,zero_mul]
+  unfold debt
+  rw [← sum_subset (show failures N d ⊆ Finset.range N from filter_subset _ _) hz]
+  calc
+    _ ≤ ∑ _n ∈ failures N d, 2*C := by
+      apply Finset.sum_le_sum
+      intro n _
+      have ht : rise n (3/4) ≤ 1 :=
+        (rise_antitone (by norm_num : (0:ℝ)<3/4) (by norm_num) (Nat.zero_le n)).trans_eq
+          (by simp [rise])
+      refine (mul_le_of_le_one_right (debt_pos _ _) ht).trans ?_
+      unfold debtTerm
+      linarith [h d n, neg_le_abs (level d n)]
+    _ = 2*C * ((failures N d).card:ℝ) := by rw [sum_const,nsmul_eq_mul,mul_comm]
+
+def sparseDepth : Prop :=
+  ∃ K : ℕ, 1 ≤ K ∧ ∀ B : ℕ, ∃ d N : ℕ, B^(d+1) ≤ N ∧ (failures N d).card ≤ K^(d+1)
+
+theorem sparseDepth.soft (h : sparseDepth) : softDepth := by
+  obtain ⟨K,hK,h⟩ := h
+  have hp : (0:ℝ) < K := Nat.cast_pos.mpr hK
+  obtain ⟨C,hC,hf⟩ := debt_failures
+  refine ⟨(1+C)*K,by positivity,?_⟩
+  intro B
+  obtain ⟨d,N,hN,hd⟩ := h B
+  refine ⟨d,N,hN,(hf N d).trans (le_trans ?_ (absorb hC.le hp _))⟩
+  exact mul_le_mul_of_nonneg_left (by exact_mod_cast hd) hC.le
+
+theorem RH_of_sparseDepth (h : sparseDepth) : RiemannHypothesis :=
+  RH_of_softDepth h.soft
+
+theorem W_of_sparseDepth (h : sparseDepth) : W := W_of_softDepth h.soft
+
+#check softDepth
+#check RH_of_softDepth
+#check RH_of_sparseDepth
+#check W_of_sparseDepth
+
+end NewtonGate
+
+#print axioms NewtonGate.softDepth.rows
+#print axioms NewtonGate.no_zero_of_softDepth
+#print axioms NewtonGate.RH_of_softDepth
+#print axioms NewtonGate.W_of_softDepth
+#print axioms NewtonGate.debt_failures
+#print axioms NewtonGate.sparseDepth.soft
+#print axioms NewtonGate.RH_of_sparseDepth
+#print axioms NewtonGate.W_of_sparseDepth
 end RoundTwo
 end
