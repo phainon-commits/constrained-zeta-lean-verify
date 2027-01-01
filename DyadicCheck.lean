@@ -19605,10 +19605,11 @@ theorem F_cont : ContinuousOn F (Set.Ioi 0) := by
       unfold heat
       fun_prop
     · intro n x hx
+      have hx' : t/2 < x := hx
       have h0 : 0 ≤ heat n x := (exp_pos _).le
       rw [Real.norm_eq_abs,abs_mul,abs_of_nonneg h0]
       refine (mul_le_of_le_one_left h0 (liouville_abs n)).trans ?_
-      exact Real.exp_le_exp.mpr (mul_le_mul_of_nonpos_left hx.le
+      exact Real.exp_le_exp.mpr (mul_le_mul_of_nonpos_left hx'.le
         (neg_nonpos.mpr (Nat.cast_nonneg n)))
   have h1 := hc.congr (fun x hx => F_series ((half_pos hp).trans hx))
   exact (h1.continuousAt (isOpen_Ioi.mem_nhds (show t ∈ Set.Ioi (t/2)
@@ -19808,5 +19809,626 @@ end WaveGate
 #print axioms WaveGate.tooth_pin
 #print axioms WaveGate.tooth_control
 #print axioms WaveGate.tooth_high
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem F_fast {v : ℝ} (hv : 0 < v) : |F v| ≤ 27/v^3 := by
+  have hp := Real.exp_pos (-v)
+  have hu := Real.exp_lt_one_iff.mpr (neg_neg_of_pos hv)
+  have he : 1+v^3/27 ≤ exp v := by
+    have h1 := pow_le_pow_left₀ (by positivity) (Real.add_one_le_exp (v/3)) 3
+    rw [← Real.exp_nat_mul,show ((3:ℕ):ℝ)*(v/3) = v by push_cast; ring] at h1
+    nlinarith [sq_nonneg v]
+  rw [F,abs_mul,abs_of_pos hp]
+  refine (mul_le_mul_of_nonneg_left (G_envelope hp.le hu) hp.le).trans ?_
+  rw [← div_eq_mul_inv,div_le_div_iff₀ (sub_pos.mpr hu) (by positivity)]
+  have h := mul_le_mul_of_nonneg_left he hp.le
+  rw [← Real.exp_add,neg_add_cancel,Real.exp_zero] at h
+  linarith
+
+def tap (x v : ℝ) := (max (v-x) 0)^2 / v^2
+
+theorem tap_range {x v : ℝ} (hx : 0 < x) (hv : 0 < v) :
+    0 ≤ tap x v ∧ tap x v ≤ 1 := by
+  refine ⟨by unfold tap; positivity,?_⟩
+  rw [tap,div_le_one (by positivity)]
+  exact pow_le_pow_left₀ (le_max_right _ _)
+    (max_le (sub_le_self v hx.le) hv.le) _
+
+def orig (x : ℝ) (n : ℕ) (u : ℝ) := F (n*u) * tap x u / u^2
+def stretch (x : ℝ) (n : ℕ) (v : ℝ) := F v * wedge (v/x) n / v^2
+def wash (x v : ℝ) := F v * tooth (v/x) / v^2
+def raw (x u : ℝ) := oscill u * tap x u / u^2
+
+theorem stretch_tap {x v : ℝ} (hx : 0 < x) (n : ℕ) :
+    wedge (v/x) n = (n:ℝ) * tap (n*x) v := by
+  have h : max (v/x-n) 0 = max (v-n*x) 0 / x := by
+    rcases le_total (n*x) v with h|h
+    · rw [max_eq_left (sub_nonneg.mpr ((le_div_iff₀ hx).mpr h)),
+        max_eq_left (sub_nonneg.mpr h),sub_div,mul_div_cancel_right₀ _ hx.ne']
+    · rw [max_eq_right (sub_nonpos.mpr ((div_le_iff₀ hx).mpr h)),
+        max_eq_right (sub_nonpos.mpr h),zero_div]
+  rw [wedge,h,tap,div_pow,div_pow]
+  rcases eq_or_ne v 0 with rfl|hv
+  · simp
+  field_simp
+
+theorem stretch_zero {x v : ℝ} (hx : 0 < x) {n : ℕ} (hv : v ≤ n*x) :
+    stretch x n v = 0 := by
+  rw [stretch,wedge_zero ((div_le_iff₀ hx).mpr hv),mul_zero,zero_div]
+
+end WaveGate
+
+#print axioms WaveGate.F_fast
+#print axioms WaveGate.tap_range
+#print axioms WaveGate.stretch_tap
+#print axioms WaveGate.stretch_zero
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+def base (x v : ℝ) := (27/x^3) * (1/v^2)
+
+theorem base_int {x : ℝ} (hx : 0 < x) :
+    IntegrableOn (base x) (Ioi x) := by
+  have h := (integrableOn_Ioi_rpow_of_lt (by norm_num : -(2:ℝ) < -1) hx).const_mul (27/x^3)
+  exact h.congr_fun (fun v hv => by
+    rw [base,Real.rpow_neg (hx.trans hv).le,Real.rpow_two,one_div]) measurableSet_Ioi
+
+def Good (x : ℝ) (f : ℕ → ℝ → ℝ) : Prop :=
+  ∀ n : ℕ, 1 ≤ n → ContinuousOn (f n) (Ioi x) ∧
+    ∀ v : ℝ, x < v → ‖f n v‖ ≤ 1/(n:ℝ)^2 * base x v
+
+theorem F_shrink {n : ℕ} (hn : 1 ≤ n) {x v : ℝ} (hx : 0 < x) (hv : n*x ≤ v) :
+    |F v|*(n:ℝ) ≤ 1/(n:ℝ)^2*(27/x^3) := by
+  have hn' : 1 ≤ (n:ℝ) := by exact_mod_cast hn
+  have hp : 0 < (n:ℝ) := by linarith
+  have h0 := mul_pos hp hx
+  have h1 := (F_fast (h0.trans_le hv)).trans
+    (div_le_div_of_nonneg_left (by norm_num) (by positivity)
+      (pow_le_pow_left₀ h0.le hv 3))
+  refine (mul_le_mul_of_nonneg_right h1 hp.le).trans ?_
+  exact le_of_eq (by field_simp)
+
+theorem orig_good {x : ℝ} (hx : 0 < x) : Good x (orig x) := by
+  intro n hn
+  have hn' : 1 ≤ (n:ℝ) := by exact_mod_cast hn
+  have hp : 0 < (n:ℝ) := by linarith
+  constructor
+  · have hc : ContinuousOn (fun v : ℝ => F (n*v)) (Ioi x) :=
+      F_cont.comp (by fun_prop : ContinuousOn (fun v : ℝ => (n:ℝ)*v) (Ioi x))
+        (fun _ hv => mul_pos hp (hx.trans hv))
+    have hd : ContinuousOn (tap x) (Ioi x) := by
+      unfold tap
+      exact ContinuousOn.div (by fun_prop) (by fun_prop) (fun _ hv => pow_ne_zero _ (hx.trans hv).ne')
+    exact (hc.mul hd).div (by fun_prop) (fun _ hv => pow_ne_zero _ (hx.trans hv).ne')
+  intro v hv
+  have hv' := hx.trans hv
+  obtain ⟨hl,hu⟩ := tap_range hx hv'
+  rw [orig, Real.norm_eq_abs,abs_div,abs_mul,abs_of_nonneg hl,
+      abs_of_nonneg (sq_nonneg v),base,← mul_assoc,← div_eq_mul_one_div]
+  apply div_le_div_of_nonneg_right _ (sq_nonneg _)
+  exact (mul_le_mul_of_nonneg_left (hu.trans hn') (abs_nonneg _)).trans
+    (F_shrink hn hx (mul_le_mul_of_nonneg_left hv.le hp.le))
+
+theorem stretch_good {x : ℝ} (hx : 0 < x) : Good x (stretch x) := by
+  intro n hn
+  have hn' : 1 ≤ (n:ℝ) := by exact_mod_cast hn
+  have hp : 0 < (n:ℝ) := by linarith
+  constructor
+  · have hc := F_cont.mono (Ioi_subset_Ioi hx.le)
+    have hd : ContinuousOn (fun v => wedge (v/x) n) (Ioi x) := by
+      unfold wedge
+      exact ContinuousOn.div (by fun_prop) (by fun_prop)
+         (fun _ hv => pow_ne_zero _ (div_pos (hx.trans hv) hx).ne')
+    exact (hc.mul hd).div (by fun_prop) (fun _ hv => pow_ne_zero _ (hx.trans hv).ne')
+  intro v hv
+  rcases le_total v (n*x) with h|h
+  · rw [stretch_zero hx h,norm_zero,base]
+    positivity
+  obtain ⟨hl,hu⟩ := wedge_major (div_pos (hx.trans hv) hx) n
+  rw [stretch,Real.norm_eq_abs,abs_div,abs_mul,abs_of_nonneg hl,
+      abs_of_nonneg (sq_nonneg v),base,← mul_assoc,← div_eq_mul_one_div]
+  exact div_le_div_of_nonneg_right
+    ((mul_le_mul_of_nonneg_left hu (abs_nonneg _)).trans (F_shrink hn hx h)) (sq_nonneg _)
+
+end WaveGate
+
+#print axioms WaveGate.base_int
+#print axioms WaveGate.F_shrink
+#print axioms WaveGate.orig_good
+#print axioms WaveGate.stretch_good
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem Good.int {x : ℝ} (hx : 0 < x) {f : ℕ → ℝ → ℝ} (h : Good x f)
+    {n : ℕ} (hn : 1 ≤ n) : IntegrableOn (f n) (Ioi x) := by
+  apply ((base_int hx).const_mul (1/(n:ℝ)^2)).mono'
+    ((h n hn).1.aestronglyMeasurable measurableSet_Ioi)
+  filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with v hv
+  exact (h n hn).2 _ hv
+
+theorem pass {x : ℝ} (hx : 0 < x) {f : ℕ → ℝ → ℝ} (h : Good x f)
+    {g : ℝ → ℝ} (hs : ∀ v : ℝ, x < v →
+        HasSum (fun j : ℕ => f (2*j+1) v - f (2*j+2) v) (g v)) :
+    HasSum (fun j : ℕ => (∫ v in Ioi x, f (2*j+1) v) -
+        ∫ v in Ioi x, f (2*j+2) v) (∫ v in Ioi x, g v) := by
+  let d (j : ℕ) (v : ℝ) := f (2*j+1) v - f (2*j+2) v
+  let b (j : ℕ) (v : ℝ) := (2*pweight 2 j) * base x v
+  have hb : Summable (fun j => 2*pweight 2 j) := (pweight_sum (by norm_num : (1:ℝ)<2)).mul_left 2
+  have hi : IntegrableOn (fun v => ∑' j, b j v) (Ioi x) := by
+    simp only [b,tsum_mul_right]
+    exact (base_int hx).const_mul _
+  have he (j : ℕ) : (∫ v in Ioi x, f (2*j+1) v) - (∫ v in Ioi x, f (2*j+2) v) =
+      ∫ v in Ioi x, d j v := (integral_sub (Good.int hx h (by omega : 1 ≤ 2*j+1))
+        (Good.int hx h (by omega : 1 ≤ 2*j+2))).symm
+  simp_rw [he]
+  refine hasSum_integral_of_dominated_convergence (F := d) b ?_ ?_
+    (Eventually.of_forall (fun v => hb.mul_right _)) hi ?_
+  · intro j
+    exact ((Good.int hx h (by omega : 1 ≤ 2*j+1)).sub
+      (Good.int hx h (by omega : 1 ≤ 2*j+2))).aestronglyMeasurable
+  · intro j
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with v hv
+    have hp : 0 ≤ base x v := by unfold base; positivity
+    have hh (n : ℕ) (hn : j+1 ≤ n) : ‖f n v‖ ≤ pweight 2 j * base x v := by
+      refine ((h n (by omega)).2 v hv).trans (mul_le_mul_of_nonneg_right ?_ hp)
+      rw [pweight,Real.rpow_two]
+      have hn' : (j:ℝ)+1 ≤ n := by exact_mod_cast hn
+      exact one_div_le_one_div_of_le (by positivity) (pow_le_pow_left₀ (by positivity) hn' 2)
+    refine (norm_sub_le _ _).trans ?_
+    unfold b
+    linarith [hh (2*j+1) (by omega),hh (2*j+2) (by omega)]
+  · filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with v hv
+    exact hs v hv
+
+end WaveGate
+
+#print axioms WaveGate.Good.int
+#print axioms WaveGate.pass
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem stretch_eq {x : ℝ} (hx : 0 < x) {n : ℕ} (hn : 1 ≤ n) :
+    (∫ v in Ioi x, stretch x n v) = ∫ u in Ioi x, orig x n u := by
+  have hn' : 1 ≤ (n:ℝ) := by exact_mod_cast hn
+  have hp : 0 < (n:ℝ) := by linarith
+  have h0 : x ≤ n*x := le_mul_of_one_le_left hx.le hn'
+  have hs : ∀ v ∈ Ioi x \ Ioi ((n:ℝ)*x), stretch x n v = 0 :=
+    fun _ hv => stretch_zero hx (le_of_not_gt hv.2)
+  rw [setIntegral_eq_of_subset_of_forall_sdiff_eq_zero measurableSet_Ioi
+        (Ioi_subset_Ioi h0) hs,← integral_comp_mul_left_Ioi' (stretch x n) x hp,
+        smul_eq_mul,← integral_const_mul]
+  refine setIntegral_congr_fun measurableSet_Ioi (fun u hu => ?_)
+  have hu0 : x < u := hu
+  have hu' := hx.trans hu0
+  have he : tap (n*x) (n*u) = tap x u := by
+    rw [tap,tap,max_eq_left (sub_nonneg.mpr (mul_le_mul_of_nonneg_left hu0.le hp.le)),
+        max_eq_left (sub_nonneg.mpr hu0.le),← mul_sub]
+    field_simp
+  rw [stretch,stretch_tap hx,he,orig]
+  field_simp
+
+theorem transfer {x : ℝ} (hx : 0 < x) :
+    (∫ v in Ioi x, wash x v) = ∫ u in Ioi x, raw x u := by
+  have h1 := pass hx (stretch_good hx) (g := wash x) (by
+    intro v _
+    have hh := ((tooth_sum (v/x)).mul_left (F v)).div_const (v^2)
+    simpa only [mul_sub,sub_div,stretch,wash] using hh)
+  have h2 := pass hx (orig_good hx) (g := raw x) (by
+    intro u hu
+    have hh := ((oscill_sum (hx.trans hu)).mul_right (tap x u)).div_const (u^2)
+    simpa only [sub_mul,sub_div,orig,raw] using hh)
+  have ho (j : ℕ) := stretch_eq hx (by omega : 1 ≤ 2*j+1)
+  have he (j : ℕ) := stretch_eq hx (by omega : 1 ≤ 2*j+2)
+  simp_rw [ho,he] at h1
+  exact h1.unique h2
+
+end WaveGate
+
+#print axioms WaveGate.stretch_eq
+#print axioms WaveGate.transfer
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem square_int {x : ℝ} (hx : 0 < x) :
+    IntegrableOn (fun v : ℝ => 1/v^2) (Ioi x) := by
+  apply (integrableOn_Ioi_rpow_of_lt (by norm_num : -(2:ℝ) < -1) hx).congr_fun _ measurableSet_Ioi
+  intro v hv
+  rw [Real.rpow_neg (hx.trans hv).le,Real.rpow_two,one_div]
+
+theorem square_total {x : ℝ} (hx : 0 < x) :
+    (∫ v in Ioi x, (1:ℝ)/v^2) = 1/x := by
+  have he : (∫ v in Ioi x, (1:ℝ)/v^2) = ∫ v in Ioi x, v^(-(2:ℝ)) := by
+    apply setIntegral_congr_fun measurableSet_Ioi
+    intro v hv
+    rw [Real.rpow_neg (hx.trans hv).le,Real.rpow_two,one_div]
+  rw [he,integral_Ioi_rpow_of_lt (by norm_num) hx,show -(2:ℝ)+1 = -1 by norm_num,
+    Real.rpow_neg_one]
+  ring
+
+theorem wash_meas {x : ℝ} (hx : 0 < x) :
+    AEStronglyMeasurable (wash x) (volume.restrict (Ioi x)) := by
+  let f (n : ℕ) (v : ℝ) := ∑ j ∈ range n, (stretch x (2*j+1) v - stretch x (2*j+2) v)
+  have hc (n : ℕ) : ContinuousOn (f n) (Ioi x) := by
+    apply continuousOn_finsetSum
+    intro i _
+    exact ((stretch_good hx (2*i+1) (by omega)).1).sub ((stretch_good hx (2*i+2) (by omega)).1)
+  refine aestronglyMeasurable_of_tendsto_ae atTop
+    (fun n => (hc n).aestronglyMeasurable measurableSet_Ioi) ?_
+  apply Eventually.of_forall
+  intro v
+  have hh := ((tooth_sum (v/x)).mul_left (F v)).div_const (v^2)
+  have he : HasSum (fun j : ℕ => stretch x (2*j+1) v - stretch x (2*j+2) v)
+      (wash x v) := by simpa only [mul_sub,sub_div,stretch,wash] using hh
+  exact he.tendsto_sum_nat
+
+theorem wash_int {x : ℝ} (hx : 0 < x) : IntegrableOn (wash x) (Ioi x) := by
+  apply ((square_int hx).const_mul (1/x * 5)).mono' (wash_meas hx)
+  filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with v hv
+  have h : x < v := hv
+  have hp := hx.trans h
+  have h1 : 1 ≤ v/x := (one_le_div hx).mpr h.le
+  obtain ⟨hl,hu⟩ := tooth_control h1
+  have h2 : tooth (v/x) ≤ 5 := by
+    have hm : 4/(v/x) ≤ 4 := div_le_self (by norm_num) h1
+    linarith [(abs_le.mp hu).2]
+  rw [wash, Real.norm_eq_abs,abs_div,abs_mul,abs_of_nonneg hl,abs_of_nonneg (sq_nonneg _),
+    ← div_eq_mul_one_div]
+  exact div_le_div_of_nonneg_right
+    (mul_le_mul ((F_envelope hp).trans (one_div_le_one_div_of_le hx h.le)) h2 hl (by positivity))
+    (sq_nonneg _)
+
+end WaveGate
+
+#print axioms WaveGate.square_int
+#print axioms WaveGate.square_total
+#print axioms WaveGate.wash_meas
+#print axioms WaveGate.wash_int
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+def test (x : ℝ) := ∫ v in Ioi x, wash x v
+
+theorem test_bound {a x : ℝ} (ha : 1/2 < a) (hb : a < 1) (hx : 0 < x) :
+    |test x| ≤ 3*mass a*x^(-a)*(1/x) := by
+  have hm := mass_zero a
+  let g (u : ℝ) := 3*mass a*x^(-a)*(1/u^2)
+  have hi : IntegrableOn g (Ioi x) := (square_int hx).const_mul _
+  have h : ∀ᵐ u ∂volume.restrict (Ioi x), ‖raw x u‖ ≤ g u := by
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with u hu
+    have h : x < u := hu
+    have hp := hx.trans h
+    obtain ⟨hl,hu'⟩ := tap_range hx hp
+    have hh := (oscill_bound ha hb hp).trans (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow_of_nonpos hx h.le (show -a ≤ 0 by linarith)) (by positivity))
+    unfold raw g
+    rw [Real.norm_eq_abs,abs_div,abs_mul,abs_of_nonneg hl,abs_of_nonneg (sq_nonneg _),
+      ← div_eq_mul_one_div]
+    exact div_le_div_of_nonneg_right
+      ((mul_le_of_le_one_right (abs_nonneg _) hu').trans hh) (sq_nonneg _)
+  rw [test,transfer hx,← Real.norm_eq_abs]
+  refine (norm_integral_le_of_norm_le hi h).trans ?_
+  unfold g
+  rw [integral_const_mul,square_total hx]
+
+theorem wash_sub {x t v : ℝ} (hx : 0 < x) (hxt : x ≤ t) (hv : t ≤ v)
+    {A : ℝ} (ha : 0 ≤ A) (hf : |F v| ≤ 2*A*v) :
+    ‖wash x v - wash t v‖ ≤ 16*A*t*(1/v^2) := by
+  have ht := hx.trans_le hxt
+  have hp := ht.trans_le hv
+  have h1 := (tooth_control ((one_le_div hx).mpr (hxt.trans hv))).2
+  have h2 := (tooth_control ((one_le_div ht).mpr hv)).2
+  have hh : |tooth (v/x)-tooth (v/t)| ≤ 8*t/v := by
+    rw [div_div_eq_mul_div] at h1 h2
+    have h0 := abs_sub_le (tooth (v/x)) (1/4) (tooth (v/t))
+    rw [abs_sub_comm (1/4:ℝ)] at h0
+    have he := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hxt
+      (by norm_num : (0:ℝ) ≤ 4)) hp.le
+    rw [show 8*t/v=4*t/v+4*t/v by ring]
+    linarith
+  rw [wash,wash,← sub_div,← mul_sub,Real.norm_eq_abs,abs_div,abs_mul,
+    abs_of_nonneg (sq_nonneg _),← div_eq_mul_one_div]
+  apply div_le_div_of_nonneg_right _ (sq_nonneg _)
+  refine (mul_le_mul hf hh (abs_nonneg _) (by positivity)).trans ?_
+  exact le_of_eq (by field_simp; ring)
+
+end WaveGate
+
+#print axioms WaveGate.test_bound
+#print axioms WaveGate.wash_sub
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+def localTest (x t : ℝ) := ∫ v in Ioc x t, wash x v
+
+theorem tail_error {x t A : ℝ} (hx : 0 < x) (hxt : x ≤ t)
+    (ha : 0 ≤ A) (hf : ∀ v : ℝ, t ≤ v → |F v| ≤ 2*A*v) :
+    |test x - localTest x t - test t| ≤ 16*A := by
+  have ht := hx.trans_le hxt
+  have hi := wash_int hx
+  have hi' := hi.mono_set (Ioi_subset_Ioi hxt)
+  have he : test x - localTest x t = ∫ v in Ioi t, wash x v := by
+    rw [test,localTest,← Ioi_sdiff_Ioi,setIntegral_sdiff measurableSet_Ioi hi
+      (Ioi_subset_Ioi hxt)]
+    ring
+  rw [he,test,← integral_sub hi' (wash_int ht),← Real.norm_eq_abs]
+  refine (norm_integral_le_of_norm_le ((square_int ht).const_mul (16*A*t)) ?_).trans ?_
+  · filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with v hv
+    have hv' : t ≤ v := le_of_lt hv
+    exact wash_sub hx hxt hv' ha (hf v hv')
+  · rw [integral_const_mul,square_total ht]
+    exact le_of_eq (by field_simp)
+
+theorem local_small {x t A a : ℝ} (hx : 0 < x) (hxt : x ≤ t)
+    (hA : 0 ≤ A) (hf : ∀ v : ℝ, t ≤ v → |F v| ≤ 2*A*v)
+    (ha : 1/2 < a) (hb : a < 1) :
+    |localTest x t| ≤ 16*A + 6*mass a*x^(-a)*(1/x) := by
+  have ht := hx.trans_le hxt
+  have hm := mass_zero a
+  have h := (abs_le.mp (tail_error hx hxt hA hf))
+  have h1 := abs_le.mp (test_bound ha hb hx)
+  have h2 := abs_le.mp ((test_bound ha hb ht).trans
+    (mul_le_mul (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow_of_nonpos hx hxt (show -a ≤ 0 by linarith)) (by positivity))
+      (one_div_le_one_div_of_le hx hxt) (by positivity) (by positivity)))
+  exact abs_le.mpr ⟨by linarith,by linarith⟩
+
+end WaveGate
+
+#print axioms WaveGate.tail_error
+#print axioms WaveGate.local_small
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem side {x t : ℝ} (hx : 0 < x) (hn : ∀ v : ℝ, x ≤ v → v ≤ t → F v ≠ 0) :
+    ∃ d : ℝ, |d| = 1 ∧ ∀ v : ℝ, x ≤ v → v ≤ t → d * F v = |F v| := by
+  rcases le_total 0 (F x) with h|h
+  · refine ⟨1,abs_one,fun v hl hu => ?_⟩
+    rw [one_mul]
+    refine (abs_of_nonneg ?_).symm
+    by_contra! hv
+    have hc : ContinuousOn F (Set.Icc x v) := F_cont.mono (fun _ hw => hx.trans_le hw.1)
+    obtain ⟨w,hw,he⟩ := intermediate_value_Icc' hl hc (show 0 ∈ Set.Icc (F v) (F x) from ⟨hv.le,h⟩)
+    exact hn w hw.1 (hw.2.trans hu) he
+  · refine ⟨-1,by norm_num,fun v hl hu => ?_⟩
+    rw [neg_one_mul]
+    refine (abs_of_nonpos ?_).symm
+    by_contra! hv
+    have hc : ContinuousOn F (Set.Icc x v) := F_cont.mono (fun _ hw => hx.trans_le hw.1)
+    obtain ⟨w,hw,he⟩ := intermediate_value_Icc hl hc (show 0 ∈ Set.Icc (F x) (F v) from ⟨h,hv.le⟩)
+    exact hn w hw.1 (hw.2.trans hu) he
+
+theorem local_pos {x t A : ℝ} (hx : 0 < x) (hA : 0 < A)
+    (hf : ∀ v : ℝ, x ≤ v → v ≤ t → A*v/4 ≤ |F v|) :
+    (∫ v in Ioc x t, |wash x v|) = |localTest x t| := by
+  obtain ⟨d,hd,h⟩ := side hx (t := t) (fun v hl hu => by
+    have hp := hx.trans_le hl
+    exact abs_pos.mp (lt_of_lt_of_le (by positivity) (hf v hl hu)))
+  have he : (∫ v in Ioc x t, |wash x v|) = d * localTest x t := by
+    rw [localTest,← integral_const_mul]
+    refine setIntegral_congr_fun measurableSet_Ioc fun v hv => ?_
+    have ht := (tooth_control ((one_le_div hx).mpr hv.1.le)).1
+    rw [wash,abs_div,abs_mul,abs_of_nonneg ht,abs_of_nonneg (sq_nonneg v),
+        mul_div_assoc',← mul_assoc,h v hv.1.le hv.2]
+  have hh : 0 ≤ d * localTest x t := by rw [← he]; exact integral_nonneg fun _ => abs_nonneg _
+  rw [he,← abs_of_nonneg hh,abs_mul,hd,one_mul]
+
+end WaveGate
+
+#print axioms WaveGate.side
+#print axioms WaveGate.local_pos
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem local_large {x t A : ℝ} (hx : 0 < x) (hxt : 32*x ≤ t) (hA : 0 < A)
+    (hf : ∀ v : ℝ, x ≤ v → v ≤ t → A*v/4 ≤ |F v|) :
+    A/32 * log (t/(32*x)) ≤ |localTest x t| := by
+  have hx' : 0 < 32*x := by positivity
+  have ht : 0 < t := hx'.trans_le hxt
+  have hle : x ≤ 32*x := by linarith
+  have hi : IntegrableOn (fun v : ℝ => |wash x v|) (Ioc x t) :=
+    (wash_int hx).abs.mono_set Ioc_subset_Ioi_self
+  have hm : Ioc (32*x) t ⊆ Ioc x t := Set.Ioc_subset_Ioc_left hle
+  have hh : IntegrableOn (fun v : ℝ => 1/v) (Ioc (32*x) t) := by
+    have hc : ContinuousOn (fun v : ℝ => 1/v) (Set.Icc (32*x) t) :=
+      continuousOn_const.div continuousOn_id (fun _ hv => (hx'.trans_le hv.1).ne')
+    exact hc.integrableOn_Icc.mono_set Ioc_subset_Icc_self
+  rw [← local_pos hx hA hf,← integral_one_div_of_pos hx' ht,
+      intervalIntegral.integral_of_le hxt,← integral_const_mul]
+  refine le_trans ?_ (setIntegral_mono_set hi
+    (Eventually.of_forall fun _ => abs_nonneg _) (Eventually.of_forall fun _ hv => hm hv))
+  apply integral_mono_ae (hh.const_mul _) (hi.mono_set hm)
+  filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioc] with v hv
+  have hl := hle.trans hv.1.le
+  have hp := hx.trans_le hl
+  have h1 := tooth_high ((le_div_iff₀ hx).mpr hv.1.le)
+  rw [wash,abs_div,abs_mul,abs_of_nonneg (by linarith : 0 ≤ tooth (v/x)),
+       abs_of_nonneg (sq_nonneg v)]
+  refine le_trans ?_ (div_le_div_of_nonneg_right
+    (mul_le_mul (hf v hl hv.2) h1 (by norm_num) (abs_nonneg _)) (sq_nonneg v))
+  exact le_of_eq (by field_simp <;> ring)
+
+def width := 32 * exp 576
+
+theorem width_base : 32 ≤ width :=
+  le_mul_of_one_le_right (by norm_num) (Real.one_le_exp_iff.mpr (by norm_num))
+
+theorem width_pos : 0 < width := lt_of_lt_of_le (by norm_num) width_base
+
+theorem cone_bound {x t A a : ℝ} (hx : 0 < x) (ht : t = width*x) (hA : 0 < A)
+    (hf : ∀ v : ℝ, x ≤ v → v ≤ t → A*v/4 ≤ |F v|)
+    (hg : ∀ v : ℝ, t ≤ v → |F v| ≤ 2*A*v)
+    (ha : 1/2 < a) (hb : a < 1) :
+    A ≤ 3*mass a*x^(-a)*(1/x) := by
+  have hxt : 32*x ≤ t := by rw [ht]; exact mul_le_mul_of_nonneg_right width_base hx.le
+  have hh := local_large hx hxt hA hf
+  have he : t/(32*x) = exp 576 := by
+    rw [ht,width]
+    field_simp
+  rw [he,Real.log_exp] at hh
+  have hl := local_small hx (show x ≤ t by linarith) hA.le hg ha hb
+  linarith
+
+end WaveGate
+
+#print axioms WaveGate.local_large
+#print axioms WaveGate.width_base
+#print axioms WaveGate.width_pos
+#print axioms WaveGate.cone_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+def size (t : ℝ) := |F t| * scale t
+
+theorem size_pos {t : ℝ} (ht : 0 < t) : 0 ≤ size t :=
+  mul_nonneg (abs_nonneg _) (scale_pos ht).le
+
+theorem size_sum {t : ℝ} (ht : 0 < t) :
+    HasSum (fun n => addPair n * heat n t) (size t ^ 2) := by
+  rw [size,mul_pow,sq_abs,← mul_pow]
+  exact addPair_heat ht
+
+theorem heat_down {u v : ℝ} (huv : u ≤ v) (n : ℕ) : heat n v ≤ heat n u :=
+  Real.exp_le_exp.mpr (mul_le_mul_of_nonpos_left huv (neg_nonpos.mpr (Nat.cast_nonneg n)))
+
+theorem weight_total {a t K : ℝ} (ha : 0 < a) (ha' : a < 1) (ht : 0 < t) (hK : 0 < K)
+    (n : ℕ) :
+    (K*(n:ℝ)^a)^2 * ((n:ℝ)+1) * heat n t ≤ (4*K*t^(-a))^2 * (((n:ℝ)+1)*heat n (t/2)) := by
+  have hq : heat n (t/4)^2 * heat n (t/2) = heat n t := by
+    simp only [heat,pow_two,← Real.exp_add]
+    congr 1
+    ring
+  have hb : K*((n:ℝ)^a * heat n (t/4)) ≤ 4*K*t^(-a) := by
+    simpa only [← mul_assoc,mul_comm K (4:ℝ)] using
+      mul_le_mul_of_nonneg_left (damp_power ha ha' ht n) hK.le
+  calc
+    _ = (K*((n:ℝ)^a * heat n (t/4)))^2 * (((n:ℝ)+1)*heat n (t/2)) := by
+      rw [← hq]
+      ring
+    _ ≤ _ := by
+      have hp : 0 < heat n (t/4) := exp_pos _
+      have hp' : 0 < heat n (t/2) := exp_pos _
+      exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) hb 2) (by positivity)
+
+theorem size_growth {x u v a K : ℝ} (hx : 0 < x) (hxu : x ≤ u) (huv : u ≤ v)
+    (ha : 0 < a) (hb : a < 1) (hk : 0 < K)
+    (hf : ∀ n : ℕ, -addPair n ≤ (K*(n:ℝ)^a)^2*((n:ℝ)+1)) :
+    size v ^ 2 - size u ^ 2 ≤ (4*K*x^(-a)*scale (x/2))^2 := by
+  have h := (size_sum ((hx.trans_le hxu).trans_le huv)).sub (size_sum (hx.trans_le hxu))
+  have g := (heat_linear (half_pos hx)).mul_left ((4*K*x^(-a))^2)
+  rw [mul_pow (4*K*x^(-a)),← h.tsum_eq,← g.tsum_eq]
+  refine h.summable.tsum_le_tsum (fun n => ?_) g.summable
+  change addPair n * heat n v - addPair n * heat n u ≤ _
+  rw [show addPair n * heat n v - addPair n * heat n u =
+        -addPair n * (heat n u - heat n v) by ring]
+  refine le_trans ?_ (weight_total ha hb hx hk n)
+  have hp : 0 ≤ heat n v := (exp_pos _).le
+  exact mul_le_mul (hf n) ((sub_le_self _ hp).trans (heat_down hxu n))
+    (sub_nonneg.mpr (heat_down huv n)) (by positivity)
+
+end WaveGate
+
+#print axioms WaveGate.size_pos
+#print axioms WaveGate.size_sum
+#print axioms WaveGate.heat_down
+#print axioms WaveGate.weight_total
+#print axioms WaveGate.size_growth
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction PairGate MeasureTheory Set
+
+namespace WaveGate
+
+theorem scale_bottom {v : ℝ} (hv : 0 < v) : 1 ≤ scale v*v := by
+  rw [scale,inv_mul_eq_div,le_div_iff₀ (sub_pos.mpr
+    (Real.exp_lt_one_iff.mpr (by linarith : -v < 0)))]
+  linarith [Real.add_one_le_exp (-v)]
+
+theorem scale_top {v : ℝ} (hv : 0 < v) (h : v ≤ 1) : scale v*v ≤ 2 := by
+  have he := mul_le_mul_of_nonneg_left (Real.add_one_le_exp v) (Real.exp_pos (-v)).le
+  rw [← Real.exp_add,neg_add_cancel,Real.exp_zero] at he
+  rw [scale,inv_mul_eq_div,div_le_iff₀ (sub_pos.mpr
+    (Real.exp_lt_one_iff.mpr (by linarith : -v < 0)))]
+  have h1 : v+1 > 0 := by linarith
+  apply le_of_mul_le_mul_right _ h1
+  nlinarith
+
+theorem lower_size {v : ℝ} (hv : 0 < v) : |F v| ≤ size v*v := by
+  rw [size,mul_assoc]
+  exact le_mul_of_one_le_right (abs_nonneg _) (scale_bottom hv)
+
+theorem upper_size {v : ℝ} (hv : 0 < v) (h : v ≤ 1) : size v*v ≤ 2*|F v| := by
+  rw [size,mul_assoc,mul_comm (2:ℝ)]
+  exact mul_le_mul_of_nonneg_left (scale_top hv h) (abs_nonneg _)
+
+end WaveGate
+
+#print axioms WaveGate.scale_bottom
+#print axioms WaveGate.scale_top
+#print axioms WaveGate.lower_size
+#print axioms WaveGate.upper_size
 end RoundTwo
 end
