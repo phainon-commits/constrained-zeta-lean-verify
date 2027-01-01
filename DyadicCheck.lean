@@ -50,6 +50,10 @@ import Mathlib.Analysis.Analytic.IsolatedZeros
 import Mathlib.Analysis.SpecialFunctions.Complex.LogDeriv
 import Mathlib.Data.Nat.Choose.Sum
 import Mathlib.Analysis.SpecialFunctions.FrullaniIntegral
+import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
+import Mathlib.NumberTheory.EulerProduct.DirichletLSeries
+import Mathlib.NumberTheory.LSeries.HurwitzZetaValues
+import Mathlib.Data.Rat.BigOperators
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4567,9 +4571,8 @@ theorem sheet_real {x : ℝ} (hx : x < 1/2) :
     (by exact div_ne_zero (mul_ne_zero (by linarith) hz.ne') (by linarith)),
     ← Real.log_mul (by linarith : 1/2-x ≠ 0) hz.ne']
   have h : 2-2*x ≠ 0 := by linarith
-  congr 2
-  field_simp
-  <;> ring
+  have hq (a b : ℝ) (ha : a ≠ 0) : a/2*(b/a) = b/2 := by field_simp
+  rw [hq _ _ h, show 2-2*x-1 = 2*(1/2-x) by ring, mul_assoc, mul_div_cancel_left₀ _ (by norm_num : (2:ℝ) ≠ 0)]
 
 theorem target_real {x : ℝ} (hx : x < 1/2) :
     target x * exp (data x : ℂ) = 1 := by
@@ -4709,7 +4712,7 @@ theorem alt_mul (c : ℝ) (u : ℕ → ℝ) (n : ℕ) :
 theorem alt_succ (u : ℕ → ℝ) (n : ℕ) :
     alt u (n+1) = alt (fun j => u j - u (j+1)) n := by
   rw [alt_sub]
-  simpa only [alt, pow_succ, mul_neg_one, neg_mul, mul_neg, sum_neg_distrib, sub_eq_add_neg]
+  simpa only [alt, pow_succ, mul_one, neg_mul, mul_neg, sum_neg_distrib, sub_eq_add_neg]
     using Finset.sum_choose_succ_mul (fun i _ => (-1:ℝ)^i * u i) n
 
 theorem alt_pow (r : ℝ) (n : ℕ) :
@@ -4814,7 +4817,7 @@ theorem integral_series {F : ℝ → ℝ} (w r : β → ℝ) (hw : Measurable w)
   rw [sub_add_cancel] at h
   refine h.congr_fun fun n => ?_
   unfold A
-  rw [integral_mul_const, hv, values, alt_sub, alt_const, values]
+  rw [integral_mul_const, hv, values, values, alt_sub, alt_const]
   ring
 
 end NewtonGate
@@ -4860,7 +4863,10 @@ theorem ray_integrable {a b : ℝ} (ha : 0 < a) (hb : 0 < b) :
     IntegrableOn (fun t : ℝ => t⁻¹ • (fade (a*t) - fade (b*t))) (Ioi 0) := by
   rcases le_total a b with h|h
   · exact ray_bound ha h
-  · simpa only [Pi.neg_apply, ← smul_neg, neg_sub] using (ray_bound hb h).neg
+  · rw [show (fun t : ℝ => t⁻¹ • (fade (a*t) - fade (b*t))) =
+        -(fun t : ℝ => t⁻¹ • (fade (b*t) - fade (a*t))) by
+          funext t; simp only [Pi.neg_apply, ← smul_neg, neg_sub]]
+    exact (ray_bound hb h).neg
 
 theorem lin_series {a x : ℝ} (ha : 1/2 ≤ a) (hx : 0 < x) (hu : x < 1/2) :
     HasSum (fun n => values (lin a) n * rise n x) (lin a x) := by
@@ -4891,5 +4897,238 @@ end NewtonGate
 #print axioms NewtonGate.ray_eq
 #print axioms NewtonGate.ray_bound
 #print axioms NewtonGate.lin_series
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset ArithmeticFunction MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+def zlog (x : ℝ) := Real.log (riemannZeta ((2-2*x:ℝ):ℂ)).re
+
+def primePart (x : ℝ) (n : ℕ) :=
+  vonMangoldt n / ((n:ℝ)^(2-2*x) * Real.log n)
+
+def primeBase (n : ℕ) := Real.exp (-2 * Real.log n)
+
+theorem primePart_nonneg (x : ℝ) (n : ℕ) : 0 ≤ primePart x n :=
+  div_nonneg vonMangoldt_nonneg
+    (mul_nonneg (Real.rpow_nonneg (Nat.cast_nonneg _) _) (Real.log_natCast_nonneg _))
+
+theorem primePart_integrable {x : ℝ} (hu : x < 1/2) :
+    Integrable (primePart x) Measure.count := by
+  have h : 1 < 2-2*x := by linarith
+  apply integrable_count_iff.mpr
+  refine (Summable.of_nonneg_of_le (primePart_nonneg x) ?_
+    (Real.summable_one_div_nat_rpow.mpr h)).norm
+  intro n
+  have hn : vonMangoldt n / Real.log n ≤ 1 := by
+    rcases (Real.log_natCast_nonneg n).eq_or_lt with h0|h0
+    · simp [← h0]
+    · exact (div_le_one h0).mpr vonMangoldt_le_log
+  unfold primePart
+  rw [mul_comm _ (Real.log _), ← div_div]
+  exact div_le_div_of_nonneg_right hn (by positivity)
+
+theorem primePart_sum {x : ℝ} (hu : x < 1/2) :
+    (∫ n, primePart x n ∂Measure.count) = zlog x := by
+  rw [integral_countable (primePart_integrable hu), zlog,
+    log_riemannZeta_eq (by linarith : 1 < 2-2*x)]
+  simp [measureReal_def, primePart]
+
+theorem primePart_eq (x : ℝ) (n : ℕ) :
+    term (primePart 0 n) (primeBase n) x = primePart x n - primePart 0 n := by
+  rw [term, mul_sub, mul_one]
+  congr 1
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp [primePart]
+  have hn' : 0 < (n:ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
+  unfold primePart primeBase
+  rw [← Real.exp_mul, Real.rpow_def_of_pos hn', Real.rpow_def_of_pos hn',
+    show Real.log n * (2-2*x) = Real.log n * (2-2*0) - (-2 * Real.log n)* -x by ring,
+    Real.exp_sub]
+  simp only [div_eq_mul_inv, mul_inv, inv_inv]
+  ring
+
+theorem zlog_series {x : ℝ} (hx : 0 < x) (hu : x < 1/2) :
+    HasSum (fun n => values zlog n * rise n x) (zlog x) := by
+  refine integral_series (μ := Measure.count) (primePart 0) primeBase
+    (measurable_of_countable _) (measurable_of_countable _) ?_ ?_ ?_ hx hu
+  · refine Eventually.of_forall fun n => ⟨primePart_nonneg _ _, Real.exp_pos _, ?_⟩
+    exact Real.exp_le_one_iff.mpr (by linarith [Real.log_natCast_nonneg n])
+  · intro y hy
+    simp only [primePart_eq]
+    exact (primePart_integrable hy).sub (primePart_integrable (by norm_num))
+  · intro y hy
+    have h0 : (0:ℝ) < 1/2 := by norm_num
+    simp only [primePart_eq]
+    rw [integral_sub (primePart_integrable hy) (primePart_integrable h0),
+      primePart_sum hy, primePart_sum h0]
+
+theorem data_series : interpolates (values data) := by
+  intro x hx hu
+  have h := ((lin_series (a := 3/4) (by norm_num) hx hu).add
+    (lin_series le_rfl hx hu)).sub (zlog_series hx hu)
+  have he : data = fun y => lin (3/4) y + lin (1/2) y - zlog y := by
+    funext y
+    unfold data lin zlog
+    ring
+  rw [he]
+  refine h.congr_fun fun n => ?_
+  unfold values
+  rw [alt_sub, alt_add]
+  ring
+
+theorem RH_of_sign (hp : ∀ᶠ n in atTop, 0 ≤ values data n) :
+    RiemannHypothesis := RH_of_interpolates data_series hp
+
+end NewtonGate
+
+#print axioms NewtonGate.primePart_integrable
+#print axioms NewtonGate.primePart_sum
+#print axioms NewtonGate.primePart_eq
+#print axioms NewtonGate.zlog_series
+#print axioms NewtonGate.data_series
+#print axioms NewtonGate.RH_of_sign
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset MeasureTheory
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def bern (j : ℕ) : ℚ :=
+  (2*(j:ℚ)+1) * (4*(j:ℚ)+3) * |bernoulli (2*(j+1))| / (Nat.factorial (2*(j+1)):ℚ)
+
+def sample (j : ℕ) :=
+  (3/4-(-(j:ℝ))) * (1/2-(-(j:ℝ))) *
+    (riemannZeta ((2-2*(-(j:ℝ)):ℝ):ℂ)).re
+
+theorem sample_pos (j : ℕ) : 0 < sample j := by
+  have hs : 1 < 2 - 2*(-(j:ℝ)) := by linarith [Nat.cast_nonneg (α := ℝ) j]
+  unfold sample
+  simp only [sub_neg_eq_add]
+  exact mul_pos (by positivity) (riemannZeta_re_pos_of_one_lt hs)
+
+theorem even_value (j : ℕ) :
+    (riemannZeta ((2-2*(-(j:ℝ)):ℝ):ℂ)).re =
+      (2 * Real.pi)^(2*(j+1)) * |(bernoulli (2*(j+1)):ℝ)| /
+        (2 * (Nat.factorial (2*(j+1)):ℝ)) := by
+  have hs : 1 < 2 - 2*(-(j:ℝ)) := by linarith [Nat.cast_nonneg (α := ℝ) j]
+  have h := congrArg Complex.re
+    (Complex.eq_coe_norm_of_nonneg (riemannZeta_pos_of_one_lt hs).le)
+  rw [Complex.ofReal_re] at h
+  rw [h, show ((2-2*(-(j:ℝ)):ℝ):ℂ) = 2*((j+1:ℕ):ℂ) by push_cast; ring,
+    riemannZeta_two_mul_nat (Nat.succ_ne_zero j)]
+  simp only [norm_div, norm_mul, norm_pow, norm_neg, norm_one, one_pow, one_mul,
+    Complex.norm_ofNat, Complex.norm_of_nonneg Real.pi_pos.le, Complex.norm_ratCast,
+    Complex.norm_natCast]
+  have he : (2:ℝ)^(2*(j+1)-1) = 2^(2*(j+1))/2 := by
+    apply (eq_div_iff (by norm_num : (2:ℝ) ≠ 0)).mpr
+    rw [← pow_succ, Nat.sub_add_cancel (by omega : 1 ≤ 2*(j+1))]
+  rw [he, mul_pow]
+  simp only [div_eq_mul_inv, mul_inv]
+  ring
+
+theorem sample_eq (j : ℕ) :
+    sample j = (bern j:ℝ) * (2*Real.pi)^(2*(j+1)) / 16 := by
+  unfold sample bern
+  rw [even_value]
+  push_cast
+  ring
+
+theorem bern_pos (j : ℕ) : 0 < (bern j:ℝ) := by
+  have h := sample_pos j
+  rw [sample_eq] at h
+  by_contra! hle
+  exact (not_lt_of_ge (div_nonpos_of_nonpos_of_nonneg
+    (mul_nonpos_of_nonpos_of_nonneg hle (by positivity)) (by positivity))) h
+
+theorem data_bern (j : ℕ) :
+    data (-(j:ℝ)) = -(2 * Real.log (2 * Real.pi)) * j +
+      (Real.log 16 - 2 * Real.log (2 * Real.pi)) - Real.log (bern j:ℝ) := by
+  have hs : 1 < 2 - 2*(-(j:ℝ)) := by linarith [Nat.cast_nonneg (α := ℝ) j]
+  have hp : 0 < 3/4-(-(j:ℝ)) := by simp only [sub_neg_eq_add]; positivity
+  have hq : 0 < 1/2-(-(j:ℝ)) := by simp only [sub_neg_eq_add]; positivity
+  rw [data, ← Real.log_mul hp.ne' hq.ne', ← Real.log_mul (mul_pos hp hq).ne'
+    (riemannZeta_re_pos_of_one_lt hs).ne']
+  change -Real.log (sample j) = _
+  have hr := bern_pos j
+  rw [sample_eq, Real.log_div (by positivity) (by norm_num),
+    Real.log_mul hr.ne' (by positivity), Real.log_pow]
+  push_cast
+  ring
+
+end NewtonGate
+
+#print axioms NewtonGate.even_value
+#print axioms NewtonGate.sample_eq
+#print axioms NewtonGate.bern_pos
+#print axioms NewtonGate.data_bern
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+def exponent (n j : ℕ) : ℤ := (-1:ℤ)^j * (n.choose j:ℤ)
+def price (n : ℕ) : ℚ := ∏ j ∈ Finset.range (n+1), bern j ^ exponent n j
+
+theorem price_cast (n : ℕ) : (price n:ℝ) =
+    ∏ j ∈ Finset.range (n+1), (bern j:ℝ)^exponent n j := by
+  simp only [price, Rat.cast_prod, Rat.cast_zpow]
+
+theorem price_pos (n : ℕ) : 0 < (price n:ℝ) := by
+  rw [price_cast]
+  exact prod_pos fun j _ => zpow_pos (bern_pos j) _
+
+theorem price_log (n : ℕ) :
+    Real.log (price n:ℝ) = alt (fun j => Real.log (bern j:ℝ)) n := by
+  rw [price_cast, Real.log_prod (fun j _ => (zpow_pos (bern_pos j) _).ne'), alt]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [Real.log_zpow, exponent]
+  push_cast
+  ring
+
+theorem data_log {n : ℕ} (hn : 2 ≤ n) :
+    values data n = -Real.log (price n:ℝ) := by
+  unfold values
+  simp only [data_bern]
+  rw [alt_sub, alt_affine _ _ hn, zero_sub, price_log]
+
+theorem price_iff {n : ℕ} (hn : 2 ≤ n) : price n ≤ 1 ↔ 0 ≤ values data n := by
+  rw [data_log hn, neg_nonneg, Real.log_nonpos_iff (price_pos n).le]
+  norm_cast
+
+theorem RH_of_product (h : ∀ᶠ n in atTop, price n ≤ 1) : RiemannHypothesis := by
+  apply RH_of_sign
+  filter_upwards [h, eventually_ge_atTop 2] with n hp hn
+  exact (price_iff hn).mp hp
+
+theorem W_of_product (h : ∀ᶠ n in atTop, price n ≤ 1) : W :=
+  W_of_RH (RH_of_product h)
+
+#check RH_of_product
+#check W_of_product
+
+end NewtonGate
+
+#print axioms NewtonGate.price_cast
+#print axioms NewtonGate.price_pos
+#print axioms NewtonGate.price_log
+#print axioms NewtonGate.data_log
+#print axioms NewtonGate.price_iff
+#print axioms NewtonGate.RH_of_product
+#print axioms NewtonGate.W_of_product
 end RoundTwo
 end
