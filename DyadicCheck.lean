@@ -11330,7 +11330,7 @@ theorem row_of_budget {b : ℝ} (h : budget b) : power row b := by
     positivity
   have he : (row N)^2 ≤ total N := by
     have h1 : 1 ∈ Icc 1 N := mem_Icc.mpr ⟨le_rfl,Nat.pos_of_ne_zero hn⟩
-    simpa only [Nat.div_one] using
+    simpa only [Nat.div_one,total] using
       (single_le_sum (f := fun k => (row (N/k))^2) (fun k _ => sq_nonneg _) h1)
   have hsum := he.trans (hf N)
   have hp : 0 ≤ K*((N:ℝ)+1)^a := by positivity
