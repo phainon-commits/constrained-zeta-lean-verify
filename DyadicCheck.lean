@@ -71,6 +71,7 @@ import Mathlib.Analysis.Complex.RealDeriv
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
 import Mathlib.Analysis.Normed.Group.Tannery
+import Mathlib.Analysis.Normed.Ring.InfiniteSum
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -19089,5 +19090,259 @@ end RawGate
 #print axioms RawGate.RH_iff_square
 #print axioms RawGate.W_iff_energy
 #print axioms RawGate.W_iff_square
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate
+
+namespace PairGate
+
+def addPair (n : ℕ) : ℝ := ∑ k ∈ range (n+1), partialL k * partialL (n-k)
+
+def PairBound (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → a < 1 → ∃ K : ℝ, 0 < K ∧ ∀ n : ℕ,
+    addPair n ≤ (K * (n:ℝ)^a)^2 * ((n:ℝ)+1)
+
+def scale (t : ℝ) := (1 - exp (-t))⁻¹
+
+theorem heat_total {t : ℝ} (ht : 0 < t) :
+    (∑' n : ℕ, heat n t) = scale t := by
+  simp only [heat_pow, scale]
+  exact tsum_geometric_of_lt_one (exp_pos _).le (exp_lt_one_iff.mpr (by linarith))
+
+theorem scale_pos {t : ℝ} (ht : 0 < t) : 0 < scale t :=
+  inv_pos.mpr (sub_pos.mpr (exp_lt_one_iff.mpr (neg_neg_of_pos ht)))
+
+theorem heat_cauchy {f g : ℕ → ℝ} {t : ℝ}
+    (hf : Summable (fun n => f n * heat n t))
+    (hg : Summable (fun n => g n * heat n t)) :
+    HasSum (fun n => (∑ k ∈ range (n+1), f k * g (n-k)) * heat n t)
+      ((∑' k, f k * heat k t) * ∑' k, g k * heat k t) := by
+  have h := hasSum_sum_range_mul_of_summable_norm hf.norm hg.norm
+  suffices he : (fun n => (∑ k ∈ range (n+1), f k * g (n-k)) * heat n t) =
+      (fun n => ∑ k ∈ range (n+1), (f k * heat k t) * (g (n-k) * heat (n-k) t)) by
+    rw [he]
+    exact h
+  funext n
+  rw [sum_mul]
+  refine sum_congr rfl fun k hk => ?_
+  have hh : heat k t * heat (n-k) t = heat n t := by
+    rw [heat_pow,heat_pow,heat_pow,← pow_add,Nat.add_sub_of_le (Nat.le_of_lt_succ (mem_range.mp hk))]
+  rw [← hh]
+  ring
+
+end PairGate
+
+#print axioms PairGate.heat_total
+#print axioms PairGate.scale_pos
+#print axioms PairGate.heat_cauchy
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate
+
+namespace PairGate
+
+theorem heat_unit {t : ℝ} (ht : 0 < t) :
+    Summable (fun n : ℕ => (1:ℝ) * heat n t) := by
+  simpa only [one_mul] using heat_sum ht
+
+theorem heat_linear {t : ℝ} (ht : 0 < t) :
+    HasSum (fun n : ℕ => ((n:ℝ)+1) * heat n t) (scale t ^ 2) := by
+  have h := heat_cauchy (f := fun _ => 1) (g := fun _ => 1) (heat_unit ht) (heat_unit ht)
+  simpa [heat_total ht,pow_two] using h
+
+theorem partialL_heat {t : ℝ} (ht : 0 < t) :
+    HasSum (fun n : ℕ => partialL n * heat n t) (F t * scale t) := by
+  have hs : Summable (fun n : ℕ => (liouville n : ℝ) * heat n t) := by
+    refine Summable.of_norm_bounded (heat_sum ht) fun n => ?_
+    have hp : 0 ≤ heat n t := (exp_pos _).le
+    rw [Real.norm_eq_abs,abs_mul,abs_of_nonneg hp]
+    exact mul_le_of_le_one_left hp (liouville_abs n)
+  have h := heat_cauchy (f := fun n => (liouville n : ℝ)) (g := fun _ => 1) hs (heat_unit ht)
+  rw [F_series ht]
+  simpa only [one_mul,mul_one,partialL_range,Int.cast_sum,heat_total ht] using h
+
+theorem addPair_heat {t : ℝ} (ht : 0 < t) :
+    HasSum (fun n : ℕ => addPair n * heat n t) ((F t * scale t)^2) := by
+  have h := partialL_heat ht
+  have h2 := heat_cauchy (f := partialL) (g := partialL) h.summable h.summable
+  rw [h.tsum_eq,← pow_two] at h2
+  exact h2
+
+theorem scale_double {t : ℝ} (ht : 0 < t) : scale (t/2) ≤ 2 * scale t := by
+  have hl := exp_lt_one_iff.mpr (by linarith : -(t/2) < 0)
+  have ht' := exp_lt_one_iff.mpr (neg_neg_of_pos ht)
+  have hd : exp (-t) = exp (-(t/2))^2 := by
+    rw [pow_two,← Real.exp_add]
+    congr 1
+    ring
+  rw [scale,scale,← one_div,← div_eq_mul_inv, div_le_div_iff₀ (sub_pos.mpr hl) (sub_pos.mpr ht'),hd]
+  nlinarith [sq_nonneg (1-exp (-(t/2)))]
+
+end PairGate
+
+#print axioms PairGate.heat_linear
+#print axioms PairGate.partialL_heat
+#print axioms PairGate.addPair_heat
+#print axioms PairGate.scale_double
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate
+
+namespace PairGate
+
+theorem damp_power {a t : ℝ} (ha : 0 < a) (ha' : a < 1) (ht : 0 < t)
+    (n : ℕ) : (n:ℝ)^a * heat n (t/4) ≤ 4*t^(-a) := by
+  have hp : 0 ≤ (n:ℝ)*t := by positivity
+  have hc : ((n:ℝ)*t)^a ≤ (n:ℝ)*t+1 := by
+    rcases le_total ((n:ℝ)*t) 1 with h|h
+    · exact (Real.rpow_le_one hp h ha.le).trans (le_add_of_nonneg_left hp)
+    · have h1 := Real.rpow_le_rpow_of_exponent_le h ha'.le
+      rw [Real.rpow_one] at h1
+      linarith
+  have hb : ((n:ℝ)*t)^a ≤ 4 * exp ((n:ℝ)*t/4) := by
+    linarith only [hc,Real.add_one_le_exp ((n:ℝ)*t/4)]
+  rw [Real.rpow_neg ht.le, ← div_eq_mul_inv,le_div_iff₀ (by positivity)]
+  rw [heat, mul_right_comm, ← Real.mul_rpow (by positivity) ht.le]
+  calc
+    _ ≤ 4 * exp ((n:ℝ)*t/4) * exp (-(n:ℝ)*(t/4)) :=
+      mul_le_mul_of_nonneg_right hb (exp_pos _).le
+    _ = 4 := by rw [mul_assoc,← Real.exp_add,show (n:ℝ)*t/4+ -(n:ℝ)*(t/4)=0 by ring,
+      Real.exp_zero,mul_one]
+
+theorem weight_pair {a t K : ℝ} (ha : 0 < a) (ha' : a < 1) (ht : 0 < t) (hK : 0 < K)
+    (n : ℕ) (h : addPair n ≤ (K*(n:ℝ)^a)^2 * ((n:ℝ)+1)) :
+    addPair n * heat n t ≤ (4*K*t^(-a))^2 * (((n:ℝ)+1)*heat n (t/2)) := by
+  have hq : heat n (t/4)^2 * heat n (t/2) = heat n t := by
+    simp only [heat,pow_two,← Real.exp_add]
+    congr 1
+    ring
+  have hb : K*((n:ℝ)^a * heat n (t/4)) ≤ 4*K*t^(-a) := by
+    simpa only [← mul_assoc,mul_comm K (4:ℝ)] using
+      mul_le_mul_of_nonneg_left (damp_power ha ha' ht n) hK.le
+  calc
+    _ ≤ (K*(n:ℝ)^a)^2 * ((n:ℝ)+1) * heat n t :=
+      mul_le_mul_of_nonneg_right h (exp_pos _).le
+    _ = (K*((n:ℝ)^a * heat n (t/4)))^2 * (((n:ℝ)+1)*heat n (t/2)) := by
+      rw [← hq]
+      ring
+    _ ≤ _ := by
+      have hp : 0 < heat n (t/4) := exp_pos _
+      have hp' : 0 < heat n (t/2) := exp_pos _
+      exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) hb 2) (by positivity)
+
+end PairGate
+
+#print axioms PairGate.damp_power
+#print axioms PairGate.weight_pair
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate
+
+namespace PairGate
+
+theorem transform_of_pair {a K : ℝ} (ha : 0 < a) (ha' : a < 1) (hK : 0 < K)
+    (h : ∀ n : ℕ, addPair n ≤ (K*(n:ℝ)^a)^2 * ((n:ℝ)+1)) (t : ℝ) (ht : 0 < t) :
+    |F t| ≤ 8*K*t^(-a) := by
+  have h1 := addPair_heat ht
+  have h2 := (heat_linear (half_pos ht)).mul_left ((4*K*t^(-a))^2)
+  have h3 := h1.summable.tsum_le_tsum
+      (fun n => weight_pair ha ha' ht hK n (h n)) h2.summable
+  rw [h1.tsum_eq,h2.tsum_eq] at h3
+  have hs := scale_pos ht
+  have hx : (|F t| * scale t)^2 ≤ (8*K*t^(-a) * scale t)^2 := by
+    rw [mul_pow, sq_abs, ← mul_pow]
+    calc
+      _ ≤ (4*K*t^(-a))^2 * scale (t/2)^2 := h3
+      _ ≤ (4*K*t^(-a))^2 * (2 * scale t)^2 :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (scale_pos (half_pos ht)).le
+          (scale_double ht) 2) (sq_nonneg _)
+      _ = _ := by ring
+  apply le_of_mul_le_mul_right _ hs
+  apply (pow_le_pow_iff_left₀ (by positivity) (by positivity) (by decide : (2:ℕ) ≠ 0)).mp
+  exact hx
+
+theorem right_of_pair {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) (h : PairBound b) :
+    RightFree b := by
+  intro s hs
+  obtain ⟨a,ha,hq⟩ := exists_between (lt_min hs hb')
+  have hp : 0 < a := by linarith
+  have h1 := hq.trans_le (min_le_right _ _)
+  have h2 := hq.trans_le (min_le_left _ _)
+  obtain ⟨K,hK,hf⟩ := h a ha h1
+  have hv : VEstimate (1-a) := by
+    apply V_of_one_sided (by linarith) (by linarith) (show 0 < 8*K by positivity)
+    intro t ht
+    rw [show 1-a-1 = -a by ring]
+    exact (le_abs_self _).trans (transform_of_pair hp h1 hK hf t ht)
+  exact right_of_V (by linarith) (by linarith) hv s (by linarith)
+
+end PairGate
+
+#print axioms PairGate.transform_of_pair
+#print axioms PairGate.right_of_pair
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate
+
+namespace PairGate
+
+theorem pair_of_prefix {b : ℝ} (hb : 1/2 ≤ b)
+    (h : PrefixPower (fun n => liouville n) b) : PairBound b := by
+  intro a ha _
+  obtain ⟨K,hK,hf⟩ := h a ha
+  have hp : 0 < a := by linarith
+  refine ⟨K*(2:ℝ)^a,by positivity,fun n => ?_⟩
+  rcases eq_or_ne n 0 with rfl|hn
+  · simp [addPair,partialL_zero,Real.zero_rpow hp.ne']
+  have hx : 1 ≤ (n:ℝ) := by exact_mod_cast (show 1 ≤ n by omega)
+  have he (i : ℕ) (hi : i ≤ n) : |partialL i| ≤ K*(2:ℝ)^a*(n:ℝ)^a := by
+    rw [partialL_range,mul_assoc,← Real.mul_rpow (by norm_num) (Nat.cast_nonneg n)]
+    have hi' : (i:ℝ) ≤ n := Nat.cast_le.mpr hi
+    exact (hf i).trans (mul_le_mul_of_nonneg_left
+       (Real.rpow_le_rpow (by positivity) (by linarith) hp.le) hK.le)
+  calc
+    _ ≤ ∑ _i ∈ range (n+1), (K*(2:ℝ)^a*(n:ℝ)^a)^2 := by
+      refine sum_le_sum fun i hi => ?_
+      refine (le_abs_self _).trans ?_
+      rw [abs_mul,sq]
+      exact mul_le_mul (he i (Nat.le_of_lt_succ (mem_range.mp hi))) (he _ (Nat.sub_le _ _))
+        (abs_nonneg _) (by positivity)
+    _ = _ := by rw [sum_const,card_range,nsmul_eq_mul,Nat.cast_succ,mul_comm]
+
+theorem right_iff_pair {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ PairBound b :=
+  ⟨fun h => pair_of_prefix hb (liouville_power hb hb' h),right_of_pair hb hb'⟩
+
+theorem RH_iff_pair : RiemannHypothesis ↔ PairBound (1/2) :=
+  ⟨fun h => (right_iff_pair le_rfl (by norm_num)).mp (right_of_RH h),
+    fun h => RH_of_right (right_of_pair le_rfl (by norm_num) h)⟩
+
+theorem W_iff_pair : W ↔ PairBound (1/2) := W_iff_RH.trans RH_iff_pair
+
+#check addPair
+#check PairBound
+#check W_iff_pair
+
+end PairGate
+
+#print axioms PairGate.pair_of_prefix
+#print axioms PairGate.right_iff_pair
+#print axioms PairGate.RH_iff_pair
+#print axioms PairGate.W_iff_pair
 end RoundTwo
 end
