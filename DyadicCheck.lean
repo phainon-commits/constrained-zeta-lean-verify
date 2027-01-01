@@ -4214,23 +4214,25 @@ theorem power_support (i j : ℕ) :
 theorem ordinal_le (i j : ℕ) (hi : 3 ≤ i) :
     ordn j ≤ line i (absc j) := by
   unfold ordn line absc
-  rw [le_div_iff₀ (denom_pos hi)]
-  field_simp [corner_pos j]
+  rw [le_div_iff₀ (denom_pos hi), div_mul_eq_mul_div, div_le_iff₀ (corner_pos j),
+    add_mul,one_mul,mul_assoc,div_mul_cancel₀ _ (corner_pos j).ne']
   linarith only [power_support i j]
 
 theorem line_self (j : ℕ) (hj : 3 ≤ j) :
     ordn j = line j (absc j) := by
   unfold ordn line absc
-  field_simp [corner_pos j,denom_pos hj]
-  <;> ring
+  rw [eq_div_iff (denom_pos hj).ne', div_mul_eq_mul_div, div_eq_iff (corner_pos j).ne',
+    add_mul,one_mul,mul_assoc,div_mul_cancel₀ _ (corner_pos j).ne']
+  ring
 
 theorem line_next (j : ℕ) (hj : 3 ≤ j) :
     ordn j = line (j+1) (absc j) := by
   have hp := denom_pos (n := j+1) (by omega)
   unfold ordn line absc
-  field_simp [corner_pos j,hp]
-  <;> rw [mass_step,Nat.cast_add,Nat.cast_one]
-  <;> ring
+  rw [eq_div_iff hp.ne', div_mul_eq_mul_div, div_eq_iff (corner_pos j).ne',
+    add_mul,one_mul,mul_assoc,div_mul_cancel₀ _ (corner_pos j).ne']
+  rw [mass_step,Nat.cast_add,Nat.cast_one]
+  ring
 
 theorem line_shift (j : ℕ) (x z : ℝ) :
     line j x = line j z + slope j * (x-z) := by
@@ -4465,15 +4467,20 @@ theorem examples :
     Exact (1/3) (7/39) ∧ Exact (1/2) (3/25) ∧ Exact (3/5) (11/125) ∧
     Exact (2/3) (1/15) ∧ Exact (4/5) (11/325) := by
   refine ⟨?_,?_,?_,?_,?_⟩
-  · convert middle (B := 1/3) (by norm_num) (by norm_num) using 1 <;> norm_num
+  · convert middle (B := 1/3) (by norm_num) (by norm_num) using 1
+    norm_num
   · convert high (B := 1/2) (j := 3) (by omega) (by norm_num [slope,mass])
-      (by norm_num [slope,mass]) using 1 <;> norm_num [mass]
+      (by norm_num [slope,mass]) using 1
+    norm_num [mass]
   · convert high (B := 3/5) (j := 3) (by omega) (by norm_num [slope,mass])
-      (by norm_num [slope,mass]) using 1 <;> norm_num [mass]
+      (by norm_num [slope,mass]) using 1
+    norm_num [mass]
   · convert high (B := 2/3) (j := 3) (by omega) (by norm_num [slope,mass])
-      (by norm_num [slope,mass]) using 1 <;> norm_num [mass]
+      (by norm_num [slope,mass]) using 1
+    norm_num [mass]
   · convert high (B := 4/5) (j := 4) (by omega) (by norm_num [slope,mass])
-      (by norm_num [slope,mass]) using 1 <;> norm_num [mass]
+      (by norm_num [slope,mass]) using 1
+    norm_num [mass]
 
 end HeightGate
 
