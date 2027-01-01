@@ -12747,9 +12747,9 @@ theorem rate_abs (s : Finset Mask) (hs : s.Nonempty) (X : Signal)
     (hm : (𝔼 u ∈ s, X u) = 0) {t L : ℝ} (ht : |t| ≤ 1) (hl : 0 ≤ L) :
     (𝔼 u ∈ s, |X u|) ≤ L + 2 * (𝔼 u ∈ s, outlier X t L u * |X u|) := by
   calc
-    _ = (𝔼 u ∈ s, |X u| + t * X u) := by
+    _ = (𝔼 u ∈ s, (|X u| + t * X u)) := by
       rw [expect_add_distrib,← mul_expect,hm,mul_zero,add_zero]
-    _ ≤ (𝔼 u ∈ s, L + 2 * (outlier X t L u * |X u|)) := by
+    _ ≤ (𝔼 u ∈ s, (L + 2 * (outlier X t L u * |X u|))) := by
       refine expect_le_expect fun u _ => ?_
       unfold outlier
       split
@@ -12908,10 +12908,11 @@ theorem label_limit {d : ℝ} (hd : 0 < d) {R : ℕ} (hr : (3:ℝ) ≤ (R:ℝ)^d
     exact (card_le_card he).trans_eq (card_range R)
   have hm : (∏ p ∈ s, (p:ℝ)) ≤ (↑(n+1:ℕ):ℝ) := by
     have h : (∏ p ∈ s, p) ≤ n+1 := Nat.le_of_dvd (Nat.succ_pos n) (Nat.prod_primeFactors_dvd _)
-    exact_mod_cast h
+    rw [← Nat.cast_prod]
+    exact Nat.cast_le.mpr h
   calc
     _ ≤ (3:ℝ)^s.card := pow_le_pow_right₀ (by norm_num) hc
-    _ = ∏ _p ∈ s, (3:ℝ) := (prod_const _ _).symm
+    _ = ∏ _p ∈ s, (3:ℝ) := (prod_const _).symm
     _ ≤ ∏ p ∈ s, (if p < R then (3:ℝ) else 1) * (p:ℝ)^d := by
       refine prod_le_prod (fun _ _ => by norm_num) fun p hp => ?_
       split
@@ -13027,5 +13028,135 @@ end SignGate
 #print axioms SignGate.fraction_nonneg
 #print axioms SignGate.mark_mass
 #print axioms SignGate.mass_tail
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset
+open scoped Topology BigOperators
+
+namespace SignGate
+
+def Exceptional (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → ∃ c : ℝ, 0 < c ∧
+    ∀ M : ℕ, ∃ N : ℕ, M ≤ N ∧ ∃ v t : ℝ, |v| ≤ 1 ∧ |t| ≤ 1 ∧
+      (N:ℝ)^c * fraction N v t ((N:ℝ)^(a-1/2)) ≤ 1
+
+theorem power_pad {u v : ℝ} (hu : u < v) (C : ℝ) :
+    ∀ᶠ N : ℕ in atTop, C * (N:ℝ)^u ≤ (N:ℝ)^v := by
+  have h := (tendsto_rpow_atTop (sub_pos.mpr hu)).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [h.eventually (eventually_ge_atTop C),eventually_ge_atTop 1] with N hN hn
+  have hx : 0 < (N:ℝ) := Nat.cast_pos.mpr hn
+  calc
+    _ ≤ (N:ℝ)^(v-u) * (N:ℝ)^u := mul_le_mul_of_nonneg_right hN (by positivity)
+    _ = _ := by rw [← Real.rpow_add hx,sub_add_cancel]
+
+theorem height_sq {x : ℝ} (hx : 0 < x) (a : ℝ) :
+    (x^(a-1/2))^2 = x^(2*a-1) := by
+  rw [sq,← Real.rpow_add hx,show a-1/2+(a-1/2)=2*a-1 by ring]
+
+theorem upper_rare {p a c : ℝ} (ha : c + (2*p-1) < 2*a-1) :
+    ∀ᶠ N : ℕ in atTop, RawGate.energy 0 N ≤ (N:ℝ)^(2*p-1) →
+      (N:ℝ)^c * fraction N 0 0 ((N:ℝ)^(a-1/2)) ≤ 1 := by
+  filter_upwards [power_pad ha 2,eventually_ge_atTop 1] with N hN hn
+  intro he
+  have hx : 0 < (N:ℝ) := Nat.cast_pos.mpr hn
+  have hh := mark_mass N 0 (show 0 ≤ (N:ℝ)^(a-1/2) by positivity)
+  rw [height_sq hx a] at hh
+  apply le_of_mul_le_mul_left _ (show 0 < (N:ℝ)^(2*a-1) by positivity)
+  rw [mul_one,mul_left_comm]
+  refine (mul_le_mul_of_nonneg_left hh (by positivity)).trans ?_
+  refine (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left he
+    (by norm_num : (0:ℝ) ≤ 2)) (by positivity)).trans ?_
+  rw [mul_left_comm,← Real.rpow_add hx]
+  exact hN
+
+theorem exceptional_of_right {b : ℝ} (hb : 1/2 ≤ b) (hu : b < 1)
+    (h : RightFree b) : Exceptional b := by
+  intro a ha
+  let p := (a+b)/2
+  let c := (a-b)/2
+  have hp : b < p := by unfold p; linarith
+  have hc : 0 < c := by unfold c; linarith
+  have hh : c + (2*p-1) < 2*a-1 := by unfold c p; linarith
+  refine ⟨c,hc,?_⟩
+  intro M
+  have he := RawGate.energy_of_prefix hb (liouville_power hb hu h) hp
+  obtain ⟨N,hn,hm,hN⟩ := ((eventually_ge_atTop M).and
+    ((upper_rare hh).and he)).exists
+  exact ⟨N,hn,0,0,by norm_num,by norm_num,hm hN⟩
+
+end SignGate
+
+#print axioms SignGate.power_pad
+#print axioms SignGate.height_sq
+#print axioms SignGate.upper_rare
+#print axioms SignGate.exceptional_of_right
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset
+open scoped Topology BigOperators
+
+namespace SignGate
+
+theorem lower_rare {a p c d : ℝ} (hd : 0 < d) (h1 : 2*d < c) (h2 : d+p < a) :
+    ∀ᶠ N : ℕ in atTop, ∀ v t : ℝ, |t| ≤ 1 →
+      (N:ℝ)^c * fraction N v t ((N:ℝ)^(p-1/2)) ≤ 1 →
+      RawGate.energy v N ≤ (N:ℝ)^(2*a-1) := by
+  have h3 : 2*d+(2*p-1) < 2*a-1 := by linarith
+  filter_upwards [power_pad h1 144,power_pad h3 36,mass_tail hd,
+    eventually_ge_atTop 1] with N hr hq hw hn
+  intro v t ht hp
+  have hx : 0 < (N:ℝ) := Nat.cast_pos.mpr hn
+  have hs : ((N:ℝ)^d)^2 = (N:ℝ)^(2*d) := by rw [sq,← Real.rpow_add hx, two_mul]
+  have hk : (12*(N:ℝ)^d)^2 ≤ (N:ℝ)^c := by
+    rw [mul_pow,hs]
+    rw [show (12:ℝ)^2=144 by norm_num]
+    exact hr
+  refine (hw v t _ ht (by positivity)
+      ((mul_le_mul_of_nonneg_right hk (fraction_nonneg N v t _)).trans hp)).trans ?_
+  rw [mul_pow,mul_pow,hs,height_sq hx p,mul_assoc ((6:ℝ)^2),← Real.rpow_add hx]
+  rw [show (6:ℝ)^2 = 36 by norm_num]
+  exact hq
+
+theorem energy_of_exceptional {b : ℝ} (h : Exceptional b) : RawGate.SparseEnergy b := by
+  intro a ha M
+  obtain ⟨p,hbp,hpa⟩ := exists_between ha
+  obtain ⟨c,hc,hh⟩ := h p hbp
+  obtain ⟨d,hd,hu⟩ := exists_between (lt_min (by linarith : 0 < c/2) (sub_pos.mpr hpa))
+  obtain ⟨h1,h2⟩ := lt_min_iff.mp hu
+  obtain ⟨L,hL⟩ := eventually_atTop.1
+    (lower_rare hd (by linarith : 2*d < c) (by linarith : d+p < a))
+  obtain ⟨N,hn,v,t,hv,ht,he⟩ := hh (max L M)
+  exact ⟨N,by omega,v,hv,hL N (by omega) v t ht he⟩
+
+theorem right_iff_exceptional {b : ℝ} (hb : 1/2 ≤ b) (hu : b < 1) :
+    RightFree b ↔ Exceptional b :=
+  ⟨exceptional_of_right hb hu, fun h => RawGate.right_of_energy hb (energy_of_exceptional h)⟩
+
+theorem RH_iff_exceptional : RiemannHypothesis ↔ Exceptional (1/2) :=
+  ⟨fun h => exceptional_of_right le_rfl (by norm_num) (right_of_RH h),
+   fun h => RH_of_right ((right_iff_exceptional le_rfl (by norm_num)).mpr h)⟩
+
+theorem W_iff_exceptional : W ↔ Exceptional (1/2) :=
+  W_iff_RH.trans RH_iff_exceptional
+
+#check Exceptional
+#check sample_formula
+#check right_iff_exceptional
+#check W_iff_exceptional
+#check RH_iff_exceptional
+
+end SignGate
+
+#print axioms SignGate.lower_rare
+#print axioms SignGate.energy_of_exceptional
+#print axioms SignGate.right_iff_exceptional
+#print axioms SignGate.RH_iff_exceptional
+#print axioms SignGate.W_iff_exceptional
 end RoundTwo
 end
