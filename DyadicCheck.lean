@@ -21620,3 +21620,216 @@ end PsiGate
 #print axioms PsiGate.W_iff_bills
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+def weight (a : ℕ → ℝ) (h n : ℕ) :=
+  ∑ i ∈ range n, a i / ((i:ℝ)+1) * baseRow h (n-1-i)
+
+def means (a : ℕ → ℝ) (h n : ℕ) := weight a h n / baseRow h n
+
+theorem base_shift (h n : ℕ) :
+    ((n:ℝ)+1) * baseRow h (n+1) = ((n:ℝ)+1+h) * baseRow h n := by
+  cases h with
+  | zero => simp [baseRow,rows]
+  | succ h =>
+    have hb := baseRatio h (n+1)
+    rw [Nat.cast_succ] at hb
+    rw [Nat.cast_succ]
+    linear_combination hb + ((n:ℝ)+1+h+1) * baseRec h n
+
+theorem weight_order (a : ℕ → ℝ) (h n : ℕ) :
+    (((n:ℝ)+1)+h+1) * weight a h (n+1) - ((h:ℝ)+1) * weight a (h+1) (n+1)
+      = rows (h+1) a n := by
+  rw [weight,weight,Nat.add_sub_cancel,rows_kernel,mul_sum,mul_sum,← sum_sub_distrib]
+  refine sum_congr rfl fun i hi => ?_
+  have hn : i ≤ n := Nat.le_of_lt_succ (mem_range.mp hi)
+  have hb := baseRatio h (n-i)
+  rw [Nat.cast_sub hn] at hb
+  have hp : 0 < (i:ℝ)+1 := by positivity
+  have hd : a i = a i / ((i:ℝ)+1) * ((i:ℝ)+1) := (div_mul_cancel₀ _ hp.ne').symm
+  linear_combination (a i / ((i:ℝ)+1)) * hb - baseRow h (n-i) * hd
+
+theorem means_order (a : ℕ → ℝ) (h n : ℕ) :
+    (((n:ℝ)+1)+h+1) * (means a h (n+1) - means a (h+1) (n+1))
+       = rows (h+1) a n / baseRow h (n+1) := by
+  have hb := baseRatio h (n+1)
+  rw [Nat.cast_succ] at hb
+  have hp := baseRow_pos h (n+1)
+  have hq := baseRow_pos (h+1) (n+1)
+  rw [← weight_order,means,means]
+  rw [mul_sub,sub_div,mul_div_assoc]
+  congr 1
+  rw [← mul_div_assoc,div_eq_div_iff hq.ne' hp.ne']
+  linear_combination weight a (h+1) (n+1) * hb
+
+end HarmGate
+
+#print axioms HarmGate.base_shift
+#print axioms HarmGate.weight_order
+#print axioms HarmGate.means_order
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+theorem one_term (a : ℕ → ℝ) (h n i : ℕ) (hi : i < n) :
+    ((n:ℝ)+1) * (a i/((i:ℝ)+1) * baseRow (h+1) (n-i)) -
+     ((n:ℝ)+1+(↑(h+1:ℕ):ℝ)) * (a i/((i:ℝ)+1) * baseRow (h+1) (n-1-i))
+       = a i * baseRow h (n-i) := by
+  let k := n-1-i
+  have hk : n-i=k+1 := by unfold k; omega
+  have he : (k:ℝ)+1=(n:ℝ)-i := by
+    rw [← Nat.cast_succ,← hk,Nat.cast_sub hi.le]
+  have hb := baseRatio h (k+1)
+  rw [Nat.cast_succ,he] at hb
+  have hp : 0 < (i:ℝ)+1 := by positivity
+  have hd : a i = a i / ((i:ℝ)+1) * ((i:ℝ)+1) := (div_mul_cancel₀ _ hp.ne').symm
+  rw [hk,Nat.cast_succ]
+  change _ - _ * (_ * baseRow (h+1) k) = _
+  linear_combination
+    (((n:ℝ)+1+h+1) * (a i / ((i:ℝ)+1))) * baseRec h k +
+      (a i / ((i:ℝ)+1)) * hb - baseRow h (k+1) * hd
+
+theorem weight_step (a : ℕ → ℝ) (h n : ℕ) :
+    ((n:ℝ)+1) * weight a h (n+1) - ((n:ℝ)+1+h) * weight a h n
+      = rows h a n := by
+  have hn : ((n:ℝ)+1) * (a n / ((n:ℝ)+1)) = a n :=
+    mul_div_cancel₀ _ (by positivity)
+  cases h with
+  | zero =>
+    simp only [weight,baseRow,rows,sum_range_succ,mul_one,mul_add,Nat.cast_zero,add_zero]
+    linarith
+  | succ h =>
+    rw [weight,weight,Nat.add_sub_cancel,rows_kernel,sum_range_succ,sum_range_succ (n := n),
+        Nat.sub_self,baseZero,baseZero,mul_one,mul_one,mul_add,hn,add_sub_right_comm]
+    congr 1
+    rw [mul_sum,mul_sum,← sum_sub_distrib]
+    exact sum_congr rfl fun i hi => one_term a h n i (mem_range.mp hi)
+
+theorem means_step (a : ℕ → ℝ) (h n : ℕ) :
+    ((n:ℝ)+1+h) * (means a h (n+1) - means a h n)
+      = rows h a n / baseRow h n := by
+  have hp := baseRow_pos h (n+1)
+  have hq := baseRow_pos h n
+  rw [← weight_step,means,means,mul_sub,sub_div]
+  rw [← mul_div_assoc,← mul_div_assoc]
+  congr 1
+  rw [div_eq_div_iff hp.ne' hq.ne']
+  linear_combination -(weight a h (n+1)) * base_shift h n
+
+end HarmGate
+
+#print axioms HarmGate.one_term
+#print axioms HarmGate.weight_step
+#print axioms HarmGate.means_step
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+def rise (a : ℕ → ℝ) (h N : ℕ) : ℝ :=
+  ((N:ℝ)+h) * (means a h N - means a h (N-1))
+
+def drop (a : ℕ → ℝ) (h N : ℕ) : ℝ :=
+  ((h:ℝ)/N) * (((N:ℝ)+h) * (means a (h-1) N - means a h N))
+
+theorem rise_ratio (a : ℕ → ℝ) (h : ℕ) {N : ℕ} (hn : 0 < N) :
+    rise a h N = rows h a (N-1) / baseRow h (N-1) := by
+  obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hn.ne'
+  simpa only [rise,Nat.cast_succ,Nat.succ_sub_one] using means_step a h n
+
+theorem base_swap (h n : ℕ) :
+    ((n:ℝ)+1) * baseRow h (n+1) = ((h:ℝ)+1) * baseRow (h+1) n := by
+  rw [base_shift,← baseRatio]
+  ring
+
+theorem drop_ratio (a : ℕ → ℝ) {h N : ℕ} (hh : 0 < h) (hn : 0 < N) :
+    drop a h N = rows h a (N-1) / baseRow h (N-1) := by
+  obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hn.ne'
+  obtain ⟨k,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hh.ne'
+  have hp := baseRow_pos k (n+1)
+  have hq := baseRow_pos (k+1) n
+  simp only [drop,Nat.cast_succ,Nat.succ_sub_one,← add_assoc]
+  rw [means_order,div_mul_div_comm, div_eq_div_iff (by positivity) hq.ne']
+  linear_combination -(rows (k+1) a n) * base_swap k n
+
+theorem rise_eq_drop (a : ℕ → ℝ) {h N : ℕ} (hh : 0 < h) (hn : 0 < N) :
+    rise a h N = drop a h N := by
+  rw [rise_ratio a h hn,drop_ratio a hh hn]
+
+theorem ratio_original {N : ℕ} (hn : 0 < N) (h : ℕ) :
+    rise liouvilleSeq h N = (D h N:ℝ)/(B h N:ℝ) := by
+  rw [rise_ratio _ _ hn]
+  obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hn.ne'
+  rw [Nat.succ_sub_one,D_cast,B_cast]
+
+end HarmGate
+
+#print axioms HarmGate.rise_ratio
+#print axioms HarmGate.base_swap
+#print axioms HarmGate.drop_ratio
+#print axioms HarmGate.rise_eq_drop
+#print axioms HarmGate.ratio_original
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real
+
+namespace HarmGate
+
+def Test (g : ℕ → ℕ → ℝ) : Prop :=
+  ∀ m : ℕ, 2 ≤ m → ∃ H : ℕ, 1 ≤ H ∧ ∀ h ≥ H,
+    ∀ j : ℕ, 1 ≤ j → j ≤ 24*h → g h (j*2^h) ≤ ((2:ℝ)^h)^(-alpha m)
+
+theorem W_iff_rise : W ↔ Test (rise liouvilleSeq) := by
+  unfold W Test
+  refine forall_congr' fun m => forall_congr' fun hm =>
+    exists_congr fun H => and_congr_right fun _ =>
+      forall_congr' fun h => forall_congr' fun _ => ?_
+  rw [WAt_iff hm]
+  unfold InputAt
+  refine forall_congr' fun j => forall_congr' fun hj => forall_congr' fun _ => ?_
+  have hj' : 0 < j := hj
+  rw [rise_ratio _ _ (by positivity : 0 < j*2^h), div_le_iff₀ (baseRow_pos _ _)]
+
+theorem test_iff_drop : Test (rise liouvilleSeq) ↔ Test (drop liouvilleSeq) := by
+  unfold Test
+  refine forall_congr' fun m => forall_congr' fun _ =>
+    exists_congr fun H => and_congr_right fun hH =>
+      forall_congr' fun h => forall_congr' fun hh =>
+        forall_congr' fun j => forall_congr' fun hj => forall_congr' fun _ => ?_
+  have hj' : 0 < j := hj
+  rw [rise_eq_drop _ (show 0 < h by omega) (by positivity : 0 < j*2^h)]
+
+theorem W_iff_drop : W ↔ Test (drop liouvilleSeq) := W_iff_rise.trans test_iff_drop
+
+theorem RH_iff_drop : RiemannHypothesis ↔ Test (drop liouvilleSeq) :=
+  W_iff_RH.symm.trans W_iff_drop
+
+#check means
+#check ratio_original
+#check RH_iff_drop
+
+end HarmGate
+
+#print axioms HarmGate.W_iff_rise
+#print axioms HarmGate.test_iff_drop
+#print axioms HarmGate.W_iff_drop
+#print axioms HarmGate.RH_iff_drop
+end RoundTwo
+end
