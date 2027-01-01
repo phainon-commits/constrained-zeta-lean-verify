@@ -59,6 +59,7 @@ import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
 import Mathlib.Data.Nat.Find
 import Mathlib.Analysis.Normed.Group.Tannery
+import Mathlib.Algebra.Order.Floor.Semifield
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -13969,7 +13970,7 @@ theorem counted {n : ℕ} (hn : 1 ≤ n) (k : ℕ) :
     (∑ j ∈ Icc 1 k, if n ∣ j then (n:ℂ) else 0) =
       (↑(k/n):ℂ)*n := by
   have he := multiples (Nat.cast_nonneg (α := ℝ) k) hn (fun _ => (n:ℂ))
-  rw [Nat.floor_natCast,Nat.floor_div_natCast,Nat.floor_natCast,
+  rw [Nat.floor_natCast,Nat.floor_div_eq_div,
     sum_const,Nat.card_Icc,Nat.add_sub_cancel,nsmul_eq_mul] at he
   exact he.symm
 
@@ -14014,9 +14015,8 @@ theorem score_const {M : ℕ} (hm : 1 ≤ M) (w : ℕ → ℂ) :
 theorem score_col {M n : ℕ} (hm : 1 ≤ M) (hn : 1 ≤ n) (w : ℕ → ℂ) :
     score M w (col n) = ∑ k ∈ Icc 1 M, w k * jump n k := by
   have h := sum_Ioc_by_parts w (jump n) (show 0 < M from hm)
-  have h0 : jump n 0 = 0 := by simp [jump]
   simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,
-    jump_prefix hn,sum_range_one,h0,mul_zero,sub_zero,col,Nat.zero_mod,
+    jump_prefix hn,mul_zero,sub_zero,col,Nat.zero_mod,
     Nat.cast_zero] at h
   exact h.symm
 
@@ -14089,5 +14089,243 @@ end ResidGate
 #print axioms ResidGate.one_size
 #print axioms ResidGate.rem_le
 #print axioms ResidGate.score_rem
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset ShortGate
+
+namespace ResidGate
+
+theorem step {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re ≤ 1)
+    {M k : ℕ} (hm : 1 ≤ M) (hk : 1 ≤ k) (r : ℝ) :
+    ‖(probe s M (k+1) - probe s M k)*(r:ℂ)‖ ≤
+      ((M:ℝ)^s.re * ‖s‖) * (|r/k| * (1/(k:ℝ)^s.re)) := by
+  have hM : (0:ℝ) < M := by exact_mod_cast (show 0 < M from hm)
+  have hK : (0:ℝ) < k := by exact_mod_cast (show 0 < k from hk)
+  let a : ℝ := (M:ℝ) / (k+1:ℕ)
+  let b : ℝ := (↑(k+1:ℕ):ℝ) / k
+  have ha : 0 < a := by unfold a; positivity
+  have hb : 1 ≤ b := by unfold b; rw [one_le_div hK]; push_cast; linarith
+  have hb' : b-1 = 1/(k:ℝ) := by unfold b; push_cast; field_simp; ring
+  have hab : a*b = (M:ℝ)/k := by unfold a b; field_simp
+  have he : probe s M k - probe s M (k+1) = (a:ℂ)^s * ((b:ℂ)^s-1) := by
+    rw [probe,probe,wave,wave,add_sub_add_right_eq_sub,← hab,ofReal_mul,
+      mul_cpow_ofReal_nonneg ha.le (zero_le_one.trans hb),mul_sub,mul_one]
+  have ht : a^s.re ≤ ((M:ℝ)/k)^s.re :=
+    Real.rpow_le_rpow ha.le (by rw [← hab]; exact le_mul_of_one_le_right ha.le hb)
+      (by linarith)
+  rw [norm_mul,norm_sub_rev,he,norm_mul,norm_cpow_eq_rpow_re_of_pos ha,
+    Complex.norm_real,Real.norm_eq_abs]
+  refine (mul_le_mul_of_nonneg_right (mul_le_mul ht (power_step hs hu hb)
+    (norm_nonneg _) (by positivity)) (abs_nonneg r)).trans_eq ?_
+  rw [hb',abs_div,Nat.abs_cast,Real.div_rpow hM.le hK.le]
+  ring
+
+theorem ends (s : ℂ) {M : ℕ} (hm : 1 ≤ M) :
+    probe s M 1 = (M:ℂ)^s + 1/(s-1) ∧ probe s M M = 1 + 1/(s-1) := by
+  have h : (M:ℝ) ≠ 0 := by exact_mod_cast (show M ≠ 0 by omega)
+  simp [probe,wave,div_self h]
+
+end ResidGate
+
+#print axioms ResidGate.step
+#print axioms ResidGate.ends
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset ShortGate
+
+namespace ResidGate
+
+def height (s : ℂ) : ℝ := Real.sqrt (∑' k : ℕ, 1/(k:ℝ)^(s.re+s.re))
+
+theorem height_nonneg (s : ℂ) : 0 ≤ height s := Real.sqrt_nonneg _
+
+theorem cs {s : ℂ} (hs : 1/2 < s.re) (M N : ℕ) (c : ℕ → ℝ) :
+    (∑ k ∈ Icc 1 (M-1), |remTerm N c k / k| * (1/(k:ℝ)^s.re)) ≤
+      Real.sqrt (energy M N c) * height s := by
+  let g (k : ℕ) := 1/(k:ℝ)^(s.re+s.re)
+  have hp : ∀ k, 0 ≤ g k := fun k => by unfold g; positivity
+  have ht : Summable g := Real.summable_one_div_nat_rpow.mpr (by linarith)
+  have hv : (∑ k ∈ Icc 1 (M-1), (1/(k:ℝ)^s.re)^2) ≤ ∑' k, g k := by
+    refine le_trans (sum_le_sum fun k hk => ?_) (ht.sum_le_tsum _ (fun k _ => hp k))
+    have hk' : (0:ℝ) < k := Nat.cast_pos.mpr (mem_Icc.mp hk).1
+    unfold g
+    rw [div_pow,one_pow,pow_two,Real.rpow_add hk']
+  have hr : 0 ≤ energy M N c := sum_nonneg fun _ _ => sq_nonneg _
+  apply le_of_sq_le_sq _ (mul_nonneg (Real.sqrt_nonneg _) (height_nonneg s))
+  rw [mul_pow,Real.sq_sqrt hr,height,Real.sq_sqrt (tsum_nonneg hp)]
+  have h := sum_mul_sq_le_sq_mul_sq (Icc 1 (M-1)) (fun k => |remTerm N c k / k|)
+    (fun k => 1/(k:ℝ)^s.re)
+  simp only [sq_abs] at h
+  exact h.trans (mul_le_mul_of_nonneg_left hv hr)
+
+theorem middle {s : ℂ} (hs : 1/2 < s.re) (hu : s.re ≤ 1)
+    {M : ℕ} (hm : 1 ≤ M) (N : ℕ) (c : ℕ → ℝ) :
+    ‖∑ k ∈ Icc 1 (M-1), (probe s M (k+1) - probe s M k)*(remTerm N c k:ℂ)‖ ≤
+      ((M:ℝ)^s.re * ‖s‖) * (Real.sqrt (energy M N c) * height s) := by
+  refine (norm_sum_le _ _).trans ?_
+  refine le_trans ?_ (mul_le_mul_of_nonneg_left (cs hs M N c) (by positivity :
+    0 ≤ (M:ℝ)^s.re * ‖s‖))
+  rw [mul_sum]
+  exact sum_le_sum fun _ hk => step hs.le hu hm (mem_Icc.mp hk).1 _
+
+end ResidGate
+
+#print axioms ResidGate.height_nonneg
+#print axioms ResidGate.cs
+#print axioms ResidGate.middle
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset ShortGate
+
+namespace ResidGate
+
+theorem column_bound {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    (hz : riemannZeta s = 0) {M n : ℕ} (hm : 1 ≤ M) (hn : 1 ≤ n) :
+    ‖score M (probe s M) (col n)‖ ≤ 2*cap s*n := by
+  rw [score_probe s hm hn]
+  have h : (1:ℝ) ≤ n := by exact_mod_cast hn
+  refine (norm_sub_le _ _).trans ?_
+  rw [norm_mul,norm_natCast]
+  refine (add_le_add (comb_le hs hu hz _) (mul_le_mul_of_nonneg_left
+    (comb_le hs hu hz _) (Nat.cast_nonneg _))).trans ?_
+  nlinarith [cap_pos hs]
+
+theorem columns {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1)
+    (hz : riemannZeta s = 0) {M : ℕ} (hm : 1 ≤ M) (N : ℕ) (c : ℕ → ℝ) :
+    ‖∑ n ∈ Icc 1 N, (c n:ℂ) * score M (probe s M) (col n)‖ ≤
+      2*cap s*size N c := by
+  refine (norm_sum_le _ _).trans ?_
+  have h : 0 < cap s := cap_pos hs
+  unfold size
+  rw [mul_add,mul_one,mul_sum]
+  refine le_add_of_nonneg_of_le (by positivity) (sum_le_sum fun n hn => ?_)
+  rw [norm_mul,Complex.norm_real,Real.norm_eq_abs]
+  exact (mul_le_mul_of_nonneg_left
+    (column_bound hs hu hz hm (mem_Icc.mp hn).1) (abs_nonneg _)).trans_eq (by ring)
+
+def charge (s : ℂ) : ℝ := 1 + 2*‖(1:ℂ)/(s-1)‖ + 2*cap s
+
+theorem charge_pos {s : ℂ} (hs : 1/2 ≤ s.re) : 0 < charge s := by
+  have h := cap_pos hs
+  unfold charge
+  positivity
+
+end ResidGate
+
+#print axioms ResidGate.column_bound
+#print axioms ResidGate.columns
+#print axioms ResidGate.charge_pos
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset ShortGate
+
+namespace ResidGate
+
+theorem obstruction {s : ℂ} (hs : 1/2 < s.re) (hu : s.re < 1)
+    (hz : riemannZeta s = 0) {M : ℕ} (hm : 1 ≤ M) (N : ℕ) (c : ℕ → ℝ) :
+    (M:ℝ)^s.re ≤ charge s * size N c +
+        ((M:ℝ)^s.re * ‖s‖) * (Real.sqrt (energy M N c) * height s) := by
+  let u := (1:ℂ)/(s-1)
+  let S := ∑ n ∈ Icc 1 N, (c n:ℂ) * score M (probe s M) (col n)
+  let T := ∑ k ∈ Icc 1 (M-1), (probe s M (k+1) - probe s M k)*(remTerm N c k:ℂ)
+  have he : (M:ℂ)^s = ((1+u)*(remTerm N c M:ℂ) - T) + S - u := by
+    have h := score_rem hm (probe s M) N c
+    rw [score,(ends s hm).1,(ends s hm).2] at h
+    change (1+u)*(remTerm N c M:ℂ) - T = (M:ℂ)^s + u - S at h
+    rw [h]
+    ring
+  have hr : ‖(1+u)*(remTerm N c M:ℂ)‖ ≤ (1+‖u‖)*size N c := by
+    rw [norm_mul,Complex.norm_real,Real.norm_eq_abs]
+    exact mul_le_mul (by simpa using norm_add_le (1:ℂ) u) (rem_le N c M)
+      (abs_nonneg _) (by positivity)
+  have hb := one_size N c
+  have hS : ‖S‖ ≤ 2*cap s*size N c := columns hs.le hu hz hm N c
+  have hT : ‖T‖ ≤ ((M:ℝ)^s.re * ‖s‖) * (Real.sqrt (energy M N c) * height s) :=
+    middle hs hu.le hm N c
+  conv_lhs => rw [← norm_natCast_cpow_of_pos (show 0 < M from hm) s,he]
+  refine (norm_sub_le _ _).trans ?_
+  refine (add_le_add (norm_add_le _ _) le_rfl).trans ?_
+  refine (add_le_add (add_le_add (norm_sub_le _ _) le_rfl) le_rfl).trans ?_
+  unfold charge
+  change _ ≤ (1 + 2*‖u‖ + 2*cap s)*size N c + _
+  nlinarith [norm_nonneg u]
+
+end ResidGate
+
+#print axioms ResidGate.obstruction
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Finset ShortGate
+
+namespace ResidGate
+
+def Fits (L M N : ℕ) (c : ℕ → ℝ) : Prop :=
+  1 ≤ M ∧ (L:ℝ)^2 * (size N c)^2 ≤ M ∧ (L:ℝ)^2 * energy M N c ≤ 1
+
+def Certificates : Prop :=
+  ∀ L : ℕ, 1 ≤ L → ∃ (M N : ℕ) (c : ℕ → ℚ), Fits L M N (fun k => (c k:ℝ))
+
+theorem fits_bound {s : ℂ} (hs : 1/2 < s.re) (hz : riemannZeta s = 0)
+    {L M N : ℕ} {c : ℕ → ℝ} (h : Fits L M N c) :
+    (L:ℝ) ≤ charge s + ‖s‖*height s := by
+  obtain ⟨hm,hb,he⟩ := h
+  have hu : s.re < 1 := lt_of_not_ge fun h => riemannZeta_ne_zero_of_one_le_re h hz
+  have h1 : (1:ℝ) ≤ M := by exact_mod_cast hm
+  have hp : 0 < (M:ℝ)^s.re := Real.rpow_pos_of_pos (zero_lt_one.trans_le h1) _
+  have ht : 0 ≤ energy M N c := sum_nonneg fun _ _ => sq_nonneg _
+  have hb' : (L:ℝ)*size N c ≤ (M:ℝ)^s.re := by
+    refine le_trans ?_ (Real.rpow_le_rpow_of_exponent_le h1 hs.le)
+    rw [← Real.sqrt_eq_rpow]
+    apply le_of_sq_le_sq _ (Real.sqrt_nonneg _)
+    rw [mul_pow,Real.sq_sqrt (Nat.cast_nonneg _)]
+    exact hb
+  have he' : (L:ℝ)*Real.sqrt (energy M N c) ≤ 1 := by
+    apply le_of_sq_le_sq _ zero_le_one
+    rw [mul_pow,Real.sq_sqrt ht,one_pow]
+    exact he
+  apply le_of_mul_le_mul_right _ hp
+  calc
+    _ ≤ (L:ℝ) * (charge s * size N c +
+        ((M:ℝ)^s.re * ‖s‖) * (Real.sqrt (energy M N c) * height s)) :=
+        mul_le_mul_of_nonneg_left (obstruction hs hu hz hm N c) (Nat.cast_nonneg _)
+    _ = charge s*((L:ℝ)*size N c) +
+          ((M:ℝ)^s.re * ‖s‖ * height s)*((L:ℝ)*Real.sqrt (energy M N c)) := by ring
+    _ ≤ charge s * (M:ℝ)^s.re + ((M:ℝ)^s.re * ‖s‖ * height s)*1 :=
+      add_le_add (mul_le_mul_of_nonneg_left hb' (charge_pos hs.le).le)
+        (mul_le_mul_of_nonneg_left he' (mul_nonneg
+          (mul_nonneg hp.le (norm_nonneg _)) (height_nonneg s)))
+    _ = _ := by ring
+
+theorem RH_of_certificates (h : Certificates) : RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs hz
+  obtain ⟨L,hL⟩ := exists_nat_gt (max 1 (charge s + ‖s‖*height s))
+  have h1 : 1 ≤ L := by exact_mod_cast (le_max_left _ _).trans hL.le
+  obtain ⟨M,N,c,hc⟩ := h L h1
+  exact (not_lt_of_ge (fits_bound hs hz hc)) (lt_of_le_of_lt (le_max_right _ _) hL)
+
+theorem W_of_certificates (h : Certificates) : W :=
+  W_of_RH (RH_of_certificates h)
+
+end ResidGate
+
+#print axioms ResidGate.fits_bound
+#print axioms ResidGate.RH_of_certificates
+#print axioms ResidGate.W_of_certificates
 end RoundTwo
 end
