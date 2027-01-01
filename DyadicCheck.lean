@@ -5763,7 +5763,7 @@ theorem kernel_both {q : ℝ} (hq : 0 ≤ q) (hu : q ≤ 1) {n : ℕ} (hn : 1 �
     (1+(n:ℝ)*q)^2 * (1-q)^n ≤ 4 := by
   obtain _|k := n
   · omega
-  rw [Nat.cast_succ,pow_succ,← mul_assoc]
+  rw [Nat.cast_succ,pow_succ (1-q) k,← mul_assoc]
   exact (mul_le_of_le_one_right (mul_nonneg (sq_nonneg _)
     (pow_nonneg (sub_nonneg.mpr hu) k)) (sub_le_self _ hq)).trans
       (kernel_decay hq hu k)
@@ -5844,10 +5844,10 @@ theorem curve_deriv (n : ℕ) (t : ℝ) : HasDerivAt (curve n) (slope n t) t := 
   have hp : 0 < halfExp t := Real.exp_pos _
   have h : HasDerivAt halfExp (halfExp t * (-(1/2))) t :=
     ((hasDerivAt_id' t).div_const (2:ℝ)).neg.exp
-  have h1 := (h.const_mul (-16:ℝ)).div
+  have h1 := (h.const_mul (-16:ℝ)).fun_div
     ((h.const_mul (Real.sqrt n)).const_add (1:ℝ))
     (show 1+Real.sqrt n * halfExp t ≠ 0 by positivity)
-  convert h1 using 1
+  refine h1.congr_deriv ?_
   unfold slope
   ring
 
@@ -5857,7 +5857,8 @@ theorem curve_lim (n : ℕ) : Tendsto (curve n) atTop (𝓝 0) := by
       ((show Tendsto (fun y : ℝ => y) atTop atTop from tendsto_id).atTop_div_const (by norm_num : (0:ℝ)<2))
   have hl := (h.const_mul (-16:ℝ)).div ((h.const_mul (Real.sqrt n)).const_add (1:ℝ))
     (by norm_num)
-  simpa only [mul_zero,add_zero,zero_div] using hl
+  simp only [mul_zero,add_zero,zero_div] at hl
+  exact hl
 
 theorem slope_nonneg (n : ℕ) (t : ℝ) : 0 ≤ slope n t := by
   unfold slope halfExp
@@ -6061,5 +6062,149 @@ end NewtonGate
 #print axioms NewtonGate.split_data
 #print axioms NewtonGate.price_estimate
 #print axioms NewtonGate.price_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def half (n : ℕ) := rise n (1/2)
+
+theorem half_pos (n : ℕ) : 0 < half n := rise_pos (by norm_num) _
+
+theorem half_step (n : ℕ) : half (n+1) =
+    ((n:ℝ)+1)⁻¹ * (((n:ℝ)+1/2) * half n) := rise_step n (1/2)
+
+theorem half_sum (n : ℕ) :
+    ∑ j ∈ Finset.range (n+1), half j = (2*(n:ℝ)+1)*half n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Finset.sum_range_succ _ (n+1), ih,half_step,Nat.cast_succ]
+    field_simp
+    ring
+
+theorem half_lower {n : ℕ} (hn : 1 ≤ n) : 1 ≤ 4*(n:ℝ)*(half n)^2 := by
+  induction n, hn using Nat.le_induction with
+  | base =>
+    rw [show (1:ℕ) = 0+1 by rfl,half_step]
+    norm_num [half,rise]
+  | succ n hn ih =>
+    have h : 4*(↑(n+1:ℕ):ℝ)*(half (n+1))^2 =
+        4*(n:ℝ)*(half n)^2 + (half n)^2/((n:ℝ)+1) := by
+      rw [half_step, Nat.cast_succ]
+      field_simp
+      ring
+    rw [h]
+    exact ih.trans (le_add_of_nonneg_right (by positivity))
+
+theorem half_upper (n : ℕ) : (2*(n:ℝ)+1)*(half n)^2 ≤ 1 := by
+  induction n with
+  | zero => simp [half,rise]
+  | succ n ih =>
+    have h : (2*(↑(n+1:ℕ):ℝ)+1)*(half (n+1))^2 =
+        (2*(n:ℝ)+1)*(half n)^2 -
+          (2*(n:ℝ)+1)*(half n)^2 / (4*((n:ℝ)+1)^2) := by
+      rw [half_step,Nat.cast_succ]
+      field_simp
+      ring
+    rw [h]
+    exact (sub_le_self _ (by positivity)).trans ih
+
+theorem half_mass (n : ℕ) :
+    (∑ j ∈ Finset.range (n+1), half j) * half n ≤ 1 := by
+  rw [half_sum,mul_assoc,← sq]
+  exact half_upper n
+
+theorem half_sqrt {n : ℕ} (hn : 1 ≤ n) : 1 ≤ 2*half n*Real.sqrt n := by
+  have hp := half_pos n
+  apply (pow_le_pow_iff_left₀ (by norm_num) (by positivity) (by decide : (2:ℕ) ≠ 0)).mp
+  rw [one_pow,mul_pow,Real.sq_sqrt (Nat.cast_nonneg _), mul_pow]
+  nlinarith only [half_lower hn]
+
+end NewtonGate
+
+#print axioms NewtonGate.half_sum
+#print axioms NewtonGate.half_lower
+#print axioms NewtonGate.half_upper
+#print axioms NewtonGate.half_mass
+#print axioms NewtonGate.half_sqrt
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem half_average {a : ℕ → ℝ}
+    (ha : ∀ ε : ℝ, 0 < ε → ∀ᶠ n in atTop, |a n| ≤ ε * half n) :
+    Tendsto (fun n => (∑ j ∈ Finset.range (n+1), a j)*half n) atTop (𝓝 0) := by
+  apply Metric.tendsto_nhds.mpr
+  intro ε he
+  have hp : 0 < ε/2 := by positivity
+  obtain ⟨N,hN⟩ := eventually_atTop.mp (ha (ε/2) hp)
+  let C := ∑ j ∈ Finset.range (N+1), |a j|
+  have hh (n : ℕ) (hn : N ≤ n) :
+      ∑ j ∈ Finset.range (n+1), |a j| ≤ C + ε/2*(∑ j ∈ Finset.range (n+1), half j) := by
+    induction n, hn using Nat.le_induction with
+    | base =>
+      exact le_add_of_nonneg_right (mul_nonneg hp.le
+        (Finset.sum_nonneg fun j _ => (half_pos j).le))
+    | succ n hn ih =>
+      rw [Finset.sum_range_succ _ (n+1), Finset.sum_range_succ _ (n+1), mul_add,
+        ← add_assoc]
+      exact add_le_add ih (hN _ (by omega))
+  have ht : Tendsto (fun n => C*half n) atTop (𝓝 0) := by
+    simpa only [half,mul_zero] using
+      (rise_vanish (t := 1/2) (by norm_num) (by norm_num)).const_mul C
+  filter_upwards [eventually_ge_atTop N, ht.eventually (gt_mem_nhds hp)] with n hn h
+  rw [Real.dist_eq,sub_zero,abs_mul,abs_of_pos (half_pos n)]
+  calc
+    _ ≤ (C + ε/2*(∑ j ∈ Finset.range (n+1), half j))*half n :=
+      mul_le_mul_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans (hh n hn)) (half_pos n).le
+    _ < ε := by
+      change C*half n < ε/2 at h
+      rw [add_mul, mul_assoc]
+      linarith [mul_le_mul_of_nonneg_left (half_mass n) hp.le]
+
+theorem price_small (ε : ℝ) (he : 0 < ε) :
+    ∀ᶠ n in atTop, |Real.log (price n:ℝ)| ≤ ε * half n := by
+  have ht : Tendsto (fun n : ℕ => Real.log (n:ℝ)) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  filter_upwards [eventually_ge_atTop 2,ht.eventually_ge_atTop (480/ε)] with n hn h
+  have h1 : 1 < (n:ℝ) := by exact_mod_cast (by omega : 1 < n)
+  have h2 := Real.log_pos h1
+  have h3 := half_sqrt (show 1 ≤ n by omega)
+  have h4 : 480 ≤ Real.log n * ε := (div_le_iff₀ he).mp h
+  have h5 : 0 < (n:ℝ) := by linarith
+  refine (price_bound hn).trans ((div_le_iff₀ (by positivity)).mpr ?_)
+  nlinarith only [mul_le_mul h3 h4 (by norm_num) (by
+    have h6 := half_pos n
+    positivity)]
+
+theorem cumPrice_log (n : ℕ) :
+    Real.log (cumPrice n:ℝ) = ∑ j ∈ Finset.range (n+1), Real.log (price j:ℝ) := by
+  rw [cumPrice,Rat.cast_prod,Real.log_prod (fun j _ => (price_pos j).ne')]
+
+theorem cumulative_endpoint :
+    Tendsto (fun n => Real.log (cumPrice n:ℝ)*rise n (1/2)) atTop (𝓝 0) := by
+  simp only [cumPrice_log]
+  exact half_average (a := fun n => Real.log (price n:ℝ)) price_small
+
+#check cumulative_endpoint
+
+end NewtonGate
+
+#print axioms NewtonGate.half_average
+#print axioms NewtonGate.price_small
+#print axioms NewtonGate.cumPrice_log
+#print axioms NewtonGate.cumulative_endpoint
 end RoundTwo
 end
