@@ -22715,14 +22715,14 @@ theorem debt_count {d p K : ℝ} (hp : 0 ≤ p) (hk : 0 < K)
       rw [mul_left_comm,← Real.rpow_add h1,show 1-d+p = p-d+1 by ring]
 
 theorem debt_budget (m : ℕ) :
-    budget (-1) (m^2) ≤ 2*debt (2*(m:ℝ)/5) (m^2) + (m:ℝ)^3 := by
+    RawGate.budget (-1) (m^2) ≤ 2*debt (2*(m:ℝ)/5) (m^2) + (m:ℝ)^3 := by
   have he : ∑ _i ∈ Icc 1 (m^2-1), (m:ℝ) ≤ (m:ℝ)^3 := by
     rw [sum_const,nsmul_eq_mul,show (m:ℝ)^3=(m:ℝ)^2*m by ring]
     apply mul_le_mul_of_nonneg_right _ (by positivity)
     rw [Nat.card_Icc]
     exact_mod_cast (show m^2-1+1-1 ≤ m^2 by omega)
   refine le_trans ?_ (add_le_add (le_refl _) he)
-  rw [budget,debt,mul_sum,← sum_add_distrib]
+  rw [RawGate.budget,debt,mul_sum,← sum_add_distrib]
   refine sum_le_sum fun i _ => ?_
   have hp := Nat.cast_nonneg (α := ℝ) m
   have h1 := le_max_left (-partialL i - 2*(m:ℝ)/5) 0
