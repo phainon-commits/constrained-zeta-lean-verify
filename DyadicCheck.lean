@@ -19346,3 +19346,160 @@ end PairGate
 #print axioms PairGate.W_iff_pair
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate
+
+namespace PairGate
+
+def pairInt (n : ℕ) : ℤ :=
+  ∑ k ∈ range (n+1), (∑ i ∈ range (k+1), liouville i) *
+    (∑ j ∈ range (n-k+1), liouville j)
+
+def PairTest : Prop :=
+  ∀ m : ℕ, 1 ≤ m → ∃ L : ℕ, ∀ n ≥ L, (max (pairInt n) 0)^m ≤ (n:ℤ)^(2*m+1)
+
+theorem pairInt_cast (n : ℕ) : (pairInt n : ℝ) = addPair n := by
+  unfold pairInt addPair
+  rw [Int.cast_sum]
+  exact sum_congr rfl fun k _ => by rw [Int.cast_mul,partialL_range,partialL_range]
+
+theorem pairInt_iff {m n : ℕ} (hm : 1 ≤ m) :
+    (max (pairInt n) 0)^m ≤ (n:ℤ)^(2*m+1) ↔
+      addPair n ≤ (n:ℝ)^(2+1/(m:ℝ)) := by
+  have hp : 0 < (m:ℝ) := by exact_mod_cast (show 0 < m by omega)
+  have he : (2+1/(m:ℝ))*(m:ℝ) = ((2*m+1:ℕ):ℝ) := by
+    push_cast
+    field_simp
+    <;> ring
+  have hr : ((n:ℝ)^(2+1/(m:ℝ)))^m = (n:ℝ)^(2*m+1) := by
+    rw [← Real.rpow_mul_natCast (by positivity),he,Real.rpow_natCast]
+  rw [← Int.cast_le (R := ℝ), Int.cast_pow,Int.cast_max,Int.cast_zero, pairInt_cast,
+    Int.cast_pow,Int.cast_natCast,← hr,pow_le_pow_iff_left₀ (le_max_right _ _)
+      (by positivity) (show m ≠ 0 by omega),max_le_iff,and_iff_left (by positivity)]
+
+theorem addPair_basic (n : ℕ) : addPair n ≤ (n:ℝ)^2 * ((n:ℝ)+1) := by
+  calc
+    _ ≤ ∑ _i ∈ range (n+1), (n:ℝ)^2 := by
+      refine sum_le_sum fun i hi => ?_
+      refine (le_abs_self _).trans ?_
+      rw [abs_mul,sq]
+      exact mul_le_mul ((partialL_bound _).trans
+        (Nat.cast_le.mpr (Nat.le_of_lt_succ (mem_range.mp hi))))
+        ((partialL_bound _).trans (Nat.cast_le.mpr (Nat.sub_le _ _)))
+        (abs_nonneg _) (by positivity)
+    _ = _ := by rw [sum_const,card_range,nsmul_eq_mul,Nat.cast_succ,mul_comm]
+
+theorem pair_major {a K x : ℝ} (hx : 0 < x) :
+    (K*x^a)^2*x = K^2*x^(2*a+1) := by
+  rw [mul_pow,mul_assoc, ← Real.rpow_mul_natCast hx.le, Nat.cast_ofNat,
+    mul_comm a (2:ℝ),Real.rpow_add hx _ (1:ℝ),Real.rpow_one]
+
+end PairGate
+
+#print axioms PairGate.pairInt_cast
+#print axioms PairGate.pairInt_iff
+#print axioms PairGate.addPair_basic
+#print axioms PairGate.pair_major
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate
+
+namespace PairGate
+
+theorem test_of_pair (h : PairBound (1/2)) : PairTest := by
+  intro m hm
+  have hp : 1 ≤ (m:ℝ) := by exact_mod_cast hm
+  have hm' : 0 < (m:ℝ) := by linarith
+  let u : ℝ := 1/(2*m)
+  have hu : 0 < u := by unfold u; positivity
+  have hu' : u ≤ 1/2 := by
+    unfold u
+    exact one_div_le_one_div_of_le (by norm_num) (by linarith)
+  let a : ℝ := 1/2+u/2
+  have he : 2+1/(m:ℝ) = u+(2*a+1) := by
+    unfold a u
+    field_simp
+    <;> ring
+  obtain ⟨K,_,hK⟩ := h a (by unfold a; linarith) (by unfold a; linarith)
+  have ht : Tendsto (fun n : ℕ => (n:ℝ)^u) atTop atTop :=
+    (tendsto_rpow_atTop hu).comp tendsto_natCast_atTop_atTop
+  obtain ⟨L,hL⟩ := eventually_atTop.1 (ht.eventually_ge_atTop (2*K^2))
+  refine ⟨max L 1,fun n hn => (pairInt_iff hm).mpr ?_⟩
+  have hx : 1 ≤ (n:ℝ) := by exact_mod_cast (le_max_right _ _).trans hn
+  have hx' : 0 < (n:ℝ) := by linarith
+  calc
+    _ ≤ (K*(n:ℝ)^a)^2*((n:ℝ)+1) := hK n
+    _ ≤ (K*(n:ℝ)^a)^2*((n:ℝ)+n) := mul_le_mul_of_nonneg_left (by linarith) (sq_nonneg _)
+    _ = 2*K^2*(n:ℝ)^(2*a+1) := by
+      rw [mul_add,pair_major hx']
+      ring
+    _ ≤ (n:ℝ)^u*(n:ℝ)^(2*a+1) := mul_le_mul_of_nonneg_right
+      (hL n ((le_max_left _ _).trans hn)) (by positivity)
+    _ = _ := by rw [← Real.rpow_add hx',he]
+
+end PairGate
+
+#print axioms PairGate.test_of_pair
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Real Finset Filter ArithmeticFunction RawGate
+
+namespace PairGate
+
+theorem pair_of_test (h : PairTest) : PairBound (1/2) := by
+  intro a ha _
+  have ha' : 0 < 2*a-1 := by linarith
+  obtain ⟨m,hm⟩ := exists_nat_gt (1/(2*a-1))
+  have hp : 0 < (m:ℝ) := (by positivity : 0 < 1/(2*a-1)).trans hm
+  have hm' : 1 ≤ m := by
+    have h0 : 0 < m := by exact_mod_cast hp
+    omega
+  have he : 2+1/(m:ℝ) ≤ 2*a+1 := by
+    have h1 := (div_lt_iff₀ ha').mp hm
+    have h2 : 1/(m:ℝ) < 2*a-1 := (div_lt_iff₀ hp).mpr (by linarith)
+    linarith
+  obtain ⟨L,hL⟩ := h m hm'
+  refine ⟨(L:ℝ)+1,by positivity,fun n => ?_⟩
+  rcases eq_or_ne n 0 with rfl | hn
+  · exact (addPair_basic 0).trans (by rw [Nat.cast_zero, zero_pow (by decide : (2:ℕ) ≠ 0),zero_mul]; positivity)
+  have hx : 1 ≤ (n:ℝ) := by exact_mod_cast (show 1 ≤ n by omega)
+  have hx' : 0 < (n:ℝ) := by linarith
+  have hK : 1 ≤ (L:ℝ)+1 := le_add_of_nonneg_left (Nat.cast_nonneg L)
+  by_cases hq : L ≤ n
+  · calc
+      _ ≤ (n:ℝ)^(2+1/(m:ℝ)) := (pairInt_iff hm').mp (hL n hq)
+      _ ≤ (n:ℝ)^(2*a+1) := Real.rpow_le_rpow_of_exponent_le hx he
+      _ ≤ ((L:ℝ)+1)^2*(n:ℝ)^(2*a+1) := le_mul_of_one_le_left (by positivity)
+        (one_le_pow₀ hK)
+      _ = (((L:ℝ)+1)*(n:ℝ)^a)^2*n := (pair_major hx').symm
+      _ ≤ _ := mul_le_mul_of_nonneg_left (by linarith) (sq_nonneg _)
+  · refine (addPair_basic n).trans ?_
+    have h1 : (n:ℝ) ≤ L := Nat.cast_le.mpr (by omega)
+    have h2 : (n:ℝ) ≤ ((L:ℝ)+1)*(n:ℝ)^a := (show (n:ℝ) ≤ L+1 by linarith).trans
+      (le_mul_of_one_le_right (by positivity) (Real.one_le_rpow hx (by linarith)))
+    exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) h2 2) (by positivity)
+
+theorem RH_iff_test : RiemannHypothesis ↔ PairTest :=
+  RH_iff_pair.trans ⟨test_of_pair,pair_of_test⟩
+
+theorem W_iff_test : W ↔ PairTest := W_iff_RH.trans RH_iff_test
+
+#check pairInt
+#check PairTest
+#check W_iff_test
+
+end PairGate
+
+#print axioms PairGate.pair_of_test
+#print axioms PairGate.RH_iff_test
+#print axioms PairGate.W_iff_test
+end RoundTwo
+end
