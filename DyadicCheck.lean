@@ -42,6 +42,9 @@ import Mathlib.Analysis.Complex.Harmonic.Analytic
 import Mathlib.Analysis.Complex.BorelCaratheodory
 import Mathlib.Analysis.MellinInversion
 import Mathlib.Analysis.Complex.CauchyIntegral
+import Mathlib.NumberTheory.ArithmeticFunction.VonMangoldt
+import Mathlib.Data.Nat.Prime.Factorial
+import Mathlib.Algebra.BigOperators.Group.Finset.Sigma
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4153,341 +4156,209 @@ end
 
 noncomputable section
 namespace RoundTwo
-open Finset Filter
+open Finset
 
-namespace HeightGate
+namespace RoughGate
 
-def theta : ℝ := 47999999 / 147999999
+def box (N : ℕ) := (Icc 1 N) ×ˢ (Icc 1 N)
 
-def corner : ℝ := (9*theta-2)/2
+theorem section_eq {n N : ℕ} (hn : n ∈ Icc 1 N) :
+    n.divisorsAntidiagonal = (box N).filter (fun p => p.1*p.2 = n) := by
+  obtain ⟨hn,hN⟩ := mem_Icc.mp hn
+  ext ⟨d,m⟩
+  simp only [Nat.mem_divisorsAntidiagonal,mem_filter,box,mem_product,mem_Icc]
+  constructor
+  · rintro ⟨rfl,h⟩
+    have hd : 1 ≤ d := Nat.one_le_iff_ne_zero.mpr (left_ne_zero_of_mul h)
+    have hm : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr (right_ne_zero_of_mul h)
+    exact ⟨⟨⟨hd,(Nat.le_mul_of_pos_right d hm).trans hN⟩,
+      hm,(Nat.le_mul_of_pos_left m hd).trans hN⟩,rfl⟩
+  · exact fun h => ⟨h.2,by omega⟩
 
-def mass (j : ℕ) : ℝ := (2:ℝ)^j
+theorem reindex (N : ℕ) (f : ℕ → ℕ → ℂ) :
+    (∑ n ∈ Icc 1 N, ∑ p ∈ n.divisorsAntidiagonal, f p.1 p.2) =
+       ∑ d ∈ Icc 1 N, ∑ m ∈ Icc 1 N,
+         if d*m ∈ Icc 1 N then f d m else 0 := by
+  calc
+    _ = ∑ n ∈ Icc 1 N, ∑ p ∈ box N,
+        if p.1*p.2 = n then f p.1 p.2 else 0 := by
+          refine sum_congr rfl fun n hn => ?_
+          rw [section_eq hn,sum_filter]
+    _ = ∑ p ∈ box N, if p.1*p.2 ∈ Icc 1 N then f p.1 p.2 else 0 := by
+      rw [sum_comm]
+      exact sum_congr rfl fun p _ => by simp
+    _ = _ := by rw [box, sum_product]
 
-def slope (j : ℕ) : ℝ := (mass j - 2 - j)/(mass j - 1)
+def v (V : ℝ) (n : ℕ) : ℝ := Real.log n / V
 
-def line (j : ℕ) (x : ℝ) : ℝ := (1+(mass j-2-j)*x)/(mass j-1)
+def mark (V : ℝ) (d : ℕ) : ℝ := ArithmeticFunction.vonMangoldt d / V
 
-def absc (j : ℕ) : ℝ := mass j / (j * mass j + 1)
+theorem mark_sum (V : ℝ) (n : ℕ) :
+    ∑ p ∈ n.divisorsAntidiagonal, (mark V p.1 : ℂ) = (v V n : ℂ) := by
+  rw [Nat.sum_divisorsAntidiagonal (fun d _ => (mark V d : ℂ)),← Complex.ofReal_sum]
+  unfold mark v
+  rw [← Finset.sum_div, ArithmeticFunction.vonMangoldt_sum]
 
-def ordn (j : ℕ) : ℝ := (mass j - 1) / (j * mass j + 1)
+theorem v_mul {d m : ℕ} (hd : 0 < d) (hm : 0 < m) (V : ℝ) :
+    v V (d*m) = v V d + v V m := by
+  unfold v
+  rw [Nat.cast_mul,Real.log_mul (by positivity) (by positivity),add_div]
 
-def Region (x y : ℝ) : Prop :=
-  0 ≤ x ∧ x ≤ 1/2 ∧ 0 ≤ y ∧ y ≤ theta ∧ y ≤ 2*(1+x)/9 ∧
-    ∀ j : ℕ, 3 ≤ j → y ≤ line j x
+def weight (Y : ℕ) (t : ℝ) (n : ℕ) : ℂ :=
+  if n.Coprime Y.factorial then
+    Complex.exp ((-1-Complex.I*t)*(Real.log n : ℂ))
+  else 0
 
-def Exact (B c : ℝ) : Prop :=
-  (∀ x y : ℝ, Region x y → y-B*x ≤ c) ∧
-    ∃ x y : ℝ, Region x y ∧ y-B*x = c
+theorem weight_mul {d m : ℕ} (hd : 0 < d) (hm : 0 < m) (Y : ℕ) (t : ℝ) :
+    weight Y t (d*m) = weight Y t d * weight Y t m := by
+  unfold weight
+  rw [Nat.coprime_mul_iff_left,Nat.cast_mul,
+    Real.log_mul (by positivity) (by positivity), Complex.ofReal_add,
+    mul_add,Complex.exp_add]
+  by_cases h : d.Coprime Y.factorial
+  · by_cases h' : m.Coprime Y.factorial <;> simp [h,h']
+  · simp [h]
 
-theorem mass_pos (n : ℕ) : 0 < mass n := by unfold mass; positivity
+end RoughGate
 
-theorem mass_step (n : ℕ) : mass (n+1) = 2 * mass n := by
-  simp only [mass,pow_succ,mul_comm]
-
-theorem mass_bound {n : ℕ} (hn : 3 ≤ n) : (n:ℝ) + 5 ≤ mass n := by
-  induction n, hn using Nat.le_induction with
-  | base => norm_num [mass]
-  | succ n _ ih =>
-    rw [mass_step, Nat.cast_add, Nat.cast_one]
-    linarith [Nat.cast_nonneg (α := ℝ) n]
-
-theorem denom_pos {n : ℕ} (hn : 3 ≤ n) : 0 < mass n - 1 := by
-  linarith [mass_bound hn,Nat.cast_nonneg (α := ℝ) n]
-
-theorem corner_pos (j : ℕ) : 0 < (j:ℝ)*mass j+1 := by
-  have := mass_pos j
-  positivity
-
-theorem power_support (i j : ℕ) :
-    (1+(i:ℝ)-j)*mass j ≤ mass i := by
-  by_cases h : j ≤ i
-  · induction i, h using Nat.le_induction with
-    | base => simp
-    | succ i hi ih =>
-      rw [mass_step,Nat.cast_add,Nat.cast_one]
-      have hh : (j:ℝ) ≤ i := by exact_mod_cast hi
-      nlinarith only [ih, mul_le_mul_of_nonneg_right hh (mass_pos j).le]
-  · have hh : (i:ℝ)+1 ≤ j := by exact_mod_cast (show i + 1 ≤ j by omega)
-    exact (mul_nonpos_of_nonpos_of_nonneg (by linarith) (mass_pos j).le).trans
-      (mass_pos i).le
-
-theorem ordinal_le (i j : ℕ) (hi : 3 ≤ i) :
-    ordn j ≤ line i (absc j) := by
-  unfold ordn line absc
-  rw [le_div_iff₀ (denom_pos hi), div_mul_eq_mul_div, div_le_iff₀ (corner_pos j),
-    add_mul,one_mul,mul_assoc,div_mul_cancel₀ _ (corner_pos j).ne']
-  linarith only [power_support i j]
-
-theorem line_self (j : ℕ) (hj : 3 ≤ j) :
-    ordn j = line j (absc j) := by
-  unfold ordn line absc
-  rw [eq_div_iff (denom_pos hj).ne', div_mul_eq_mul_div, div_eq_iff (corner_pos j).ne',
-    add_mul,one_mul,mul_assoc,div_mul_cancel₀ _ (corner_pos j).ne']
-  ring
-
-theorem line_next (j : ℕ) (hj : 3 ≤ j) :
-    ordn j = line (j+1) (absc j) := by
-  have hp := denom_pos (n := j+1) (by omega)
-  unfold ordn line absc
-  rw [eq_div_iff hp.ne', div_mul_eq_mul_div, div_eq_iff (corner_pos j).ne',
-    add_mul,one_mul,mul_assoc,div_mul_cancel₀ _ (corner_pos j).ne']
-  rw [mass_step,Nat.cast_add,Nat.cast_one]
-  ring
-
-theorem line_shift (j : ℕ) (x z : ℝ) :
-    line j x = line j z + slope j * (x-z) := by
-  unfold slope line
-  ring
-
-end HeightGate
-
-#print axioms HeightGate.mass_pos
-#print axioms HeightGate.mass_step
-#print axioms HeightGate.mass_bound
-#print axioms HeightGate.denom_pos
-#print axioms HeightGate.corner_pos
-#print axioms HeightGate.power_support
-#print axioms HeightGate.ordinal_le
-#print axioms HeightGate.line_self
-#print axioms HeightGate.line_next
-#print axioms HeightGate.line_shift
+#print axioms RoughGate.section_eq
+#print axioms RoughGate.reindex
+#print axioms RoughGate.mark_sum
+#print axioms RoughGate.v_mul
+#print axioms RoughGate.weight_mul
 end RoundTwo
 end
 
 noncomputable section
 namespace RoundTwo
-open Finset Filter
+open Finset
 
-namespace HeightGate
+namespace RoughGate
 
-theorem slope_three : slope 3 = 3/7 := by norm_num [slope, mass]
+def rough (N Y : ℕ) (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) : ℂ :=
+  ∑ n ∈ Icc 1 N, weight Y t n * ψ (v V n-u)
 
-theorem slope_min {j : ℕ} (hj : 3 ≤ j) : 3/7 ≤ slope j := by
-  unfold slope
-  rw [le_div_iff₀ (denom_pos hj)]
-  have h : 7 * (j:ℝ) + 11 ≤ 4 * mass j := by
-    induction j, hj using Nat.le_induction with
-    | base => norm_num [mass]
-    | succ j _ ih =>
-      rw [mass_step,Nat.cast_add,Nat.cast_one]
-      linarith [Nat.cast_nonneg (α := ℝ) j]
-  linarith
+def marked (N Y : ℕ) (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) : ℂ :=
+  ∑ n ∈ Icc 1 N, (v V n : ℂ)*weight Y t n * ψ (v V n-u)
 
-theorem b_line {j : ℕ} (hj : 3 ≤ j) : 4/13 ≤ line j (5/13) := by
-  unfold line
-  rw [le_div_iff₀ (denom_pos hj)]
-  have h : 5 * (j:ℝ) ≤ mass j + 7 := by
-    induction j, hj using Nat.le_induction with
-    | base => norm_num [mass]
-    | succ j hj ih =>
-      rw [mass_step,Nat.cast_add,Nat.cast_one]
-      linarith [mass_bound hj,Nat.cast_nonneg (α := ℝ) j]
-  linarith
+def cell (Y : ℕ) (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) (d m : ℕ) : ℂ :=
+  (mark V d : ℂ)*weight Y t d*(weight Y t m*ψ (v V m-(u-v V d)))
 
-theorem on_corner : Region corner theta := by
-  unfold Region
-  refine ⟨?_,?_,?_,le_rfl,?_,?_⟩
-  · norm_num [corner,theta]
-  · norm_num [corner,theta]
-  · norm_num [theta]
-  · norm_num [corner,theta]
-  · intro j hj
-    rw [line_shift j corner (5/13)]
-    have hx : (0:ℝ) ≤ corner - 5/13 := by norm_num [corner,theta]
-    have hs := mul_le_mul_of_nonneg_right (slope_min hj) hx
-    have he : theta ≤ 4/13 + 3/7 * (corner-5/13) := by norm_num [corner,theta]
-    exact he.trans (add_le_add (b_line hj) hs)
+theorem one_row (Y n : ℕ) (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) :
+    (v V n : ℂ)*weight Y t n * ψ (v V n-u) =
+      ∑ p ∈ n.divisorsAntidiagonal, cell Y t V ψ u p.1 p.2 := by
+  rw [← mark_sum, sum_mul, sum_mul]
+  refine sum_congr rfl fun p hp => ?_
+  have hd := Nat.pos_of_ne_zero (Nat.left_ne_zero_of_mem_divisorsAntidiagonal hp)
+  have hm := Nat.pos_of_ne_zero (Nat.right_ne_zero_of_mem_divisorsAntidiagonal hp)
+  have h := (Nat.mem_divisorsAntidiagonal.mp hp).1
+  rw [← h,weight_mul hd hm, v_mul hd hm,cell,
+    show v V p.1 + v V p.2 - u = v V p.2 - (u - v V p.1) by ring]
+  ring
 
-theorem on_b : Region (5/13) (4/13) := by
-  refine ⟨?_,?_,?_,?_,?_,fun _ hj => b_line hj⟩ <;> norm_num [theta]
+theorem vanishes {N d m : ℕ} {V u : ℝ} {ψ : ℝ → ℂ} (Y : ℕ) (t : ℝ)
+    (hN : 0 < N) (hV : 0 < V) (hu : u+1 ≤ v V N)
+    (hs : ∀ x, 1 ≤ x → ψ x = 0)
+    (hd : 0 < d) (hm : 0 < m) (hn : d*m ∉ Icc 1 N) :
+    cell Y t V ψ u d m = 0 := by
+  have hdm : 0 < d*m := Nat.mul_pos hd hm
+  have hlt : N < d*m := by rw [mem_Icc] at hn; omega
+  have hmono : v V N ≤ v V (d*m) := by
+    apply div_le_div_of_nonneg_right _ hV.le
+    exact Real.log_le_log (by positivity) (by exact_mod_cast hlt.le)
+  rw [v_mul hd hm] at hmono
+  rw [cell,hs _ (by linarith), mul_zero,mul_zero]
 
-theorem on_absc (j : ℕ) (hj : 3 ≤ j) : Region (absc j) (ordn j) := by
-  have hj' : (3:ℝ) ≤ j := by exact_mod_cast hj
-  have hx : absc j ≤ 1/3 := by
-    rw [absc,div_le_iff₀ (corner_pos j)]
-    nlinarith only [mul_le_mul_of_nonneg_right hj' (mass_pos j).le]
-  have hy := ordinal_le 3 j (by omega)
-  norm_num [line,show mass 3 = 8 by norm_num [mass]] at hy
-  refine ⟨div_nonneg (mass_pos j).le (corner_pos j).le, by linarith only [hx],
-    div_nonneg (denom_pos hj).le (corner_pos j).le, ?_, ?_,fun i hi => ordinal_le i j hi⟩
-  · unfold theta
-    linarith only [hx,hy]
-  · linarith only [hx,hy]
+theorem factor {N : ℕ} {V u : ℝ} {ψ : ℝ → ℂ} (Y : ℕ) (t : ℝ)
+    (hN : 0 < N) (hV : 0 < V) (hu : u+1 ≤ v V N)
+    (hs : ∀ x, 1 ≤ x → ψ x = 0) :
+    marked N Y t V ψ u =
+      ∑ d ∈ Icc 1 N, (mark V d : ℂ)*weight Y t d * rough N Y t V ψ (u-v V d) := by
+  unfold marked
+  simp_rw [one_row]
+  rw [reindex]
+  refine sum_congr rfl fun d hd => ?_
+  rw [rough, mul_sum]
+  refine sum_congr rfl fun m hm => ?_
+  split
+  · rfl
+  · rename_i hn
+    exact (vanishes Y t hN hV hu hs (mem_Icc.mp hd).1 (mem_Icc.mp hm).1 hn).symm
 
-theorem on_origin : Region 0 0 := by
-  refine ⟨le_rfl,by norm_num,le_rfl,by norm_num [theta],by norm_num,?_⟩
-  intro j hj
-  exact div_nonneg (by simp) (denom_pos hj).le
+theorem linear (N Y : ℕ) (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) :
+    marked N Y t V ψ u =
+      u * rough N Y t V ψ u + rough N Y t V (fun x => (x:ℂ) * ψ x) u := by
+  unfold marked rough
+  rw [mul_sum, ← sum_add_distrib]
+  refine sum_congr rfl fun n _ => ?_
+  rw [Complex.ofReal_sub]
+  ring
 
-end HeightGate
+end RoughGate
 
-#print axioms HeightGate.slope_three
-#print axioms HeightGate.slope_min
-#print axioms HeightGate.b_line
-#print axioms HeightGate.on_corner
-#print axioms HeightGate.on_b
-#print axioms HeightGate.on_absc
-#print axioms HeightGate.on_origin
+#print axioms RoughGate.one_row
+#print axioms RoughGate.vanishes
+#print axioms RoughGate.factor
+#print axioms RoughGate.linear
 end RoundTwo
 end
 
 noncomputable section
 namespace RoundTwo
-open Finset Filter
+open Finset
 
-namespace HeightGate
+namespace RoughGate
 
-theorem from_left {x y z w B s : ℝ} (hx : x ≤ z) (hb : B ≤ s)
-    (hh : y ≤ w+s*(x-z)) : y - B*x ≤ w - B*z := by
-  nlinarith only [hh, mul_le_mul_of_nonpos_right hb (sub_nonpos.mpr hx)]
+def slot (N Y : ℕ) (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) (d : ℕ) : ℂ :=
+  (mark V d : ℂ)*weight Y t d * rough N Y t V ψ (u-v V d)
 
-theorem from_right {x y z w B s : ℝ} (hx : z ≤ x) (hb : s ≤ B)
-    (hh : y ≤ w+s*(x-z)) : y - B*x ≤ w - B*z := by
-  nlinarith only [hh, mul_le_mul_of_nonneg_right hb (sub_nonneg.mpr hx)]
+def tail (N Y : ℕ) (t V : ℝ) (ψ : ℝ → ℂ) (u X : ℝ) : ℂ :=
+  ∑ p ∈ Icc 1 N, if p.Prime ∧ Y < p ∧ X < v V p then
+    (v V p : ℂ)*Complex.exp ((-1-Complex.I*t)*(Real.log p : ℂ)) *
+      rough N Y t V ψ (u-v V p) else 0
 
-theorem low {B : ℝ} (hb : 0 ≤ B) (he : B ≤ 2/9) :
-    Exact B (theta - B*corner) := by
-  refine ⟨?_,corner,theta,on_corner,rfl⟩
-  intro x y h
-  rcases le_total x corner with hx|hx
-  · apply from_left hx he
-    unfold corner
-    linarith only [h.2.2.2.2.1]
-  · apply from_right hx hb
-    simpa only [zero_mul, add_zero] using h.2.2.2.1
+theorem slot_on_prime {p : ℕ} (hp : p.Prime) (N Y : ℕ)
+    (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) :
+    slot N Y t V ψ u p =
+      if Y < p then
+        (v V p : ℂ)*Complex.exp ((-1-Complex.I*t)*(Real.log p : ℂ)) *
+          rough N Y t V ψ (u-v V p) else 0 := by
+  unfold slot mark weight v
+  rw [ArithmeticFunction.vonMangoldt_apply_prime hp,
+    Nat.coprime_factorial_iff hp.ne_one, hp.minFac_eq]
+  split <;> simp
 
-theorem middle {B : ℝ} (hb : 2/9 ≤ B) (he : B ≤ 3/7) :
-    Exact B ((4-5*B)/13) := by
-  rw [show (4-5*B)/13 = 4/13 - B*(5/13) by ring]
-  refine ⟨?_,5/13,4/13,on_b,rfl⟩
-  intro x y h
-  rcases le_total x (5/13) with hx|hx
-  · apply from_left hx he
-    have hy := h.2.2.2.2.2 3 (by omega)
-    norm_num [line,mass] at hy
-    linarith only [hy]
-  · apply from_right hx hb
-    linarith only [h.2.2.2.2.1]
+theorem off_powers {n : ℕ} (hn : ¬IsPrimePow n) (N Y : ℕ)
+    (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) :
+    slot N Y t V ψ u n = 0 := by
+  simp [slot,mark,ArithmeticFunction.vonMangoldt_eq_zero_iff.mpr hn]
 
-theorem high {B : ℝ} {j : ℕ} (hj : 3 ≤ j)
-    (hb : slope j ≤ B) (he : B ≤ slope (j+1)) :
-    Exact B ((mass j*(1-B)-1)/(j*mass j+1)) := by
-  rw [show (mass j*(1-B)-1)/(j*mass j+1) = ordn j - B*absc j by
-    unfold ordn absc
-    ring]
-  refine ⟨?_,absc j,ordn j,on_absc j hj,rfl⟩
-  intro x y h
-  rcases le_total x (absc j) with hx|hx
-  · apply from_left hx he
-    have hl := h.2.2.2.2.2 (j+1) (by omega)
-    rw [line_shift (j+1) x (absc j), ← line_next j hj] at hl
-    exact hl
-  · apply from_right hx hb
-    have hl := h.2.2.2.2.2 j hj
-    rw [line_shift j x (absc j), ← line_self j hj] at hl
-    exact hl
+open scoped Classical
 
-theorem endpoint : Exact 1 0 := by
-  refine ⟨?_,0,0,on_origin,by ring⟩
-  intro x y h
-  by_contra! hp
-  have hd : 0 < y-x := by linarith
-  obtain ⟨n,hn⟩ := exists_nat_gt (1/(y-x))
-  let j := n+3
-  have hj : 3 ≤ j := by unfold j; omega
-  have hne : (n:ℝ) ≤ j := by exact_mod_cast (show n ≤ j by unfold j; omega)
-  have hgt : 1/(y-x) < mass j-1 := by linarith only [hne,hn,mass_bound hj]
-  have hh := (div_lt_iff₀ hd).mp hgt
-  have hl := h.2.2.2.2.2 j hj
-  rw [line, le_div_iff₀ (denom_pos hj)] at hl
-  nlinarith only [hh,hl,h.1,mul_nonneg (Nat.cast_nonneg (α := ℝ) j) h.1]
+theorem slice {N : ℕ} {V u : ℝ} {ψ : ℝ → ℂ} (Y : ℕ) (t X : ℝ)
+    (hN : 0 < N) (hV : 0 < V) (hu : u+1 ≤ v V N)
+    (hs : ∀ x, 1 ≤ x → ψ x = 0) :
+    marked N Y t V ψ u =
+      tail N Y t V ψ u X +
+      (∑ p ∈ Icc 1 N, if p.Prime ∧ v V p ≤ X then slot N Y t V ψ u p else 0) +
+      ∑ d ∈ Icc 1 N, if IsPrimePow d ∧ ¬d.Prime then slot N Y t V ψ u d else 0 := by
+  classical
+  rw [factor Y t hN hV hu hs, tail, ← sum_add_distrib, ← sum_add_distrib]
+  refine sum_congr rfl fun n _ => ?_
+  change slot N Y t V ψ u n = _
+  by_cases hp : n.Prime
+  · rw [slot_on_prime hp]
+    by_cases hl : X < v V n
+    · by_cases h : Y < n <;> simp [hp,h,hl,not_le.mpr hl]
+    · by_cases h : Y < n <;> simp [hp,h,hl,le_of_not_gt hl]
+  · by_cases h : IsPrimePow n
+    · simp [hp,h]
+    · simp [hp,h,off_powers h]
 
-end HeightGate
+end RoughGate
 
-#print axioms HeightGate.from_left
-#print axioms HeightGate.from_right
-#print axioms HeightGate.low
-#print axioms HeightGate.middle
-#print axioms HeightGate.high
-#print axioms HeightGate.endpoint
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset Filter
-
-namespace HeightGate
-
-theorem growth {n : ℕ} (hn : 4 ≤ n) : (n:ℝ)^2 ≤ mass n := by
-  induction n, hn using Nat.le_induction with
-  | base => norm_num [mass]
-  | succ n hn ih =>
-    have h : (4:ℝ) ≤ n := by exact_mod_cast hn
-    rw [mass_step,Nat.cast_add,Nat.cast_one]
-    nlinarith
-
-theorem eventually_above {B : ℝ} (hb : B < 1) :
-    ∃ n : ℕ, 3 ≤ n ∧ B ≤ slope n := by
-  obtain ⟨k,hk⟩ := exists_nat_gt (1/(1-B))
-  let n := k+4
-  have hn : 4 ≤ n := by unfold n; omega
-  have hn' : (4:ℝ) ≤ n := by exact_mod_cast hn
-  have hkn : (k:ℝ)+4 = n := by unfold n; norm_num
-  have hr : 1/(1-B) < (n:ℝ)-1 := by linarith
-  have hr' := (div_lt_iff₀ (by linarith : 0 < 1-B)).mp hr
-  refine ⟨n, by omega, ?_⟩
-  rw [slope,le_div_iff₀ (denom_pos (by omega : 3 ≤ n))]
-  have hm := mul_le_mul_of_nonneg_right (growth hn) (by linarith : 0 ≤ 1-B)
-  nlinarith only [hm, mul_le_mul_of_nonneg_right hr'.le (by linarith : 0 ≤ (n:ℝ)+1)]
-
-theorem cover {B : ℝ} (hb : 3/7 ≤ B) (he : B < 1) :
-    ∃ j : ℕ, 3 ≤ j ∧ slope j ≤ B ∧ B ≤ slope (j+1) := by
-  obtain ⟨n,hn,h⟩ := eventually_above he
-  induction n, hn using Nat.le_induction with
-  | base =>
-    exact ⟨3, le_rfl, by rwa [slope_three], h.trans (by norm_num [slope,mass])⟩
-  | succ n hn ih =>
-    rcases le_total (slope n) B with h'|h'
-    · exact ⟨n,hn,h',h⟩
-    · exact ih h'
-
-theorem attained {B : ℝ} (h : 0 ≤ B) (hb : B ≤ 1) : ∃ c, Exact B c := by
-  rcases le_total B (2/9) with h1|h1
-  · exact ⟨_,low h h1⟩
-  rcases le_total B (3/7) with h2|h2
-  · exact ⟨_,middle h1 h2⟩
-  rcases hb.eq_or_lt with hh | hh
-  · subst B
-    exact ⟨_,endpoint⟩
-  obtain ⟨j,hj,h3,h4⟩ := cover h2 hh
-  exact ⟨_,high hj h3 h4⟩
-
-theorem examples :
-    Exact (1/3) (7/39) ∧ Exact (1/2) (3/25) ∧ Exact (3/5) (11/125) ∧
-    Exact (2/3) (1/15) ∧ Exact (4/5) (11/325) := by
-  refine ⟨?_,?_,?_,?_,?_⟩
-  · convert middle (B := 1/3) (by norm_num) (by norm_num) using 1
-    norm_num
-  · convert high (B := 1/2) (j := 3) (by omega) (by norm_num [slope,mass])
-      (by norm_num [slope,mass]) using 1
-    norm_num [mass]
-  · convert high (B := 3/5) (j := 3) (by omega) (by norm_num [slope,mass])
-      (by norm_num [slope,mass]) using 1
-    norm_num [mass]
-  · convert high (B := 2/3) (j := 3) (by omega) (by norm_num [slope,mass])
-      (by norm_num [slope,mass]) using 1
-    norm_num [mass]
-  · convert high (B := 4/5) (j := 4) (by omega) (by norm_num [slope,mass])
-      (by norm_num [slope,mass]) using 1
-    norm_num [mass]
-
-end HeightGate
-
-#print axioms HeightGate.growth
-#print axioms HeightGate.eventually_above
-#print axioms HeightGate.cover
-#print axioms HeightGate.attained
-#print axioms HeightGate.examples
+#print axioms RoughGate.slot_on_prime
+#print axioms RoughGate.off_powers
+#print axioms RoughGate.slice
 end RoundTwo
 end
