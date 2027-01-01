@@ -16213,7 +16213,6 @@ theorem log_major :
     _ = ((Real.exp 1+1)*(4*P)*8/c) * logSize |s.im| * T^e := by
       unfold R width
       field_simp
-      <;> ring
     _ ≤ ((Real.exp 1+1)*(4*P)*8/c) * (5*sizeConst*T^e) * T^e := by gcongr
     _ = _ := by
       rw [show (1/2:ℝ) = e+e by unfold e; norm_num,Real.rpow_add hT]
@@ -16402,7 +16401,7 @@ theorem score_tends : Tendsto score atTop (𝓝 (1/2)) := by
       rw [show (n:ℝ)^2 = (n:ℝ)*(n:ℝ)^(3/4:ℝ)*(n:ℝ)^(1/4:ℝ) by
         rw [mul_assoc,← Real.rpow_add hx,show (3/4+1/4:ℝ)=1 by norm_num,Real.rpow_one,sq]]
       field_simp
-      <;> ring
+      ring
     rw [h1] at h
     change bill n/(n:ℝ)^2 - 2*(4/(n:ℝ)^(1/4:ℝ)) ≤ Real.log (oddProduct n)/(n:ℝ)^2
     rw [sub_le_iff_le_add,div_le_iff₀ (by positivity),add_mul,div_mul_cancel₀ _ (by positivity)]
@@ -16513,5 +16512,209 @@ end TwinGate
 #print axioms TwinGate.W_of_later
 #print axioms TwinGate.RH_of_doubles
 #print axioms TwinGate.W_of_doubles
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate
+open scoped Topology
+
+namespace TwinGate
+
+def summand (j : ℕ) : ℝ := if j.sqrt ^ 2 = j then 0 else vonMangoldt j
+
+def slope (n : ℕ) : ℝ := ∑ j ∈ range n, summand j
+
+theorem summand_nonneg (j : ℕ) : 0 ≤ summand j := by
+  unfold summand
+  split
+  · exact le_rfl
+  · exact vonMangoldt_nonneg
+
+theorem support_line (m n : ℕ) :
+    Real.log (oddProduct n) + ((m:ℝ)-n)*slope n ≤ Real.log (oddProduct m) := by
+  rw [product_log,product_log,slope,mul_sum,← sum_add_distrib]
+  change (∑ j ∈ range n, (((n:ℝ)-j)*summand j + ((m:ℝ)-n)*summand j)) ≤
+    ∑ j ∈ range m, ((m:ℝ)-j)*summand j
+  have he : (∑ j ∈ range n, (((n:ℝ)-j)*summand j + ((m:ℝ)-n)*summand j)) =
+      ∑ j ∈ range n, ((m:ℝ)-j)*summand j := by
+    refine sum_congr rfl fun j _ => ?_
+    ring
+  rw [he]
+  rcases le_total n m with hn|hm
+  · refine sum_le_sum_of_subset_of_nonneg (range_mono hn) ?_
+    intro j hj _
+    exact mul_nonneg (sub_nonneg.mpr (Nat.cast_le.mpr (mem_range.mp hj).le))
+      (summand_nonneg j)
+  · rw [← sum_sdiff (range_mono hm),add_le_iff_nonpos_left]
+    refine sum_nonpos fun j hj => ?_
+    have ht := (mem_sdiff.mp hj).2
+    have hh : m ≤ j := Nat.le_of_not_gt (fun h => ht (mem_range.mpr h))
+    exact mul_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr (Nat.cast_le.mpr hh))
+      (summand_nonneg j)
+
+theorem envelope {l n u : ℕ} (hl : l ≤ n) (hu : n ≤ u)
+    (ha : Real.log (oddProduct l) ≤ (l:ℝ)^2/2)
+    (hb : Real.log (oddProduct u) ≤ (u:ℝ)^2/2) :
+    Real.log (oddProduct n) ≤ (n:ℝ)^2/2 + ((u:ℝ)-l)^2/2 := by
+  have hx : (l:ℝ) ≤ n := Nat.cast_le.mpr hl
+  have hy : (n:ℝ) ≤ u := Nat.cast_le.mpr hu
+  rcases le_total (slope n) (n:ℝ) with hs|hs
+  · have h := (support_line l n).trans ha
+    have hk : ((n:ℝ)-l)^2 ≤ ((u:ℝ)-l)^2 :=
+      pow_le_pow_left₀ (sub_nonneg.mpr hx) (sub_le_sub_right hy _) _
+    nlinarith only [h,hk,mul_nonneg (sub_nonneg.mpr hx) (sub_nonneg.mpr hs)]
+  · have h := (support_line u n).trans hb
+    have hk : ((u:ℝ)-n)^2 ≤ ((u:ℝ)-l)^2 :=
+      pow_le_pow_left₀ (sub_nonneg.mpr hy) (sub_le_sub_left hx _) _
+    nlinarith only [h,hk,mul_nonneg (sub_nonneg.mpr hy) (sub_nonneg.mpr hs)]
+
+end TwinGate
+
+#print axioms TwinGate.summand_nonneg
+#print axioms TwinGate.support_line
+#print axioms TwinGate.envelope
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate
+open scoped Topology
+
+namespace TwinGate
+
+def Steps (q : ℕ → ℕ) : Prop :=
+  ∀ᶠ j : ℕ in atTop, ∃ k : ℕ, j < k ∧
+    oddProduct (q j) ^ (q k ^ 2) ≤ oddProduct (q k) ^ (q j ^ 2)
+
+def Gaps (q : ℕ → ℕ) (C : ℝ) : Prop :=
+  ∀ᶠ j : ℕ in atTop, ((q (j+1):ℝ)-q j)^2 ≤ C*q j*(q j:ℝ)^(1/2:ℝ)
+
+theorem low_steps {q : ℕ → ℕ} (hq : StrictMono q) (h : Steps q) :
+    ∀ᶠ j : ℕ in atTop, Real.log (oddProduct (q j)) ≤ (q j:ℝ)^2/2 := by
+  have ht : Tendsto q atTop atTop := tendsto_atTop_mono hq.id_le tendsto_id
+  have hh : ∀ᶠ j : ℕ in atTop, ∃ k : ℕ, j < k ∧ score (q j) ≤ score (q k) := by
+    filter_upwards [h,ht.eventually (eventually_gt_atTop 0)] with j hj hp
+    obtain ⟨k,hk,he⟩ := hj
+    exact ⟨k,hk,(compare_score hp (hp.trans (hq hk))).mp he⟩
+  filter_upwards [no_last_peak (fun j => score (q j)) (score_tends.comp ht) hh,
+    ht.eventually (eventually_gt_atTop 0)] with j hj hp
+  change 0 < q j at hp
+  change score (q j) ≤ 1/2 at hj
+  have hp' : (0:ℝ) < q j := Nat.cast_pos.mpr hp
+  rw [score,div_le_iff₀ (by positivity)] at hj
+  linarith
+
+theorem across_steps {q : ℕ → ℕ} (hq : StrictMono q) {C : ℝ} (hc : 0 ≤ C)
+    (hg : Gaps q C) (h : Steps q) :
+    ∀ᶠ n : ℕ in atTop, Real.log (oddProduct n) ≤
+      (n:ℝ)^2/2 + C*n*(n:ℝ)^(1/2:ℝ) := by
+  obtain ⟨N,hN⟩ := eventually_atTop.mp ((low_steps hq h).and hg)
+  filter_upwards [eventually_ge_atTop (q N)] with n hn
+  have ex : ∃ j, n < q j := ⟨n+1,(Nat.lt_succ_self n).trans_le (hq.id_le _)⟩
+  have ht : n < q (Nat.find ex) := Nat.find_spec ex
+  have hu : N < Nat.find ex := hq.lt_iff_lt.mp (hn.trans_lt ht)
+  let j := Nat.find ex - 1
+  have hj : N ≤ j := by unfold j; omega
+  have hl : q j ≤ n := le_of_not_gt (Nat.find_min ex (show j < Nat.find ex by unfold j; omega))
+  have hr : n ≤ q (j+1) := by
+    rw [show j+1=Nat.find ex by unfold j; omega]
+    exact ht.le
+  have hh := envelope hl hr (hN j hj).1 (hN (j+1) (by omega)).1
+  have h1 := (hN j hj).2
+  have hx : (q j:ℝ) ≤ n := Nat.cast_le.mpr hl
+  have h2 : C*(q j:ℝ)*(q j:ℝ)^(1/2:ℝ) ≤ C*n*(n:ℝ)^(1/2:ℝ) :=
+    mul_le_mul (mul_le_mul_of_nonneg_left hx hc)
+      (Real.rpow_le_rpow (by positivity) hx (by norm_num)) (by positivity) (by positivity)
+  linarith [sq_nonneg ((q (j+1):ℝ)-q j)]
+
+end TwinGate
+
+#print axioms TwinGate.low_steps
+#print axioms TwinGate.across_steps
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate
+open scoped Topology
+
+namespace TwinGate
+
+theorem bills_of_steps {q : ℕ → ℕ} (hq : StrictMono q) {C : ℝ} (hc : 0 ≤ C)
+    (hg : Gaps q C) (h : Steps q) : Bills (1/2) := by
+  obtain ⟨L,hL⟩ := eventually_atTop.mp (across_steps hq hc hg h)
+  let K : ℝ := ∑ n ∈ range L, |bill n|
+  have hk : 0 ≤ K := sum_nonneg fun n _ => abs_nonneg _
+  intro b hb _
+  let J := 2/(b-1/2)
+  have hj : 0 ≤ J := div_nonneg (by norm_num) (by linarith)
+  refine ⟨K+J+C,by positivity,?_⟩
+  intro n hn
+  have hp : (1:ℝ) ≤ n := by exact_mod_cast (show 1 ≤ n by omega)
+  have hr := Real.one_le_rpow hp (by linarith : 0 ≤ b)
+  have hC := mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hp hb.le)
+    (by positivity : 0 ≤ C*n)
+  rw [add_mul,add_mul,add_mul,add_mul]
+  rcases lt_or_ge n L with hl|hl
+  · have hh : |bill n| ≤ K :=
+      single_le_sum (f := fun i => |bill i|) (fun i _ => abs_nonneg _) (mem_range.mpr hl)
+    have h0 := (le_abs_self _).trans hh
+    have h1 := le_mul_of_one_le_right hk hp
+    have h2 := le_mul_of_one_le_right (by positivity : 0 ≤ K*(n:ℝ)) hr
+    linarith [sq_nonneg (n:ℝ),show 0 ≤ J*n*(n:ℝ)^b by positivity,
+      show 0 ≤ C*n*(n:ℝ)^b by positivity]
+  · have h1 : bill n - Real.log (oddProduct n) ≤ J * n * (n:ℝ)^b :=
+      (cost_squares n).trans (sqrt_cost hn hb)
+    linarith [hL n hl,show 0 ≤ K*n*(n:ℝ)^b by positivity]
+
+theorem RH_of_steps {q : ℕ → ℕ} (hq : StrictMono q) {C : ℝ} (hc : 0 ≤ C)
+    (hg : Gaps q C) (h : Steps q) : RiemannHypothesis :=
+  RH_of_bill (bills_of_steps hq hc hg h)
+
+theorem fourth_increases : StrictMono (fun j : ℕ => j^4) := by
+  intro a b hab
+  exact Nat.pow_lt_pow_left hab (by decide)
+
+theorem fourth_gaps : Gaps (fun j : ℕ => j^4) 225 := by
+  filter_upwards [eventually_ge_atTop 1] with j hj
+  have h : (1:ℝ) ≤ j := by exact_mod_cast hj
+  have hp : (j:ℝ) ≤ (j:ℝ)^3 := by
+    simpa only [pow_one] using pow_le_pow_right₀ h (show 1 ≤ 3 by decide)
+  have hq : (j:ℝ)^2 ≤ (j:ℝ)^3 := pow_le_pow_right₀ h (by decide)
+  have he : ((j:ℝ)+1)^4 - (j:ℝ)^4 ≤ 15*(j:ℝ)^3 := by
+    ring_nf
+    linarith
+  have hf : 0 ≤ ((j:ℝ)+1)^4 - (j:ℝ)^4 :=
+    sub_nonneg.mpr (pow_le_pow_left₀ (by positivity) (by linarith) _)
+  have hg : (((j:ℝ)^4)^(1/2:ℝ)) = (j:ℝ)^2 := by
+    rw [← Real.sqrt_eq_rpow,show (j:ℝ)^4 = ((j:ℝ)^2)^2 by ring,
+      Real.sqrt_sq (sq_nonneg _)]
+  simp only [Nat.cast_pow,Nat.cast_add,Nat.cast_one,hg]
+  apply (pow_le_pow_left₀ hf he 2).trans
+  exact le_of_eq (by ring)
+
+def Fourth : Prop := Steps (fun j : ℕ => j^4)
+
+theorem RH_of_fourth (h : Fourth) : RiemannHypothesis :=
+  RH_of_steps fourth_increases (by norm_num : (0:ℝ) ≤ 225) fourth_gaps h
+
+theorem W_of_fourth (h : Fourth) : W := W_of_RH (RH_of_fourth h)
+
+#check RH_of_steps
+#check RH_of_fourth
+#check W_of_fourth
+
+end TwinGate
+
+#print axioms TwinGate.bills_of_steps
+#print axioms TwinGate.RH_of_steps
+#print axioms TwinGate.fourth_increases
+#print axioms TwinGate.fourth_gaps
+#print axioms TwinGate.RH_of_fourth
+#print axioms TwinGate.W_of_fourth
 end RoundTwo
 end
