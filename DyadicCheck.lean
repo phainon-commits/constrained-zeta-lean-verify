@@ -18409,7 +18409,8 @@ theorem lane_square {K : Type*} [RCLike K] (F : ℝ → K) (hF : ∀ {v}, 1 ≤ 
       have h1 := (Nat.le_mul_of_pos_right m (Nat.pos_of_ne_zero hn)).trans (h.trans hM)
       have h2 := (Nat.le_mul_of_pos_left n (Nat.pos_of_ne_zero hm)).trans h
       exact hh (mem_product.mpr ⟨mem_Icc.mpr ⟨by omega,h1⟩,mem_Icc.mpr ⟨by omega,h2⟩⟩)
-    rw [g, show f (m*n) = 0 from lifted_zero hF hd hN _ hu, zero_mul]
+    unfold g
+    rw [show f (m*n) = 0 from lifted_zero hF hd hN _ hu, zero_mul]
   have hs : Summable (fun p : ℕ × ℕ => f (p.1*p.2) * (liouville p.2 : K)) :=
     summable_of_ne_finset_zero (s := P) (fun p hp => hz _ _ hp)
   have ht := square_transfer f h0 hs
@@ -18420,6 +18421,7 @@ theorem lane_square {K : Type*} [RCLike K] (F : ℝ → K) (hF : ∀ {v}, 1 ≤ 
   rw [sum_mul]
   refine sum_congr rfl fun m hm => ?_
   have hp := Nat.mul_pos (mem_Icc.mp hm).1 (mem_Icc.mp hn).1
+  change _ = f (m*n) * (liouville n : K)
   unfold f
   rw [lifted,if_neg hp.ne']
   congr 2
@@ -18456,7 +18458,7 @@ theorem edge_eq (s : ℂ) {v : ℝ} (hv : 0 < v) :
   by_cases h : v ≤ 1
   · rw [pulse,edge,if_pos h,if_pos h,cpow_neg]
     field_simp
-    <;> ring
+    ring
   · simp [pulse,edge,h]
 
 theorem edge_bound {s : ℂ} (hs : 0 < s.re) {v : ℝ} (hv : 0 ≤ v) :
@@ -18514,11 +18516,11 @@ theorem edge_lift {s : ℂ} (hs : 0 < s.re) {d N : ℕ} (hd : 1 ≤ d)
       field_simp
     _ = _ := by
       unfold u
-      rw [Nat.cast_mul (R := ℂ) d (k*k),natCast_mul_natCast_cpow d (k*k),
-        Nat.cast_mul (R := ℂ) k k,natCast_mul_natCast_cpow k k,
+      rw [Nat.cast_mul (α := ℂ) d (k*k),natCast_mul_natCast_cpow d (k*k),
+        Nat.cast_mul (α := ℂ) k k,natCast_mul_natCast_cpow k k,
         two_mul,cpow_add _ _ (Nat.cast_ne_zero.mpr hk),cpow_neg]
       simp only [div_eq_mul_inv,mul_inv]
-      <;> ring
+      ring
 
 end RawGate
 
@@ -18551,7 +18553,8 @@ theorem trace_limit {s : ℂ} (hs : 1/2 < s.re) {d : ℕ} (hd : 1 ≤ d) :
   have hh : ∀ᶠ N : ℕ in atTop, ∀ k, ‖f N k‖ ≤ ‖g k‖*(2+2*‖s‖) := by
     filter_upwards with N
     intro k
-    rw [f,norm_mul]
+    unfold f
+    rw [norm_mul]
     exact mul_le_mul_of_nonneg_left (edge_bound h0 (by positivity)) (norm_nonneg _)
   have ht := tendsto_tsum_of_dominated_convergence (hg.norm.mul_right (2+2*‖s‖)) hu hh
   rw [zeta_eq_tsum_one_div_nat_cpow h2]
@@ -18622,7 +18625,7 @@ theorem scanL_parts (s : ℂ) {N : ℕ} (hN : 1 ≤ N) :
   have h0 : (liouville 0 : ℂ) = 0 := by simp
   simp only [← Icc_add_one_left_eq_Ioc,zero_add,smul_eq_mul,
     scan_stop s hN,zero_mul,sum_range_one,h0,mul_zero,sub_zero,zero_sub] at h
-  simpa only [scanL,partialL_range,ofReal_intCast,Int.cast_sum] using h
+  simpa only [scanL,partialL_range,ofReal_sum,ofReal_intCast,Int.cast_sum] using h
 
 theorem scanL_le {s : ℂ} (hs : 1/2 ≤ s.re) (hu : s.re < 1) (hz : riemannZeta s = 0)
     {N : ℕ} (hN : 1 ≤ N) :
