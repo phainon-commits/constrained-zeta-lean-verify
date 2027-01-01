@@ -17256,7 +17256,7 @@ theorem shape_invert {N : ℕ} (hN : 1 ≤ N) :
         exact lt_of_not_ge fun he => ho (mem_Icc.mpr ⟨hl,he⟩)
       have ht := (div_lt_iff₀ hnr').mp hg
       have ht' : 1 ≤ m*((n:ℝ)/N) := by rw [← mul_div_assoc,one_le_div hp]; exact ht.le
-      simp [g,shape_stop ht']
+      simp [shape_stop ht']
     _ = _ := by
       refine sum_congr rfl fun m _ => ?_
       unfold g f
@@ -17449,5 +17449,320 @@ end ShortGate
 #print axioms ShortGate.right_iff_side
 #print axioms ShortGate.RH_iff_side
 #print axioms ShortGate.W_iff_side
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Filter
+
+namespace FlatRate
+
+def row (h n : ℕ) : ℝ := D h n
+
+theorem row_add (h n H : ℕ) :
+    row (h+1) (n+H) - row (h+1) n = ∑ i ∈ range H, row h (n+i+1) := by
+  simp only [row, D, Int.cast_sum, sum_range_add, add_sub_cancel_left]
+
+def leap (H : ℕ) (f : ℕ → ℝ) : ℕ → ℕ → ℝ
+  | 0, n => f n
+  | d+1, n => leap H f d (n+H) - leap H f d n
+
+theorem leap_step (H h d n : ℕ) :
+    leap H (row (h+1)) (d+1) n = ∑ i ∈ range H, leap H (row h) d (n+i+1) := by
+  induction d generalizing n with
+  | zero => simpa only [leap] using row_add h n H
+  | succ d ih =>
+    rw [leap,ih,ih,← sum_sub_distrib]
+    refine sum_congr rfl fun i _ => ?_
+    rw [leap H (row h) (d+1),show n+H+i+1 = n+i+1+H by omega]
+
+theorem leap_upper (H : ℕ) (f : ℕ → ℝ) (d n : ℕ) {A : ℝ}
+    (h : ∀ m, n ≤ m → m ≤ n+d*H → |f m| ≤ A) :
+    |leap H f d n| ≤ 2^d*A := by
+  induction d generalizing n with
+  | zero => simpa [leap] using h n le_rfl (by simp)
+  | succ d ih =>
+    rw [leap, pow_succ']
+    simp only [Nat.succ_mul] at h
+    have h1 := ih (n+H) (fun m hl hu => h m (by omega) (by omega))
+    have h2 := ih n (fun m hl hu => h m hl (by omega))
+    exact (abs_sub _ _).trans (by linarith only [h1,h2])
+
+theorem row_one (n H : ℕ) : |row 1 (n+H) - row 1 n| ≤ H := by
+  rw [row_add 0]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  calc
+    _ ≤ ∑ _i ∈ range H, (1:ℝ) := by
+      refine sum_le_sum fun i _ => ?_
+      simp only [row, D, coeff, Nat.succ_ne_zero, ↓reduceIte]
+      split <;> simp
+    _ = _ := by simp
+
+theorem leap_close (H d n : ℕ) :
+    |leap H (row (d+1)) d n - (H:ℝ)^d * row 1 n| ≤
+      (H:ℝ)^d * ((d:ℝ)*H) := by
+  induction d generalizing n with
+  | zero => simp [leap]
+  | succ d ih =>
+    have hsum (x : ℝ) : (H:ℝ)^(d+1)*x = ∑ _i ∈ range H, (H:ℝ)^d*x := by
+      rw [pow_succ',mul_assoc]
+      simp
+    rw [leap_step,hsum,hsum,← sum_sub_distrib]
+    refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i hi => ?_)
+    rw [Nat.cast_succ]
+    have hle : ((i+1:ℕ):ℝ) ≤ H := Nat.cast_le.mpr (mem_range.mp hi)
+    have he := (row_one n (i+1)).trans hle
+    rw [← Nat.add_assoc] at he
+    have hb := mul_le_mul_of_nonneg_left he (pow_nonneg (Nat.cast_nonneg H : (0:ℝ) ≤ H) d)
+    have h' : |(H:ℝ)^d * row 1 (n+i+1) - (H:ℝ)^d * row 1 n| ≤ (H:ℝ)^d * H := by
+      rw [← mul_sub,abs_mul,abs_of_nonneg (pow_nonneg (Nat.cast_nonneg H : (0:ℝ) ≤ H) d)]
+      exact hb
+    have hc := ih (n+i+1)
+    refine (abs_sub_le _ ((H:ℝ)^d * row 1 (n+i+1)) _).trans ?_
+    linarith only [hc,h']
+
+end FlatRate
+
+#print axioms FlatRate.row_add
+#print axioms FlatRate.leap_step
+#print axioms FlatRate.leap_upper
+#print axioms FlatRate.row_one
+#print axioms FlatRate.leap_close
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Filter
+
+namespace FlatRate
+
+def cost (d : ℕ) (C : ℝ) := 2^d * C * (1+2*(d:ℝ))^(d+1) + 2*(d:ℝ)
+
+theorem cost_pos (d : ℕ) {C : ℝ} (hp : 0 < C) : 0 < cost d C := by
+  unfold cost
+  positivity
+
+theorem drop_aux (H n d : ℕ) {x C : ℝ} (hx : 0 < x) (hc : 0 ≤ C)
+    (hl : x ≤ H) (hu : (H:ℝ) ≤ 2*x)
+    (hb : |leap H (row (d+1)) d n| ≤ 2^d*(C*((1+2*(d:ℝ))*x)^(d+1))) :
+    |row 1 n| ≤ cost d C * x := by
+  have hh : (0:ℝ) < H := hx.trans_le hl
+  have h := leap_close H d n
+  rw [abs_sub_comm] at h
+  apply le_of_mul_le_mul_left _ (pow_pos hh d)
+  have hb' := abs_sub_abs_le_abs_sub ((H:ℝ)^d * row 1 n) (leap H (row (d+1)) d n)
+  rw [abs_mul, abs_of_nonneg (pow_nonneg hh.le d)] at hb'
+  have he : (2:ℝ)^d*(C*((1+2*(d:ℝ))*x)^(d+1)) ≤
+       (H:ℝ)^d * (2^d * C * (1+2*(d:ℝ))^(d+1)*x) := by
+    rw [mul_pow, pow_succ x]
+    refine le_trans ?_ (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hx.le hl d) (by positivity))
+    exact le_of_eq (by ring)
+  have h2 := mul_le_mul_of_nonneg_left hu
+    (show 0 ≤ (H:ℝ)^d * d by positivity)
+  unfold cost
+  linarith only [h,hb,he,h2,hb']
+
+theorem drop (d n : ℕ) {x C : ℝ} (hx : 1 ≤ x) (hn : x ≤ n) (hc : 0 ≤ C)
+    (hb : ∀ m : ℕ, n ≤ m → |row (d+1) m| ≤ C*((m:ℝ)/x)^(d+1)) :
+    |row 1 n| ≤ cost d C * ((n:ℝ)/x) := by
+  let q := (n:ℝ)/x
+  let H := ⌈q⌉₊
+  have hx' := zero_lt_one.trans_le hx
+  have h1 : 1 ≤ q := (one_le_div hx').mpr hn
+  have hp := zero_lt_one.trans_le h1
+  have hH : q ≤ H := Nat.le_ceil _
+  have hH' : (H:ℝ) ≤ 2*q := by unfold H; linarith [Nat.ceil_lt_add_one hp.le]
+  refine drop_aux H n d hp hc hH hH' (leap_upper H _ d n ?_)
+  intro m hl hu
+  have hh : (m:ℝ) ≤ n+(d:ℝ)*H := by exact_mod_cast hu
+  have h2 : (H:ℝ)/x ≤ 2*q :=
+    (div_le_self (Nat.cast_nonneg H) hx).trans hH'
+  have h3 : (m:ℝ)/x ≤ (1+2*(d:ℝ))*q := by
+    refine (div_le_div_of_nonneg_right hh hx'.le).trans ?_
+    rw [add_div, mul_div_assoc]
+    change q + _ ≤ _
+    linarith only [mul_le_mul_of_nonneg_left h2 (Nat.cast_nonneg d)]
+  exact (hb m hl).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) h3 _) hc)
+
+theorem base_simple (h i : ℕ) : baseRow h i ≤ ((i:ℝ)+1)^h := by
+  induction h generalizing i with
+  | zero => exact le_of_eq (by simp [baseRow, rows])
+  | succ h ih =>
+    rw [baseRow_step, pow_succ']
+    have he : ((i:ℝ)+1)*((i:ℝ)+1)^h = ∑ _k ∈ range (i+1), ((i:ℝ)+1)^h := by simp
+    rw [he]
+    refine sum_le_sum fun k hk => (ih k).trans ?_
+    exact pow_le_pow_left₀ (by positivity) (by gcongr; exact Nat.le_of_lt_succ (mem_range.mp hk)) _
+
+end FlatRate
+
+#print axioms FlatRate.drop_aux
+#print axioms FlatRate.drop
+#print axioms FlatRate.base_simple
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex MeasureTheory
+
+namespace FlatRate
+
+theorem sharp_tail {c N T X : ℝ} (hc : 0 < c) (W : Band c)
+    (hN : 1 ≤ N) (hT : 0 < T) (hX : 173/T*N ≤ X)
+    {s : ℂ} (ht : T ≤ |s.im|) (hs : W.edge |s.im| ≤ s.re) (hr : s.re ≤ 1) :
+    ‖risIntegrand 173 N s‖ ≤ X * zoneScale W * (1+s.im^2)⁻¹ := by
+  have hh := zone_ris_bound hc W hN (d := 172) (l := 0) le_rfl le_rfl hs hr
+    (by norm_num) (.inl rfl)
+  rw [pow_zero,one_mul,Real.rpow_one] at hh
+  have h1 : T ≤ ‖s+(((172:ℕ):ℂ)+1)‖ := by
+    refine le_trans ?_ (abs_im_le_norm _)
+    simpa only [add_im,natCast_im,one_im,add_zero] using ht
+  have hk : ‖smoothK 173 s‖ ≤ (173/T) * ‖smoothK 172 s‖ := by
+    rw [smoothK_step 172]
+    refine mul_le_mul_of_nonneg_right ?_ (norm_nonneg _)
+    rw [show ((172:ℕ):ℝ)+1 = 173 by norm_num]
+    exact div_le_div_of_nonneg_left (by norm_num) hT h1
+  have he : ‖risIntegrand 173 N s‖ ≤ (173/T) * ‖risIntegrand 172 N s‖ := by
+    simp only [risIntegrand,norm_mul]
+    calc
+      _ ≤ ‖(N:ℂ)^s‖ * ((173/T * ‖smoothK 172 s‖)*‖Lright s‖) := by gcongr
+      _ = _ := by ring
+  refine he.trans ((mul_le_mul_of_nonneg_left hh (by positivity)).trans ?_)
+  rw [← mul_assoc, ← mul_assoc]
+  exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hX (zoneScale_pos W).le)
+    (by positivity)
+
+theorem sharp_sum {c N T X : ℝ} (hc : 0 < c) (W : Band c)
+    (hN : 1 ≤ N) (hT : 0 < T)
+    (hP : N ^ W.edge T ≤ X) (hQ : 173/T * N ≤ X) :
+    ‖risSum 173 N‖ ≤ zoneFactor W * X := by
+  have hT' := hT.le
+  have hN' := zero_lt_one.trans_le hN
+  have hX : 0 ≤ X := (by positivity : 0 ≤ N ^ W.edge T).trans hP
+  have hA := (W.edge_lt hc T).le
+  have hC := mul_nonneg hX (zoneScale_pos W).le
+  have hL : 172 ≤ 173 := by decide
+  have hv (t : ℝ) (ht : |t| ≤ T) :
+      ‖risIntegrand 173 N (line (W.edge T) t)‖ ≤ X * zoneScale W * (1+t^2)⁻¹ := by
+    have he := line_re (W.edge T) t
+    have h := zone_ris_bound hc W hN (l := 0) (d := 173) hL
+      (T := T) (s := line (W.edge T) t) (by rwa [line_im]) he.ge he.le
+      (by linarith) (.inl rfl)
+    rw [line_im, pow_zero, one_mul] at h
+    exact h.trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_right hP (zoneScale_pos W).le) (by positivity))
+  have hh (z : ℂ) (hl : W.edge T ≤ z.re) (hr : z.re ≤ 1) (ht : |z.im| = T) :
+      ‖risIntegrand 173 N z‖ ≤ X * zoneScale W := by
+    have h := sharp_tail hc W hN hT hQ ht.ge (by rwa [ht]) hr
+    exact h.trans (mul_le_of_le_one_right hC
+      (inv_le_one_of_one_le₀ (by linarith [sq_nonneg z.im])))
+  have ht (t : ℝ) (h : T ≤ |t|) :
+      ‖risIntegrand 173 N (line 1 t)‖ ≤ X * zoneScale W * (1+t^2)⁻¹ := by
+    have he := line_re 1 t
+    simpa only [line_im] using sharp_tail hc W hN hT hQ (s := line 1 t)
+      (by rwa [line_im]) ((W.edge_lt hc |(line 1 t).im|).le.trans he.ge) he.le
+  have hb := rect_bound (by linarith [W.edge_gt T] : 0 ≤ W.edge T)
+    hA hT' hC (zone_line_int hc W hN hL)
+    (fun z ha _ hb => zone_ris_diff hc W hN' 173 hb ha) hv hh ht
+  rw [zone_line hc W hN hL, norm_smul]
+  refine (mul_le_mul_of_nonneg_left hb (norm_nonneg _)).trans_eq ?_
+  unfold zoneFactor
+  ac_rfl
+
+end FlatRate
+
+#print axioms FlatRate.sharp_tail
+#print axioms FlatRate.sharp_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Filter
+
+namespace FlatRate
+
+def price := (logBudget*2^171) * (174:ℝ)^2 * 173
+
+theorem price_pos : 0 < price := by
+  have h := logBudget_pos
+  unfold price
+  positivity
+
+theorem loss {c x : ℝ} (hc : phaseWidth ≤ c) (W : Band c)
+    (hx : 1 ≤ x) (hl : W.L ≤ x) :
+    zoneOuter W * (174:ℝ)^2 * (173/x^348) ≤ price/x^174 := by
+  have hp := zero_lt_one.trans_le hx
+  have he : zoneOuter W ≤ (logBudget*2^171)*x^173 :=
+    (le_mul_of_one_le_right (zoneOuter_pos W).le (one_le_pow₀ hx : 1 ≤ x^2)).trans
+      (outer_uniform hc W hx hl)
+  calc
+    _ ≤ (logBudget*2^171*x^173) * 174^2 * (173/x^348) := by gcongr
+    _ = price/x^175 := by
+      unfold price
+      field_simp
+      <;> ring
+    _ ≤ _ := div_le_div_of_nonneg_left price_pos.le (by positivity)
+      (pow_le_pow_right₀ hx (by norm_num : 174 ≤ 175))
+
+theorem row_174 {c x : ℝ} (hc : phaseWidth ≤ c) (W : Band c)
+    (hx : 1 ≤ x) (hl : W.L ≤ x) {m : ℕ}
+    (hm : (173:ℝ)^2 ≤ m) (ht : x^348 ≤ (m:ℝ))
+    (he : (m:ℝ)^(W.edge (x^348)) ≤ (173/x^348)*m) :
+    |row 174 m| ≤ price*((m:ℝ)/x)^174 := by
+  have hp := zero_lt_one.trans_le hx
+  have hc' := phaseWidth_pos.trans_le hc
+  have h0 : 0 < m := by exact_mod_cast (show (0:ℝ) < m by linarith)
+  have h1 : (1:ℝ) ≤ m := by linarith
+  have hr : 1 ≤ (m:ℝ)*(173/x^348) := by
+    rw [← mul_div_assoc,le_div_iff₀ (by positivity),one_mul]
+    linarith
+  have hw := sharp_sum hc' W h1 (pow_pos hp 348) he le_rfl
+  rw [mul_comm (173/x^348)] at hw
+  obtain ⟨n,rfl⟩ := Nat.exists_eq_succ_of_ne_zero h0.ne'
+  rw [Nat.cast_succ] at hw hr hm ⊢
+  have hh := row_via_ris (n := n) (d := 173) (by norm_num)
+    (by norm_num; linarith) (zoneFactor_pos W) hr hw
+  have hh' : |row 174 (n+1)| ≤
+      zoneOuter W * (174:ℝ)^2 * (173/x^348) * baseRow 174 n := by
+    rw [row, D_cast]
+    change |rows 174 liouvilleSeq n| ≤ _
+    simpa only [zoneOuter, Nat.cast_ofNat, show (173:ℝ)+1 = 174 by norm_num] using hh
+  exact hh'.trans ((mul_le_mul (loss hc W hx hl) (base_simple 174 n)
+    (baseRow_pos _ _).le (div_nonneg price_pos.le (by positivity))).trans_eq (by
+      rw [div_pow]; ring))
+
+theorem first_from_band {c x : ℝ} (hc : phaseWidth ≤ c) (W : Band c)
+    (hx : 1 ≤ x) (hl : W.L ≤ x) {n : ℕ}
+    (hn : (173:ℝ)^2 ≤ n) (ht : x^348 ≤ (n:ℝ))
+    (he : 348 * Real.log x ≤ Real.log n * (width c (x^348) / 20)) :
+    |(D 1 n:ℝ)| ≤ cost 173 price * ((n:ℝ)/x) := by
+  have hp := zero_lt_one.trans_le hx
+  have ht' : x ≤ n := (le_self_pow₀ hx (by decide : (348:ℕ) ≠ 0)).trans ht
+  have h1 := hp.trans_le ht'
+  refine drop 173 n hx ht' price_pos.le fun m h => ?_
+  have hm : (n:ℝ) ≤ m := Nat.cast_le.mpr h
+  have h0 := h1.trans_le hm
+  refine row_174 hc W hx hl (hn.trans hm) (ht.trans hm) ?_
+  rw [W.edge_eq (hl.trans (le_self_pow₀ hx (by decide : (348:ℕ) ≠ 0)))]
+  have h' : (m:ℝ)^(leftEdge c (x^348)) ≤ (m:ℝ)/x^348 := by
+    rw [← Real.log_le_log_iff (by positivity) (by positivity),
+      Real.log_rpow h0,Real.log_div h0.ne' (by positivity),Real.log_pow,leftEdge]
+    have hh := he.trans (mul_le_mul_of_nonneg_right (Real.log_le_log h1 hm)
+      (div_nonneg (width_pos (pow_pos hp 348).le (phaseWidth_pos.trans_le hc)).le (by norm_num)))
+    norm_num
+    linarith only [hh]
+  refine h'.trans ?_
+  rw [mul_comm (173/x^348), ← mul_div_assoc]
+  exact div_le_div_of_nonneg_right (by linarith) (by positivity)
+
+end FlatRate
+
+#print axioms FlatRate.loss
+#print axioms FlatRate.row_174
+#print axioms FlatRate.first_from_band
 end RoundTwo
 end
