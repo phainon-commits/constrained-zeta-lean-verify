@@ -16614,7 +16614,7 @@ theorem powerStep_bound {x a : ℝ} (hx : 0 < x) {s : ℂ} (hs : 0 ≤ s.re)
       _ = 3 * ((x+1)^s.re * (x+1) ^ a) * (x+1) ^ (1-a) := by
         rw [mul_assoc 3 ((x+1)^s.re * _), mul_assoc ((x+1)^s.re), ← Real.rpow_add (by positivity : 0 < x+1), show a+(1-a) = 1 by ring,
           Real.rpow_one, mul_assoc]
-      _ ≤ _ := by gcongr; linarith
+      _ ≤ _ := by gcongr
 
 #print axioms powerStep_small
 #print axioms powerStep_bound
@@ -16709,7 +16709,6 @@ theorem ord_finite (f : ℕ → ℤ) {X N : ℕ} (hx : 0 < X) (hn : N ≤ X) (hu
         ofReal_natCast, ofReal_natCast]
     have hn' : (X:ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hx.ne'
     field_simp
-    ring
 
 theorem ord_exact (f : ℕ → ℤ) {N : ℕ} (hn : 0 < N) :
     ((∑ n ∈ range (N+1), f n : ℤ) : ℂ) =
@@ -16843,7 +16842,6 @@ theorem mertens_power {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) (hr : RightFree b
     unfold LSeries
     refine tsum_congr fun i => ?_
     rw [LSeries.term_def₀ hc0, cpow_neg, one_div, mul_comm]
-    rfl
   · intro z hz
     rw [Mright_eq (by linarith : 1 < z.re)]
     apply bounded_dir_series (by norm_num) hz.ge
@@ -16927,5 +16925,208 @@ end ShortGate
 #print axioms ShortGate.sample_of_prefix
 #print axioms ShortGate.right_of_mertens
 #print axioms ShortGate.right_iff_mertens
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Finset
+open scoped ArithmeticFunction.Moebius
+
+namespace ShortGate
+
+theorem cross_self_le (N : ℕ) :
+    (rollCross N N : ℝ) ≤ ∑ k ∈ range N, (sampleM k)^2 := by
+  rw [rollCross, Int.cast_sum]
+  refine sum_le_sum fun k hk => ?_
+  have hn := Nat.sub_eq_zero_of_le (mem_range.mp hk).le
+  have he : (∑ n ∈ band k N, μ n) = mertens k - mertens (k-N) :=
+    sum_Ico_eq_sub _ (Nat.add_le_add_right (Nat.sub_le k N) 1)
+  have he' : mertens 0 = 0 := by simp [mertens]
+  rw [hn,he',sub_zero] at he
+  have h : crossBand (band k N) ≤ (mertens k)^2 := by
+    rw [← he,crossBand_sq]
+    exact le_add_of_nonneg_right (sum_nonneg fun _ _ => sq_nonneg _)
+  unfold sampleM
+  exact_mod_cast h
+
+theorem self_of_mertens {b : ℝ} (hb : 1/2 ≤ b)
+    (h : PrefixPower (fun n => μ n) b) {e : ℝ} (he : 0 < e) :
+    ∀ᶠ N : ℕ in atTop, (rollCross N N : ℝ) ≤ (N:ℝ)*(N:ℝ)^(2*b+e) := by
+  have ha : b < b+e/2 := by linarith
+  filter_upwards [sample_of_prefix hb h ha, eventually_ge_atTop 1] with N hN hn
+  have hx : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  refine (cross_self_le N).trans ?_
+  calc
+    _ ≤ ∑ _k ∈ range N, ((N:ℝ)^(b+e/2))^2 := by
+      refine sum_le_sum fun k hk => ?_
+      rw [← sq_abs]
+      exact pow_le_pow_left₀ (abs_nonneg _) (hN k (mem_range.mp hk)) 2
+    _ = _ := by
+      rw [sum_const,card_range,nsmul_eq_mul,pow_two,← Real.rpow_add hx,
+        show b+e/2+(b+e/2)=2*b+e by ring]
+
+theorem sparseCross_of_RH (hr : RiemannHypothesis) : SparseCross := by
+  intro e he L
+  have hf := mertens_power le_rfl (by norm_num) (right_of_RH hr)
+  obtain ⟨N,hw,hL,hn⟩ := ((self_of_mertens le_rfl hf he).and
+    ((eventually_ge_atTop L).and (eventually_ge_atTop 1))).exists
+  have hx : (1:ℝ) ≤ N := by exact_mod_cast hn
+  refine ⟨N,N,hL,hn,le_rfl,le_mul_of_one_le_right (by positivity)
+    (Real.one_le_rpow hx he.le),?_⟩
+  rwa [show (2:ℝ)*(1/2) = 1 by norm_num] at hw
+
+theorem RH_iff_sparseCross : RiemannHypothesis ↔ SparseCross :=
+  ⟨sparseCross_of_RH,RH_of_sparseCross⟩
+
+theorem W_iff_sparseCross : W ↔ SparseCross :=
+  W_iff_RH.trans RH_iff_sparseCross
+
+theorem RH_iff_mertens : RiemannHypothesis ↔ PrefixPower (fun n => μ n) (1/2) :=
+  ⟨fun h => mertens_power le_rfl (by norm_num) (right_of_RH h),
+    fun h => RH_of_right (right_of_mertens le_rfl h)⟩
+
+theorem W_iff_mertens : W ↔ PrefixPower (fun n => μ n) (1/2) :=
+  W_iff_RH.trans RH_iff_mertens
+
+end ShortGate
+
+#print axioms ShortGate.self_of_mertens
+#print axioms ShortGate.RH_iff_sparseCross
+#print axioms ShortGate.W_iff_sparseCross
+#print axioms ShortGate.RH_iff_mertens
+#print axioms ShortGate.W_iff_mertens
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+def shape (v : ℝ) := if v ≤ 1 then (1-v)^3*(5*v-1) else 0
+def shapeD (v : ℝ) := if v ≤ 1 then (1-v)^2*(5*v-2) else 0
+
+theorem shape_stop {v : ℝ} (h : 1 ≤ v) : shape v = 0 := by
+  rcases h.eq_or_lt with rfl|h'
+  · norm_num [shape]
+  · exact if_neg (not_le.mpr h')
+
+theorem shapeD_stop {v : ℝ} (h : 1 ≤ v) : shapeD v = 0 := by
+  rcases h.eq_or_lt with rfl|h'
+  · norm_num [shapeD]
+  · exact if_neg (not_le.mpr h')
+
+theorem shape_deriv (v : ℝ) : HasDerivAt shape (-4 * shapeD v) v := by
+  let f := fun x : ℝ => (1-x)^3*(5*x-1)
+  have hd : HasDerivAt f (-4 * ((1-v)^2*(5*v-2))) v := by
+    have h := hasDerivAt_id' v
+    apply ((((h.const_sub 1).pow 3).mul ((h.const_mul 5).sub_const 1))).congr_deriv
+    ring
+  rcases lt_trichotomy v 1 with h|h|h
+  · rw [shapeD, if_pos h.le]
+    apply hd.congr_of_eventuallyEq
+    filter_upwards [gt_mem_nhds h] with x hx
+    exact if_pos (le_of_lt hx)
+  · subst v
+    rw [shapeD_stop le_rfl,mul_zero]
+    have hl : HasDerivWithinAt shape 0 (Set.Iic 1) 1 := by
+      have ht : HasDerivAt f 0 1 := by simpa using hd
+      exact ht.hasDerivWithinAt.congr (fun y hy => if_pos (show y ≤ 1 from hy)) (if_pos le_rfl)
+    have hr : HasDerivWithinAt shape 0 (Set.Ici 1) 1 :=
+      (hasDerivAt_const (1:ℝ) (0:ℝ)).hasDerivWithinAt.congr
+        (fun y hy => shape_stop hy) (shape_stop le_rfl)
+    simpa only [Set.Iic_union_Ici,hasDerivWithinAt_univ] using hl.union hr
+  · rw [shapeD_stop h.le,mul_zero]
+    apply (hasDerivAt_const v (0:ℝ)).congr_of_eventuallyEq
+    filter_upwards [lt_mem_nhds h] with x hx
+    exact shape_stop (le_of_lt hx)
+
+def shapeSum (N : ℕ) (u : ℝ) := ∑ m ∈ Icc 1 N, shape (m*u)
+def shapeSlope (N : ℕ) (u : ℝ) := ∑ m ∈ Icc 1 N, m * shapeD (m*u)
+
+theorem shape_sum_deriv (N : ℕ) (u : ℝ) :
+    HasDerivAt (shapeSum N) (-4 * shapeSlope N u) u := by
+  unfold shapeSum shapeSlope
+  rw [mul_sum]
+  refine HasDerivAt.fun_sum ?_
+  intro m _
+  apply ((shape_deriv (m*u)).comp u ((hasDerivAt_id' u).const_mul (m:ℝ))).congr_deriv
+  ring
+
+end ShortGate
+
+#print axioms ShortGate.shape_deriv
+#print axioms ShortGate.shape_sum_deriv
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter
+open scoped ArithmeticFunction.Moebius Topology
+
+namespace ShortGate
+
+theorem shape_count {x : ℝ} (hx : 0 < x) {n : ℕ} (hn : (n:ℝ) ≤ x) :
+    6*x^3 * shapeSlope n (1/x) =
+      n*((n:ℝ)+1) * ((n:ℝ)-1+3*(x-n)^2*(3-2*(x-n))) := by
+  induction n with
+  | zero => simp [shapeSlope]
+  | succ n ih =>
+    have h := ih ((show (n:ℝ) ≤ (↑(n+1:ℕ) : ℝ) by simp).trans hn)
+    have hu : (↑(n+1:ℕ) : ℝ)*(1/x) ≤ 1 := by
+      rw [← mul_div_assoc,mul_one,div_le_one hx]
+      exact hn
+    rw [shapeSlope, sum_Icc_succ_top (Nat.succ_pos _), mul_add, ← shapeSlope,
+      h, shapeD, if_pos hu, Nat.cast_add_one]
+    field_simp
+    ring
+
+theorem shape_floor {N : ℕ} {x : ℝ} (hx : 0 < x) (hu : x ≤ N) :
+    shapeSlope N (1/x) = shapeSlope ⌊x⌋₊ (1/x) := by
+  unfold shapeSlope
+  have ht : ⌊x⌋₊ ≤ N := by exact_mod_cast (Nat.floor_le hx.le).trans hu
+  refine (sum_subset (Icc_subset_Icc le_rfl ht) ?_).symm
+  intro m hm he
+  have h : x < m := by
+    rw [← Nat.floor_lt hx.le]
+    exact lt_of_not_ge fun h => he (mem_Icc.mpr ⟨(mem_Icc.mp hm).1,h⟩)
+  rw [shapeD_stop (show 1 ≤ (m:ℝ)*(1/x) by
+    rw [← mul_div_assoc,mul_one,one_le_div hx]; exact h.le),mul_zero]
+
+theorem shape_count_real {N : ℕ} {u : ℝ} (hu : 0 < u) (hn : 1 ≤ 1/u) (hx : 1/u ≤ N) :
+    ∃ n : ℕ, 1 ≤ n ∧ (n:ℝ) ≤ 1/u ∧ 1/u < n+1 ∧
+      n*((n:ℝ)+1)*((n:ℝ)-1) ≤ 6*(1/u)^3 * shapeSlope N u ∧
+      6*(1/u)^3 * shapeSlope N u ≤ n*((n:ℝ)+1)*((n:ℝ)+2) := by
+  let x := 1/u
+  have hp : 0 < x := by unfold x; positivity
+  let n := ⌊x⌋₊
+  have ha : (n:ℝ) ≤ x := Nat.floor_le hp.le
+  have hb : x < n+1 := Nat.lt_floor_add_one _
+  have hc : 1 ≤ n := (Nat.le_floor_iff hp.le).mpr (by simpa using hn)
+  have he : 6*x^3 * shapeSlope N u =
+      n*((n:ℝ)+1) * ((n:ℝ)-1+3*(x-n)^2*(3-2*(x-n))) := by
+    have h := shape_count hp ha
+    rw [← shape_floor hp hx, show 1/x = u by unfold x; rw [one_div,one_div,inv_inv]] at h
+    exact h
+  refine ⟨n,hc,ha,hb,?_⟩
+  change _ ≤ 6*x^3 * shapeSlope N u ∧ 6*x^3 * shapeSlope N u ≤ _
+  rw [he]
+  have ht : 0 ≤ x-n := by linarith
+  have ht' : x-n ≤ 1 := by linarith
+  constructor
+  · apply mul_le_mul_of_nonneg_left _ (by positivity)
+    have h : 0 < 3-2*(x-n) := by linarith
+    exact le_add_of_nonneg_right (by positivity)
+  · apply mul_le_mul_of_nonneg_left _ (by positivity)
+    linarith only [mul_nonneg (sq_nonneg (1-(x-n))) (show 0 ≤ 1+2*(x-n) by positivity)]
+
+end ShortGate
+
+#print axioms ShortGate.shape_count
+#print axioms ShortGate.shape_count_real
 end RoundTwo
 end
