@@ -9851,7 +9851,7 @@ theorem bare.limit {f : ℝ → ℝ} (hf : bare f) {q : ℕ → ℝ}
     Tendsto (fun n => assay f (q n)) atTop (𝓝 (f 1 * Real.log Real.pi)) := by
   induction hf with
   | mon hk =>
-    rw [one_pow,one_mul]
+    simp only [one_pow,one_mul]
     exact assay_power_limit hk hp hq
   | @mix a b f g hf hg ih ig =>
     rw [add_mul,mul_assoc,mul_assoc b]
@@ -9897,7 +9897,7 @@ theorem cubic_nonneg {y : ℝ} (hy : y ≤ 1) : 0 ≤ cubic y := by
 theorem march_sym (y : ℝ) (l : ℕ) : march l (1-y) = 1-march l y := by
   induction l with
   | zero => rfl
-  | succ l ih => rw [march,march,ih,cubic_sym]
+  | succ l ih => simp only [march,ih,cubic_sym]
 
 theorem march_range {y : ℝ} (hy : 0 ≤ y) (hu : y ≤ 1) (l : ℕ) :
     0 ≤ march l y ∧ march l y ≤ 1 := by
@@ -9924,7 +9924,7 @@ theorem march_off {y d : ℝ} (hy : 0 ≤ y) (hd : 0 < d) (hu : y ≤ 1/2-d)
   | zero => simp [march]
   | succ l ih =>
     have hf : 0 ≤ 1-d := by linarith
-    have h1 := pow_le_one₀ hf (by linarith : 1-d ≤ 1) l
+    have h1 : (1-d)^l ≤ 1 := pow_le_one₀ hf (by linarith)
     have hl : march l y ≤ 1/2-d :=
       (ih.trans (mul_le_of_le_one_left hy h1)).trans hu
     rw [march,pow_succ',mul_assoc]
@@ -9934,7 +9934,7 @@ theorem march_off {y d : ℝ} (hy : 0 ≤ y) (hd : 0 < d) (hu : y ≤ 1/2-d)
 theorem march_one (l : ℕ) : march l 1 = 1 := by
   induction l with
   | zero => rfl
-  | succ l ih => rw [march,ih]; norm_num [cubic]
+  | succ l ih => norm_num [march,ih,cubic]
 
 theorem march_limit {q : ℕ → ℝ} (hp : ∀ n, 0 < q n) (hq : Tendsto q atTop (𝓝 0))
     (l : ℕ) : Tendsto (fun n => assay (march l) (q n)) atTop (𝓝 (Real.log Real.pi)) := by
@@ -10067,5 +10067,360 @@ end NewtonGate
 
 #print axioms NewtonGate.cut_item
 #print axioms NewtonGate.cut_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem rise_continuous (n : ℕ) : Continuous (rise n) := by
+  induction n with
+  | zero =>
+    rw [show rise 0 = fun _ => 1 from funext Ring.multichoose_zero_right]
+    exact continuous_const
+  | succ n ih =>
+    rw [show rise (n+1) = fun x => ((n:ℝ)+1)⁻¹ * (((n:ℝ)+x)*rise n x)
+      from funext (rise_step n)]
+    fun_prop
+
+theorem tilt_choose (n : ℕ) :
+    ∃ e : ℝ, 0 < e ∧ e < 1/2 ∧ tilt e (n+1) = 1/2 := by
+  have he : rise (n+1) 0 = 0 := by
+    induction n with
+    | zero => simp [rise]
+    | succ n ih => rw [rise_step,ih,mul_zero,mul_zero]
+  have hc : Continuous (fun e => tilt e (n+1)) := by
+    unfold tilt fracR
+    have h : Continuous (fun e : ℝ => 1/2-e) := by fun_prop
+    exact ((rise_continuous (n+1)).comp h).div_const _
+  have hz : tilt 0 (n+1) = 1 := by
+    unfold tilt fracR
+    rw [sub_zero,div_self (rise_pos (by norm_num : (0:ℝ) < 1/2) _).ne']
+  have hu : tilt (1/2) (n+1) = 0 := by
+    unfold tilt fracR
+    rw [sub_self,he,zero_div]
+  obtain ⟨e,he,hh⟩ := intermediate_value_Icc' (f:=fun e => tilt e (n+1))
+    (by norm_num : (0:ℝ) ≤ 1/2) hc.continuousOn (show (1/2:ℝ) ∈
+      Icc (tilt (1/2) (n+1)) (tilt 0 (n+1)) by rw [hu,hz]; norm_num)
+  change tilt e (n+1) = 1/2 at hh
+  refine ⟨e,lt_of_le_of_ne he.1 ?_,lt_of_le_of_ne he.2 ?_,hh⟩
+  · intro h
+    rw [← h,hz] at hh
+    norm_num at hh
+  · intro h
+    rw [h,hu] at hh
+    norm_num at hh
+
+theorem tilt_chosen_limit {q : ℕ → ℝ} (hp : ∀ n, 0 < q n)
+    (hu : ∀ n, q n < 1/2) (hh : ∀ n, tilt (q n) (n+1) = 1/2) :
+    Tendsto q atTop (𝓝 0) := by
+  refine tendsto_order.mpr ⟨fun _ ha => Eventually.of_forall (fun n => ha.trans (hp n)),?_⟩
+  intro b hb
+  rcases lt_or_ge b (1/2) with h|h
+  · filter_upwards [(tilt_limit hb h).eventually
+      (gt_mem_nhds (by norm_num : (0:ℝ) < 1/2))] with n hn
+    by_contra! he
+    have hc := tilt_mono hb he (hu n) (n+1)
+    rw [hh] at hc
+    exact (hc.trans_lt ((tilt_small hb h n).trans hn)).false
+  exact Eventually.of_forall fun n => (hu n).trans_le h
+
+end NewtonGate
+
+#print axioms NewtonGate.rise_continuous
+#print axioms NewtonGate.tilt_choose
+#print axioms NewtonGate.tilt_chosen_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem mark_exact {e : ℝ} (he : 0 < e) (hu : e < 1/2) {m : ℕ}
+    (hm : tilt e m = 1/2) :
+    HasSum (fun j => edge j * mark (tilt e j)) (rail (level 0) (1/2) m) := by
+  have h0 : (∑ j ∈ Finset.range m, edge j * mark (tilt e j)) =
+      rail (level 0) (1/2) m := by
+    refine Finset.sum_congr rfl fun j hj => ?_
+    have hh := tilt_anti he hu (mem_range.mp hj)
+    rw [hm] at hh
+    rw [mark,if_pos hh,mul_one]
+    rfl
+  rw [← h0]
+  refine hasSum_sum_of_ne_finset_zero fun j hj => ?_
+  have hh := (tilt_anti he hu).antitone (le_of_not_gt (mt mem_range.mpr hj))
+  rw [hm] at hh
+  rw [mark,if_neg hh.not_gt,mul_zero]
+
+theorem mark_cut {e d : ℝ} (he : 0 < e) (hu : e < 1/2) {m : ℕ}
+    (hm : tilt e m = 1/2) (hd : 0 < d) (hd' : d ≤ 1/4) (l : ℕ) :
+    |rail (level 0) (1/2) m - assay (march l) e| ≤
+        4000*(1-d)^l + 64000*(d+e) := by
+  have h1 := (mark_exact he hu hm).tendsto_sum_nat
+  have h2 := ((march_bare l).light he hu).hasSum.tendsto_sum_nat
+  exact le_of_tendsto (h1.sub h2).abs (Eventually.of_forall (cut_sum hd hd' he hu l))
+
+theorem rail_half_limit :
+    Tendsto (fun n => rail (level 0) (1/2) (n+1)) atTop (𝓝 (Real.log Real.pi)) := by
+  choose q hp hu hh using tilt_choose
+  have hq := tilt_chosen_limit hp hu hh
+  apply Metric.tendsto_nhds.mpr
+  intro r hr
+  obtain ⟨d,hd,hd'⟩ := exists_between
+    (show (0:ℝ) < min (1/4) (r/256000) by positivity)
+  have ha := (lt_min_iff.mp hd').1
+  have hb := (lt_min_iff.mp hd').2
+  obtain ⟨l,hl⟩ := ((tendsto_pow_atTop_nhds_zero_of_lt_one
+    (by linarith : 0 ≤ 1-d) (by linarith)).eventually
+      (gt_mem_nhds (show 0 < r/16000 by positivity))).exists
+  filter_upwards [hq.eventually (gt_mem_nhds hd),
+    Metric.tendsto_nhds.mp (march_limit hp hq l) (r/4) (by positivity)] with n hn hn'
+  rw [Real.dist_eq] at hn' ⊢
+  have h := mark_cut (hp n) (hu n) (hh n) hd ha.le l
+  have h1 := abs_sub_le (rail (level 0) (1/2) (n+1))
+    (assay (march l) (q n)) (Real.log Real.pi)
+  change (1-d)^l < r/16000 at hl
+  linarith
+
+theorem rail_half_eventual :
+    ∀ᶠ n in atTop, 0 < rail (level 0) (1/2) (n+1) :=
+  rail_half_limit.eventually (lt_mem_nhds (Real.log_pos (by linarith [Real.pi_gt_three])))
+
+#check rail_half_limit
+#check rail_half_eventual
+
+end NewtonGate
+
+#print axioms NewtonGate.mark_exact
+#print axioms NewtonGate.mark_cut
+#print axioms NewtonGate.rail_half_limit
+#print axioms NewtonGate.rail_half_eventual
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem chip_scale (a : ℝ) (j k : ℕ) : chip a j k = a * chip 1 j k := by
+  unfold chip
+  split <;> ring
+
+theorem row_scale (a : ℝ) (j N d : ℕ) :
+    seriesRow a j N d = a^d * seriesRow 1 j N d := by
+  unfold seriesRow
+  induction d generalizing N with
+  | zero => simp [tally]
+  | succ d ih =>
+    rw [tally,tally,Finset.mul_sum]
+    refine sum_congr rfl fun k _ => ?_
+    rw [ih,chip_scale a j k,pow_succ]
+    ring
+
+theorem row_pos {j N : ℕ} (h : j < N) (d : ℕ) : 0 < seriesRow 1 j N d := by
+  unfold seriesRow
+  induction d generalizing N with
+  | zero => rw [tally]; norm_num
+  | succ d ih =>
+    rw [tally]
+    have hnn (k : ℕ) (_ : k ∈ Finset.range N) :
+        0 ≤ chip 1 j k * tally 1 j d (k+1) :=
+      mul_nonneg (by unfold chip; split <;> positivity) (tally_nonneg zero_le_one _ _ _)
+    refine lt_of_lt_of_le ?_ (Finset.single_le_sum hnn (mem_range.mpr h))
+    rw [chip,if_pos le_rfl]
+    exact mul_pos (by positivity) (ih (lt_add_one j))
+
+def place (j n d : ℕ) :=
+  seriesRow 1 j (n+1) d / seriesRow 1 0 (n+1) d
+
+theorem place_nonneg (j n d : ℕ) : 0 ≤ place j n d :=
+  div_nonneg (tally_nonneg zero_le_one _ _ _) (row_pos (Nat.succ_pos n) _).le
+
+theorem place_first (n d : ℕ) : place 0 n d = 1 :=
+  div_self (row_pos (Nat.succ_pos n) d).ne'
+
+theorem place_end {n j : ℕ} (h : n < j) (d : ℕ) : place j n (d+1) = 0 := by
+  rw [place,seriesRow,tally_empty 1 h,zero_div]
+
+theorem place_step {a : ℝ} (ha : 0 < a) (hu : a < 1) {j n d : ℕ}
+    (hd : bill a 0 (n+1) ≤ (d:ℝ)+1) (hj : j ≤ n) :
+    place (j+1) n (d+1) ≤ (1-a/((j:ℝ)+1))*place j n (d+1) := by
+  have hm := tally_chain ha.le hu hd (Nat.lt_succ_of_le hj)
+  rw [row_scale a,row_scale a,mul_left_comm (1-a/((j:ℝ)+1))] at hm
+  unfold place
+  rw [← mul_div_assoc]
+  exact div_le_div_of_nonneg_right ((mul_le_mul_iff_right₀ (pow_pos ha _)).mp hm)
+    (row_pos (Nat.succ_pos n) _).le
+
+end NewtonGate
+
+#print axioms NewtonGate.chip_scale
+#print axioms NewtonGate.row_scale
+#print axioms NewtonGate.row_pos
+#print axioms NewtonGate.place_nonneg
+#print axioms NewtonGate.place_first
+#print axioms NewtonGate.place_end
+#print axioms NewtonGate.place_step
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem lag_lower {x : ℝ} {f : ℕ → ℝ} (hx : 0 ≤ x) (hf : ∀ n, 0 ≤ f n)
+    (d : ℕ) : x*f d ≤ lag x f (d+1) := by
+  have hh : 0 ≤ lag x f d := by
+    induction d with
+    | zero => rw [lag]
+    | succ d ih => rw [lag]; exact mul_nonneg hx (add_nonneg (hf _) ih)
+  rw [lag]
+  exact mul_le_mul_of_nonneg_left (le_add_of_nonneg_right hh) hx
+
+theorem row_count (j N d : ℕ) :
+    (∑ k ∈ Finset.range N, chip 1 j k) * seriesRow 1 j N d ≤
+      ((d:ℝ)+1) * seriesRow 1 j N (d+1) := by
+  rw [Finset.sum_mul,← Nat.cast_succ,tally_count]
+  exact sum_le_sum fun k _ =>
+    lag_lower (by unfold chip; split <;> positivity)
+      (fun n => tally_nonneg zero_le_one _ n _) d
+
+theorem log_step_up {x : ℝ} (hx : 0 < x) :
+    Real.log (x+1)-Real.log x ≤ 1/x := by
+  have h := Real.log_le_sub_one_of_pos (by positivity : 0 < (x+1)/x)
+  rw [Real.log_div (by positivity) hx.ne',add_div,div_self hx.ne'] at h
+  linarith
+
+theorem row_log (j N : ℕ) :
+    Real.log ((N:ℝ)+1) - Real.log ((j:ℝ)+1) ≤ ∑ k ∈ Finset.range N, chip 1 j k := by
+  induction N with
+  | zero =>
+    simp only [Nat.cast_zero,zero_add,Real.log_one,Finset.sum_range_zero]
+    linarith [Real.log_nonneg (by simp : 1 ≤ (j:ℝ)+1)]
+  | succ N ih =>
+    rw [Nat.cast_succ,Finset.sum_range_succ]
+    rcases le_or_gt j N with h|h
+    · rw [chip,if_pos h]
+      linarith [log_step_up (show 0 < (N:ℝ)+1 by positivity)]
+    have h1 : (N:ℝ)+1 ≤ j := by exact_mod_cast h
+    have h2 := Real.log_le_log (by positivity : 0 < (N:ℝ)+1+1)
+      (show (N:ℝ)+1+1 ≤ j+1 by linarith)
+    refine le_trans (sub_nonpos.mpr h2) ?_
+    rw [chip,if_neg (not_le.mpr h),add_zero]
+    exact sum_nonneg fun _ _ => by unfold chip; split <;> positivity
+
+theorem row_prev_bound (j n d : ℕ) :
+    (Real.log (((n:ℝ)+1)+1) - Real.log ((j:ℝ)+1)) * seriesRow 1 j (n+1) d ≤
+      ((d:ℝ)+1) * seriesRow 1 j (n+1) (d+1) := by
+  have h := row_log j (n+1)
+  rw [Nat.cast_succ] at h
+  exact (mul_le_mul_of_nonneg_right h (tally_nonneg zero_le_one j d _)).trans
+    (row_count j _ d)
+
+end NewtonGate
+
+#print axioms NewtonGate.lag_lower
+#print axioms NewtonGate.row_count
+#print axioms NewtonGate.log_step_up
+#print axioms NewtonGate.row_log
+#print axioms NewtonGate.row_prev_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem real_regular_bound {s : ℝ} (hs : 1 ≤ s) :
+    ‖regularZeta (s:ℂ)‖ ≤ s * (2*s-1) := by
+  have hs' : 0 < s := by linarith
+  rw [regularZeta_formula (by simpa using hs' : 0 < (s:ℂ).re)]
+  refine (norm_sub_le _ _).trans ?_
+  rw [norm_mul,norm_mul,← ofReal_one,← ofReal_sub,norm_real,norm_real,
+      Real.norm_eq_abs,Real.norm_eq_abs,abs_of_pos hs',abs_of_nonneg (sub_nonneg.mpr hs)]
+  have hb := fracMellin_bound (s:=(s:ℂ)) (by rw [ofReal_re]; linarith)
+  linarith [mul_le_mul_of_nonneg_left hb (mul_nonneg hs'.le (sub_nonneg.mpr hs))]
+
+theorem target_bound {x : ℝ} (hx : x < 1/2) :
+    0 < (target x).re ∧
+     (target x).re ≤ (2-2*x)*(2*(2-2*x)-1)^2/8 := by
+  have hs : 1 < 2 - 2*x := by linarith
+  have hh : 0 < 3/4-x := by linarith
+  constructor
+  · have h := riemannZeta_re_pos_of_one_lt hs
+    rw [target,regular_real hx,show (3/4:ℂ)-x = ((3/4-x:ℝ):ℂ) by simp,
+      show (2:ℂ) = ((2:ℝ):ℂ) by simp,← ofReal_div,← ofReal_mul,ofReal_re]
+    have hp := sub_pos.mpr hs
+    positivity
+  refine (re_le_norm _).trans ?_
+  rw [target,point_real,norm_mul,norm_div,norm_ofNat,
+    show (3/4:ℂ)-x = ((3/4-x:ℝ):ℂ) by simp,norm_real,Real.norm_eq_abs,abs_of_pos hh]
+  refine (mul_le_mul_of_nonneg_left (real_regular_bound hs.le) (by positivity :
+    0 ≤ (3/4-x)/2)).trans_eq ?_
+  ring
+
+end NewtonGate
+
+#print axioms NewtonGate.real_regular_bound
+#print axioms NewtonGate.target_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem thin_log {s : ℝ} (hs : 1 < s) (hu : s ≤ 2) :
+    Real.log (s*(2*s-1)^2/8) + Real.log 16 < s * Real.log (2*Real.pi) := by
+  have hp : 0 < s := by linarith
+  have hq : 0 < 2*s-1 := by linarith
+  have h1 := Real.log_le_sub_one_of_pos (by positivity : 0 < s/2)
+  have h2 := Real.log_le_sub_one_of_pos (by positivity : 0 < (2*s-1)/3)
+  rw [Real.log_div hp.ne' (by norm_num)] at h1
+  rw [Real.log_div hq.ne' (by norm_num)] at h2
+  have h3 : Real.log 6 ≤ 11/6 := by
+    rw [show (6:ℝ)=2*3 by norm_num,Real.log_mul (by norm_num) (by norm_num)]
+    linarith [Real.log_two_lt_d9,Real.log_three_lt_d9]
+  have h4 := mul_le_mul_of_nonneg_left h3 (sub_nonneg.mpr hu)
+  refine lt_of_le_of_lt ?_ (mul_lt_mul_of_pos_left (Real.log_lt_log (by norm_num)
+    (show 6 < 2*Real.pi by linarith [Real.pi_gt_three])) hp)
+  rw [Real.log_div (by positivity) (by norm_num),Real.log_mul hp.ne' (by positivity),
+    Real.log_pow,show (8:ℝ)=2^3 by norm_num,show (16:ℝ)=2^4 by norm_num,
+    Real.log_pow,Real.log_pow]
+  rw [show (6:ℝ)=2*3 by norm_num,Real.log_mul (by norm_num) (by norm_num)] at h4 ⊢
+  push_cast
+  linarith
+
+theorem start_pos {x : ℝ} (hx : 0 < x) (hu : x < 1/2) : 0 < startValue x := by
+  have h := target_bound hu
+  have hh := (add_le_add (Real.log_le_log h.1 h.2) (le_refl (Real.log 16))).trans_lt
+    (thin_log (by linarith : 1 < 2-2*x) (by linarith))
+  rw [start_affine,data_re hu]
+  linarith
+
+end NewtonGate
+
+#print axioms NewtonGate.thin_log
+#print axioms NewtonGate.start_pos
 end RoundTwo
 end
