@@ -23513,7 +23513,7 @@ theorem increment {t x y z : ℝ} (ht : 1 ≤ t) (hz : (t+1)*z = t*y+x) :
     linear_combination -((t+1)*z+t*y+x) * hz
   have h := mul_nonneg (sub_nonneg.mpr ht) (sq_nonneg (x-y))
   exact sub_nonneg.mp (nonneg_of_mul_nonneg_right
-    (by rw [he]; exact half_nonneg h) (by linarith : 0 < t+1))
+    (by rw [he]; exact div_nonneg h (by norm_num)) (by linarith : 0 < t+1))
 
 theorem increment_bound (c : ℝ) (n : ℕ) :
     store c (n+1)-store c n ≤ (harm n-c)*(prev n-c)+
@@ -23521,7 +23521,7 @@ theorem increment_bound (c : ℝ) (n : ℕ) :
   rcases eq_or_ne n 0 with rfl|hn
   · have h : prev 1 = harm 0 := by simpa using average 0
     rw [store,store,h,show prev 0 = harm 0 by simp [prev]]
-    simp only [Nat.cast_zero,Nat.cast_one]
+    simp only [Nat.cast_zero]
     exact le_of_eq (by ring)
   rw [store,store,Nat.cast_succ]
   exact increment (by exact_mod_cast Nat.one_le_iff_ne_zero.mpr hn : 1 ≤ (n:ℝ))
