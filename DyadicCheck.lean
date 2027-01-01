@@ -6275,7 +6275,8 @@ theorem level_complete {d : ℕ} (hp : ∀ᶠ n in atTop, 0 ≤ level d n)
     have hd1 := sheet_diff hz1
     have hd2 := block_diff correction 2
     apply DifferentiableAt.differentiableWithinAt
-    fun_prop
+    have hd3 : DifferentiableAt ℂ (fun w => (1-w)^d) z := by fun_prop
+    exact (hd1.add (hd2 z)).div hd3 (pow_ne_zero d hn)
   · filter_upwards [lt_mem_nhds (by linarith : 0 < c), gt_mem_nhds hc'] with x hx hx'
     exact level_total hx hx' d
 
@@ -6461,14 +6462,14 @@ theorem price_one : price 1 = 60/7 := by
   norm_num [price,Finset.prod_range_succ,exponent,bern,Nat.factorial,hb]
 
 theorem base_level_bound (n : ℕ) : 1-256*(n:ℝ) ≤ level 0 n := by
-  rw [level]
+  simp only [level]
   rcases n with _|n
   · rw [price_zero, show ((1/4:ℚ):ℝ) = ((2:ℝ)^2)⁻¹ by norm_num,
       Real.log_inv,Real.log_pow]
     push_cast
     linarith [Real.log_two_gt_d9]
   rcases n with _|n
-  · rw [price_one]
+  · rw [show 0+1 = (1:ℕ) from rfl,price_one]
     have hh := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 60/7)
     push_cast
     linarith
@@ -6505,7 +6506,6 @@ theorem level_bound (d n : ℕ) :
           nsmul_eq_mul, Nat.cast_succ,← Finset.sum_div,← Finset.mul_sum,natural_moment,
           pow_succ]
         field_simp
-        ring
       _ ≤ _ := div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => ih j) (by positivity)
 
 theorem uniform_pass {N d : ℕ} (h : 256*N ≤ 2^d) : passes N d := by
