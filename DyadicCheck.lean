@@ -20923,7 +20923,7 @@ theorem log_disk {R A : ℝ} (hR : 0 < R) (hA : 1 ≤ A) {f : ℂ → ℂ}
     exact (norm_sub_le _ _).trans (by linarith)
   have hu := Complex.norm_deriv_le_div_of_mapsTo_ball (hd.mono hs) ht hr
   rw [logDeriv_apply,norm_div,div_le_iff₀ (hp 0 h0)]
-  exact hu.trans (le_of_eq (by unfold r; field_simp; ring))
+  exact hu.trans (le_of_eq (by unfold r; field_simp))
 
 end PsiGate
 
@@ -21039,10 +21039,11 @@ theorem marks_cv {s : ℂ} (hs : 1 < s.re) : MellinConvergent marks s := by
       (marks_cont t ht)
   refine ⟨hc.aestronglyMeasurable measurableSet_Ioi,?_⟩
   have h (i : ℕ) : ∫⁻ t, ‖f i t‖ₑ ∂m = ‖∫ t, ‖f i t‖ ∂m‖ₑ := by
-    dsimp [enorm]
-    rw [lintegral_coe_eq_integral _ (hf i).norm, coe_nnreal_eq,coe_nnnorm,
-      Real.norm_of_nonneg (integral_nonneg (fun t => norm_nonneg (f i t)))]
-    simp only [coe_nnnorm]
+    rw [← ofReal_norm (∫ t, ‖f i t‖ ∂m),
+      Real.norm_of_nonneg (integral_nonneg (fun t => norm_nonneg (f i t))),
+      ofReal_integral_eq_lintegral_ofReal (Eventually.of_forall fun t => norm_nonneg (f i t))
+        (hf i).norm.1]
+    simp only [ofReal_norm]
   refine lt_of_le_of_lt (b := ∫⁻ t, ∑' n, ‖f n t‖ₑ ∂m) ?_ ?_
   · refine lintegral_mono fun t => ?_
     change ‖(t:ℂ)^(s-1) • marks t‖ₑ ≤ _
@@ -21166,6 +21167,7 @@ theorem deficit_inv {x : ℝ} (hx : 0 < x) :
   rw [← h]
   congr 1
   refine integral_congr_ae (Eventually.of_forall fun t => ?_)
+  dsimp only
   rw [smul_eq_mul,he,ordIntegrand,cpow_neg,ofReal_inv,inv_cpow_ofReal_nonneg hx.le, inv_inv]
 
 def err (N : ℕ) := (N:ℝ)*((N:ℝ)-1)/2 - bill N
@@ -21297,5 +21299,322 @@ end PsiGate
 
 #print axioms PsiGate.density_growth
 #print axioms PsiGate.power
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+theorem total_nonneg (n : ℕ) : 0 ≤ total n :=
+  Finset.sum_nonneg fun _ _ => vonMangoldt_nonneg
+
+theorem total_top (N : ℕ) :
+    total N ≤ ((N:ℝ)+1) * Real.log ((N:ℝ)+1) := by
+  calc
+    _ ≤ ∑ _n ∈ Finset.range (N+1), Real.log ((N:ℝ)+1) := by
+      refine Finset.sum_le_sum fun n hn => ?_
+      rcases eq_or_ne n 0 with rfl|h
+      · simpa using Real.log_nonneg (show 1 ≤ (N:ℝ)+1 by simp)
+      exact vonMangoldt_le_log.trans (Real.log_le_log (Nat.cast_pos.mpr (Nat.pos_of_ne_zero h))
+        (by exact_mod_cast (Finset.mem_range.mp hn).le))
+    _ = _ := by rw [Finset.sum_const,Finset.card_range,nsmul_eq_mul,Nat.cast_succ]
+
+theorem power_start : Power 1 := by
+  intro a ha
+  have h : 0 < a-1 := by linarith
+  refine ⟨1+1/(a-1),by positivity,fun N => ?_⟩
+  let X := (N:ℝ)+1
+  have hx : 1 ≤ X := by unfold X; simp
+  have hx' : 0 < X := zero_lt_one.trans_le hx
+  have hn : (N:ℝ) ≤ X^a := by
+    refine le_trans (b := X) (by unfold X; linarith) ?_
+    simpa only [Real.rpow_one] using Real.rpow_le_rpow_of_exponent_le hx ha.le
+  have ht : total N ≤ (1/(a-1))*X^a := by
+    refine (total_top N).trans ?_
+    calc
+      X * Real.log X ≤ X * (X^(a-1)/(a-1)) :=
+        mul_le_mul_of_nonneg_left (Real.log_le_rpow_div hx'.le h) hx'.le
+      _ = _ := by rw [Real.rpow_sub hx',Real.rpow_one]; field_simp
+  refine (abs_sub _ _).trans ?_
+  rw [abs_of_nonneg (Nat.cast_nonneg N),abs_of_nonneg (total_nonneg _)]
+  change (N:ℝ)+total N ≤ (1+1/(a-1))*X^a
+  linarith
+
+end PsiGate
+
+#print axioms PsiGate.total_nonneg
+#print axioms PsiGate.total_top
+#print axioms PsiGate.power_start
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+def Good (n : ℕ) : Prop := oddProduct n * side 0 n ≤ side 1 n
+
+def Cover : Prop :=
+  ∃ k C : ℕ, 0 < k ∧ 0 < C ∧ ∀ N : ℕ, ∃ n : ℕ, n ≤ N ∧
+    (N-n)^(k+1) ≤ C^(k+1)*N^k ∧ Good n
+
+def Net (d K : ℝ) : Prop :=
+  ∀ N : ℕ, ∃ n : ℕ, n ≤ N ∧ ((N-n:ℕ):ℝ) ≤ K*(N:ℝ)^(1-d) ∧ Good n
+
+theorem net_of_cover (h : Cover) : ∃ d K : ℝ, 0 < d ∧ d < 1 ∧ 0 < K ∧ Net d K := by
+  obtain ⟨k,C,hk,hC,hg⟩ := h
+  have hp : 0 < (k:ℝ) := Nat.cast_pos.mpr hk
+  have hq : 1 < (↑(k+1:ℕ):ℝ) := by rw [Nat.cast_succ]; linarith
+  let d := 1/(↑(k+1:ℕ):ℝ)
+  have hd : 0 < d := by unfold d; positivity
+  have hd' : d < 1 := by
+    unfold d
+    rw [div_lt_iff₀ (by linarith : 0 < ((k+1:ℕ):ℝ))]
+    linarith
+  refine ⟨d,C,hd,hd',Nat.cast_pos.mpr hC,fun N => ?_⟩
+  obtain ⟨n,hn,ht,hs⟩ := hg N
+  refine ⟨n,hn,?_,hs⟩
+  have he : (1-d)*(↑(k+1:ℕ):ℝ) = k := by
+    unfold d
+    rw [Nat.cast_succ]
+    field_simp
+    ring
+  apply (pow_le_pow_iff_left₀ (by positivity) (by positivity) (Nat.succ_ne_zero k)).mp
+  rw [mul_pow,← Real.rpow_mul_natCast (Nat.cast_nonneg N), he,Real.rpow_natCast]
+  exact_mod_cast ht
+
+theorem good_cap {n : ℕ} (hg : Good n) :
+    Real.log (oddProduct n) ≤ (n:ℝ)^2/2 := by
+  have h0 : 0 < (oddProduct n : ℝ) := by exact_mod_cast product_pos n
+  have h1 : 0 < (side 0 n : ℝ) := by exact_mod_cast side_pos 0 n
+  have h2 : (oddProduct n : ℝ) * side 0 n ≤ side 1 n := by
+    unfold Good at hg
+    exact_mod_cast hg
+  have h := Real.log_le_log (mul_pos h0 h1) h2
+  rw [Real.log_mul h0.ne' h1.ne'] at h
+  linarith [side_cost n]
+
+theorem good_error {n : ℕ} (hg : Good n) {a : ℝ} (ha : 1/2 < a) :
+    -err n ≤ (2/(a-1/2)+1)*(n:ℝ)*(n:ℝ)^a := by
+  by_cases hn : 2 ≤ n
+  · have h1 := (cost_squares n).trans (sqrt_cost hn ha)
+    have h2 : 1 ≤ (n:ℝ) := by exact_mod_cast (show 1 ≤ n by omega)
+    have h3 := mul_le_mul_of_nonneg_left (Real.one_le_rpow h2 (by linarith : 0 ≤ a))
+      (Nat.cast_nonneg n : 0 ≤ (n:ℝ))
+    unfold err
+    linarith [good_cap hg]
+  have hp : 0 < a-1/2 := by linarith
+  have hn' : n = 0 ∨ n = 1 := by omega
+  rcases hn' with rfl|rfl
+  · simp [err,bill]
+  · simp [err,bill]
+    <;> positivity
+
+end PsiGate
+
+#print axioms PsiGate.net_of_cover
+#print axioms PsiGate.good_cap
+#print axioms PsiGate.good_error
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+theorem err_gap {n N : ℕ} (hn : n ≤ N) {M : ℝ}
+    (ht : ∀ i : ℕ, i < N → |(i:ℝ)-total i| ≤ M) :
+    err n - err N ≤ ((N-n:ℕ):ℝ) * M := by
+  induction N,hn using Nat.le_induction with
+  | base => simp
+  | succ N hN ih =>
+    have hp := ih fun i hi => ht i (by omega)
+    have hm := (abs_le.mp (ht N (by omega))).1
+    rw [Nat.succ_sub hN,Nat.cast_succ]
+    linarith [err_step N]
+
+theorem err_prefix {a d K b u J : ℝ} (ha : 1/2 < a)
+    (hd : 0 < d) (hk : 0 < K) (hs : Net d K)
+    (hb : a ≤ b) (hu : 0 ≤ u) (hu' : u ≤ b+d) (hj : 0 < J)
+    (hf : ∀ n : ℕ, |(n:ℝ)-total n| ≤ J*((n:ℝ)+1)^u) :
+    BillBound b (2/(a-1/2)+1+K*J) := by
+  intro N hN
+  have hN' : 1 ≤ (N:ℝ) := by exact_mod_cast (show 1 ≤ N by omega)
+  have hx : 0 < (N:ℝ) := by linarith
+  have ha' : 0 < a-1/2 := by linarith
+  let A := 2/(a-1/2)+1
+  have hA : 0 < A := by unfold A; positivity
+  obtain ⟨n,hn,hgap,hg⟩ := hs N
+  have h1 : -err n ≤ A*(N:ℝ)*(N:ℝ)^b := by
+    refine (good_error hg ha).trans ?_
+    have hh : (n:ℝ) ≤ N := Nat.cast_le.mpr hn
+    exact mul_le_mul (mul_le_mul_of_nonneg_left hh hA.le)
+      ((Real.rpow_le_rpow (Nat.cast_nonneg n) hh (by linarith : 0 ≤ a)).trans
+        (Real.rpow_le_rpow_of_exponent_le hN' hb)) (by positivity) (by positivity)
+  have ht (i : ℕ) (hi : i < N) : |(i:ℝ)-total i| ≤ J*(N:ℝ)^u :=
+    (hf i).trans (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow (by positivity) (by exact_mod_cast hi) hu) hj.le)
+  have h2 : err n - err N ≤ K*J*(N:ℝ)*(N:ℝ)^b := by
+    calc
+      _ ≤ ((N-n:ℕ):ℝ)*(J*(N:ℝ)^u) := err_gap hn ht
+      _ ≤ K*(N:ℝ)^(1-d)*(J*(N:ℝ)^u) := mul_le_mul_of_nonneg_right hgap (by positivity)
+      _ = K*J*(N:ℝ)^((1-d)+u) := by rw [Real.rpow_add hx (1-d) u]; ring
+      _ ≤ K*J*(N:ℝ)^(1+b) := mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow_of_exponent_le hN' (by linarith)) (by positivity)
+      _ = _ := by rw [Real.rpow_add hx 1 b,Real.rpow_one]; ring
+  unfold err at h1 h2
+  change bill N ≤ (N:ℝ)^2/2 + (A+K*J)*N*(N:ℝ)^b
+  linarith
+
+end PsiGate
+
+#print axioms PsiGate.err_gap
+#print axioms PsiGate.err_prefix
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+theorem net_step {a d K b : ℝ} (ha : 1/2 < a) (ha' : a < 1)
+    (hd : 0 < d) (hK : 0 < K) (hs : Net d K) (hb : 1/2 ≤ b) (hb' : b ≤ 1)
+    (hp : Power b) : RightFree (max a (b-d/2)) := by
+  obtain ⟨J,hj,hf⟩ := hp (b+d/2) (by linarith)
+  have hca : a ≤ max a (b-d/2) := le_max_left _ _
+  have hcb : b-d/2 ≤ max a (b-d/2) := le_max_right _ _
+  have ha0 : 0 < a-1/2 := by linarith
+  exact right_of_bill (ha.le.trans hca) (max_le ha'.le (by linarith))
+    (by positivity : 0 ≤ 2/(a-1/2)+1+K*J)
+    (err_prefix ha hd hK hs hca (by linarith : 0 ≤ b+d/2) (by linarith) hj hf)
+
+theorem right_of_net {a d K : ℝ} (ha : 1/2 < a) (ha' : a < 1)
+    (hd : 0 < d) (hK : 0 < K) (hs : Net d K) : RightFree a := by
+  have step (b : ℝ) (hb : 1/2 ≤ b) (hb' : b ≤ 1)
+      (hp : Power b) :
+      RightFree (max a (b-d/2)) := net_step ha ha' hd hK hs hb hb' hp
+  have boot (n : ℕ) : Power (max a (1-(n:ℝ)*(d/2))) := by
+    induction n with
+    | zero => simpa [max_eq_right ha'.le] using power_start
+    | succ n ih =>
+      let b := max a (1-(n:ℝ)*(d/2))
+      have hb : 1/2 ≤ b := ha.le.trans (le_max_left _ _)
+      have hb' : b ≤ 1 := max_le ha'.le (sub_le_self _ (by positivity))
+      have he : max a (1-((n+1:ℕ):ℝ)*(d/2)) = max a (b-d/2) := by
+        rw [Nat.cast_add,Nat.cast_one]
+        unfold b
+        rcases le_total a (1-(n:ℝ)*(d/2)) with h|h
+        · rw [max_eq_right h]
+          congr 1
+          ring
+        · rw [max_eq_left h,max_eq_left (show 1-((n:ℝ)+1)*(d/2) ≤ a by linarith),
+            max_eq_left (show a-d/2 ≤ a by linarith)]
+      rw [he]
+      exact power (ha.le.trans (le_max_left _ _)) (max_lt ha' (by linarith))
+        (step b hb hb' ih)
+  obtain ⟨n,hn⟩ := exists_nat_gt ((1-a)/(d/2))
+  have hl := (div_lt_iff₀ (by linarith : 0 < d/2)).mp hn
+  have h := boot n
+  rw [max_eq_left (show 1-(n:ℝ)*(d/2) ≤ a by linarith)] at h
+  have hh := step a ha.le ha'.le h
+  rwa [max_eq_left (show a-d/2 ≤ a by linarith)] at hh
+
+theorem right_of_cover (hc : Cover) : RightFree (1/2) := by
+  intro s hs
+  obtain ⟨a,ha,hq⟩ := exists_between (lt_min hs (show (1:ℝ)/2 < 1 by norm_num))
+  obtain ⟨d,K,hd,_,hk,hg⟩ := net_of_cover hc
+  exact right_of_net ha (hq.trans_le (min_le_right _ _)) hd hk hg s
+    (hq.trans_le (min_le_left _ _))
+
+theorem RH_of_cover (hc : Cover) : RiemannHypothesis := RH_of_right (right_of_cover hc)
+
+theorem W_of_cover (hc : Cover) : W := W_of_RH (RH_of_cover hc)
+
+#check Cover
+#check W_of_cover
+
+end PsiGate
+
+#print axioms PsiGate.net_step
+#print axioms PsiGate.right_of_net
+#print axioms PsiGate.right_of_cover
+#print axioms PsiGate.RH_of_cover
+#print axioms PsiGate.W_of_cover
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate
+open scoped Topology
+
+namespace PsiGate
+
+def Bills (b : ℝ) : Prop :=
+  ∀ a : ℝ, b < a → a < 1 → ∃ C : ℝ, 0 ≤ C ∧ BillBound a C
+
+theorem bills_of_power {b : ℝ} (hb : 1/2 ≤ b) (hp : Power b) : Bills b := by
+  intro a ha _
+  obtain ⟨K,hK,hf⟩ := hp a ha
+  refine ⟨K,hK.le,fun N _ => ?_⟩
+  have ht (i : ℕ) (hi : i < N) : |(i:ℝ)-total i| ≤ K*(N:ℝ)^a :=
+    (hf i).trans (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow (by positivity) (by exact_mod_cast hi) (by linarith : 0 ≤ a)) hK.le)
+  have h := err_gap (Nat.zero_le N) ht
+  have h0 : err 0 = 0 := by simp [err,bill]
+  rw [h0,Nat.sub_zero] at h
+  unfold err at h
+  linarith [Nat.cast_nonneg (α := ℝ) N]
+
+theorem right_of_bills {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) (h : Bills b) : RightFree b := by
+  intro s hs
+  obtain ⟨a,ha,hq⟩ := exists_between (lt_min hs hb')
+  have ha' := hq.trans_le (min_le_right _ _)
+  obtain ⟨C,hC,hf⟩ := h a ha ha'
+  exact right_of_bill (hb.trans ha.le) ha'.le hC hf s (hq.trans_le (min_le_left _ _))
+
+theorem right_iff_power {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ Power b :=
+  ⟨power hb hb', fun h => right_of_bills hb hb' (bills_of_power hb h)⟩
+
+theorem right_iff_bills {b : ℝ} (hb : 1/2 ≤ b) (hb' : b < 1) :
+    RightFree b ↔ Bills b :=
+  ⟨fun h => bills_of_power hb (power hb hb' h),right_of_bills hb hb'⟩
+
+theorem RH_iff_power : RiemannHypothesis ↔ Power (1/2) :=
+  ⟨fun h => power le_rfl (by norm_num) (right_of_RH h),
+    fun h => RH_of_right ((right_iff_power le_rfl (by norm_num)).mpr h)⟩
+
+theorem W_iff_power : W ↔ Power (1/2) := W_iff_RH.trans RH_iff_power
+
+theorem W_iff_bills : W ↔ Bills (1/2) :=
+  W_iff_power.trans ⟨bills_of_power le_rfl, fun h =>
+    power le_rfl (by norm_num) (right_of_bills le_rfl (by norm_num) h)⟩
+
+#check W_iff_power
+#check W_iff_bills
+
+end PsiGate
+
+#print axioms PsiGate.bills_of_power
+#print axioms PsiGate.right_of_bills
+#print axioms PsiGate.right_iff_power
+#print axioms PsiGate.right_iff_bills
+#print axioms PsiGate.RH_iff_power
+#print axioms PsiGate.W_iff_power
+#print axioms PsiGate.W_iff_bills
 end RoundTwo
 end
