@@ -4708,7 +4708,6 @@ theorem series_fits {α : Type*} (z θ : α → ℝ)
     (h3.mul_left s)).add (h4.mul_left t)).add (h5.mul_left u)
   refine hasSum_le (fun n => ?_) (h0.mul_left 880) hr
   have hh := mul_le_mul_of_nonneg_right (h (θ n)) (hz n)
-  dsimp only
   linear_combination hh
 
 end FiveGate
