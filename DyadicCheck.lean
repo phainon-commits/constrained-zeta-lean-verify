@@ -9032,3 +9032,330 @@ end NewtonGate
 #print axioms NewtonGate.better_pass
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def rail (a : ℕ → ℝ) (t : ℝ) (N : ℕ) :=
+  ∑ n ∈ Finset.range N, a n * rise n t
+
+def fence (a : ℕ → ℝ) (t K : ℝ) (n : ℕ) :=
+  (K + rail a t (n+1))/(((n:ℝ)+t) * rise n t)
+
+def fracR (x t : ℝ) (n : ℕ) := rise n x / rise n t
+
+theorem rail_step (a : ℕ → ℝ) (t : ℝ) (n : ℕ) :
+    rail a t (n+1) = rail a t n + a n * rise n t := Finset.sum_range_succ _ _
+
+theorem fracR_pos {x t : ℝ} (hx : 0 < x) (ht : 0 < t) (n : ℕ) :
+    0 < fracR x t n := div_pos (rise_pos hx _) (rise_pos ht _)
+
+theorem fracR_step {x t : ℝ} (hx : 0 < x) (ht : 0 < t) (n : ℕ) :
+    fracR x t (n+1) = (1 - (t-x)/((n:ℝ)+t)) * fracR x t n := by
+  unfold fracR
+  have h := rise_ratio hx ht n
+  simp only [div_eq_mul_inv] at h ⊢
+  linarith
+
+theorem fracR_anti {x t : ℝ} (hx : 0 < x) (hxt : x < t) :
+    Antitone (fracR x t) := by
+  apply antitone_nat_of_succ_le
+  intro n
+  have ht := hx.trans hxt
+  rw [fracR_step hx ht]
+  have hr := sub_pos.mpr hxt
+  exact mul_le_of_le_one_left (fracR_pos hx ht n).le (sub_le_self _ (by positivity))
+
+theorem fracR_major {x t : ℝ} (hx : 0 < x) (hxt : x < t) (ht : t ≤ 1) (n : ℕ) :
+    fracR x t n ≤ rise n (1-(t-x)) := by
+  have hp := hx.trans hxt
+  have hr := sub_pos.mpr hxt
+  induction n with
+  | zero => simp [fracR,rise]
+  | succ n ih =>
+    have he : rise (n+1) (1-(t-x)) =
+        (1 - (t-x)/((n:ℝ)+1))*rise n (1-(t-x)) := by
+      rw [rise_step]
+      field_simp
+      ring
+    rw [fracR_step hx hp,he]
+    refine mul_le_mul ?_ ih (fracR_pos hx hp _).le ?_
+    · exact sub_le_sub_left (div_le_div_of_nonneg_left hr.le (by positivity) (by linarith)) _
+    exact sub_nonneg.mpr ((div_le_one (by positivity : 0 < (n:ℝ)+1)).mpr (by linarith))
+
+theorem fracR_limit {x t : ℝ} (hx : 0 < x) (hxt : x < t) (ht : t ≤ 1) :
+    Tendsto (fracR x t) atTop (𝓝 0) :=
+  squeeze_zero (fun n => (fracR_pos hx (hx.trans hxt) n).le)
+    (fracR_major hx hxt ht) (rise_vanish (by linarith) (by linarith))
+
+theorem fence_finite (a : ℕ → ℝ) (K : ℝ) {x t : ℝ}
+    (hx : 0 < x) (ht : 0 < t) (N : ℕ) :
+    rail (fence a t K) x N * (t-x) =
+      K + rail a x N - (K + rail a t N) * fracR x t N := by
+  induction N with
+  | zero => simp [rail,fracR,rise]
+  | succ n ih =>
+    have h0 := rise_pos ht n
+    rw [rail_step,add_mul,ih,rail_step a x,rail_step a t,fracR_step hx ht,
+      fence,rail_step a t,fracR]
+    field_simp
+    ring
+
+end NewtonGate
+
+#print axioms NewtonGate.rail_step
+#print axioms NewtonGate.fracR_pos
+#print axioms NewtonGate.fracR_step
+#print axioms NewtonGate.fracR_anti
+#print axioms NewtonGate.fracR_major
+#print axioms NewtonGate.fracR_limit
+#print axioms NewtonGate.fence_finite
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem rail_limit {a : ℕ → ℝ} {x t : ℝ} (hx : 0 < x) (hxt : x < t) (ht : t ≤ 1)
+    (hs : Summable (fun n => a n * rise n x)) :
+    Tendsto (fun N => rail a t N * fracR x t N) atTop (𝓝 0) := by
+  let f (N k : ℕ) := if k < N then a k * rise k t * fracR x t N else 0
+  have hp := hx.trans hxt
+  have hv (k : ℕ) : Tendsto (fun N => f N k) atTop (𝓝 ((fun _ : ℕ => (0:ℝ)) k)) := by
+    have h := (fracR_limit hx hxt ht).const_mul (a k * rise k t)
+    rw [mul_zero] at h
+    refine h.congr' ?_
+    filter_upwards [eventually_gt_atTop k] with N hN
+    simp [f,hN]
+  have hb : ∀ᶠ N in atTop, ∀ k, ‖f N k‖ ≤ ‖a k * rise k x‖ := by
+    filter_upwards with N
+    intro k
+    unfold f
+    split_ifs with h
+    · rw [norm_mul,Real.norm_eq_abs (fracR x t N), abs_of_pos (fracR_pos hx hp _)]
+      refine (mul_le_mul_of_nonneg_left (fracR_anti hx hxt h.le) (norm_nonneg _)).trans_eq ?_
+      rw [← abs_of_pos (fracR_pos hx hp k),← Real.norm_eq_abs,← norm_mul,fracR,
+        mul_assoc,mul_div_cancel₀ _ (rise_pos hp k).ne']
+    · rw [norm_zero]
+      exact norm_nonneg _
+  have hh := tendsto_tsum_of_dominated_convergence (g := fun _ => (0:ℝ)) hs.norm hv hb
+  rw [tsum_zero] at hh
+  refine hh.congr' ?_
+  filter_upwards with N
+  rw [tsum_eq_sum (s := Finset.range N), rail, Finset.sum_mul]
+  · exact Finset.sum_congr rfl fun k hk => if_pos (Finset.mem_range.mp hk)
+  · exact fun k hk => if_neg (mt Finset.mem_range.mpr hk)
+
+theorem fence_norm {a : ℕ → ℝ} (K : ℝ) {x t : ℝ} (hx : 0 < x) (hxt : x < t)
+    (hs : Summable (fun n => a n * rise n x)) :
+    Summable (fun n => ‖fence a t K n * rise n x‖) := by
+  let b := fun n => |a n|
+  let C := ∑' n, b n * rise n x
+  have hp := hx.trans hxt
+  have hsb : Summable (fun n => b n * rise n x) := by
+    refine hs.abs.congr fun n => ?_
+    rw [abs_mul,abs_of_pos (rise_pos hx n)]
+  refine summable_of_sum_range_le (c := (|K|+C)/(t-x)) (fun n => norm_nonneg _) ?_
+  intro N
+  calc
+    _ ≤ rail (fence b t |K|) x N := by
+      refine Finset.sum_le_sum fun n _ => ?_
+      rw [Real.norm_eq_abs,abs_mul,abs_of_pos (rise_pos hx n)]
+      refine mul_le_mul_of_nonneg_right ?_ (rise_pos hx n).le
+      have hv := rise_pos hp n
+      rw [fence,fence,abs_div,abs_of_pos (by positivity : 0 < ((n:ℝ)+t) * rise n t)]
+      apply div_le_div_of_nonneg_right _ (by positivity)
+      refine (abs_add_le _ _).trans (add_le_add le_rfl ?_)
+      unfold rail
+      refine (Finset.abs_sum_le_sum_abs _ _).trans_eq ?_
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [abs_mul,abs_of_pos (rise_pos hp i)]
+    _ ≤ (|K|+C)/(t-x) := by
+      rw [le_div_iff₀ (sub_pos.mpr hxt),fence_finite _ _ hx hp]
+      have hb : 0 ≤ rail b t N :=
+        Finset.sum_nonneg fun n _ => mul_nonneg (abs_nonneg _) (rise_pos hp _).le
+      refine (sub_le_self _ (mul_nonneg (add_nonneg (abs_nonneg _) hb)
+        (fracR_pos hx hp N).le)).trans (add_le_add le_rfl ?_)
+      exact hsb.sum_le_tsum _ (fun n _ => mul_nonneg (abs_nonneg _) (rise_pos hx n).le)
+
+theorem fence_sum {a : ℕ → ℝ} (K : ℝ) {x t c : ℝ} (hx : 0 < x) (hxt : x < t)
+    (ht : t ≤ 1) (hs : HasSum (fun n => a n * rise n x) c) :
+    HasSum (fun n => fence a t K n * rise n x) ((K+c)/(t-x)) := by
+  refine (hasSum_iff_tendsto_nat_of_summable_norm (fence_norm K hx hxt hs.summable)).mpr ?_
+  have h := ((fracR_limit hx hxt ht).const_mul K).add (rail_limit hx hxt ht hs.summable)
+  rw [mul_zero,add_zero] at h
+  have hh := ((hs.tendsto_sum_nat.const_add K).sub h).div_const (t-x)
+  rw [sub_zero] at hh
+  refine hh.congr' ?_
+  filter_upwards with N
+  rw [← add_mul]
+  exact (div_eq_iff (sub_pos.mpr hxt).ne').mpr (fence_finite a K hx (hx.trans hxt) N).symm
+
+end NewtonGate
+
+#print axioms NewtonGate.rail_limit
+#print axioms NewtonGate.fence_norm
+#print axioms NewtonGate.fence_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def shield (t d K : ℝ) := fence (fun n => d * level 0 n) t K
+
+theorem shield_sum {x t : ℝ} (ht : 1/2 ≤ t) (hu : t ≤ 3/4)
+    (d K : ℝ) (hx : 0 < x) (hy : x < 1/2) :
+    HasSum (fun n => shield t d K n * rise n x) ((K+d*startValue x)/(t-x)) := by
+  apply fence_sum K hx (by linarith) (by linarith)
+  have h := (level_sum hx hy 0).mul_left d
+  rw [pow_zero,div_one] at h
+  exact h.congr_fun fun n => (mul_assoc _ _ _).symm
+
+theorem shield_total {x t : ℝ} (ht : 1/2 ≤ t) (hu : t ≤ 3/4)
+    (d K : ℝ) (hx : 0 < x) (hy : x < 1/2) :
+    total (shield t d K) x =
+      ((K:ℂ) + d*(sheet x + block correction 2 x)) / ((t:ℂ)-x) := by
+  have h := Complex.hasSum_ofReal.mpr (shield_sum ht hu d K hx hy)
+  simp only [ofReal_mul, ← poly_real,ofReal_div,ofReal_sub,ofReal_add,base_real hy] at h
+  exact h.tsum_eq
+
+theorem shield_positive {t d K : ℝ} (ht : 1/2 ≤ t)
+    (h : ∀ᶠ n in atTop, 0 ≤ K + d * rail (level 0) t (n+1)) :
+    ∀ᶠ n in atTop, 0 ≤ shield t d K n := by
+  filter_upwards [h] with n hn
+  have hp : 0 < t := by linarith
+  have hr := rise_pos hp n
+  refine div_nonneg ?_ (by positivity)
+  simpa only [rail,Finset.mul_sum,mul_assoc] using hn
+
+theorem shield_complete {t d K : ℝ} (ht : 1/2 ≤ t) (hu : t ≤ 3/4)
+    (h : ∀ᶠ n in atTop, 0 ≤ K + d * rail (level 0) t (n+1))
+    (y : ℝ) (hy : 0 < y) (hy' : y < t) :
+    Summable (fun n => shield t d K n * rise n y) := by
+  rcases lt_or_ge y (1/2) with h1|h1
+  · exact (shield_sum ht hu d K hy h1).summable
+  obtain ⟨N,hN⟩ := eventually_atTop.mp (shield_positive ht h)
+  obtain ⟨c,hc,hc'⟩ := exists_between (by linarith : (t+1/4)/2 < 1/2)
+  obtain ⟨u,hu1,hu2⟩ := exists_between hc'
+  refine extend_sum hN (by linarith : 0 < c) hu1
+    (shield_sum ht hu d K (by linarith) hu2).summable
+    (G := fun z => ((K:ℂ) + d*(sheet z + block correction 2 z))/((t:ℂ)-z))
+    (r := t-c) ?_ ?_ (by linarith) (by linarith)
+  · intro z hz
+    have hv := (sheet_ball hc' (ball_subset_ball (by linarith : t-c ≤ c-1/4) hz)).1
+    have hn : (t:ℂ)-z ≠ 0 := by
+      rintro hh
+      rw [← sub_eq_zero.mp hh] at hz
+      rw [mem_ball,dist_eq_norm,← ofReal_sub,norm_real,Real.norm_eq_abs,
+          abs_of_pos (by linarith : 0 < t-c)] at hz
+      exact (lt_irrefl _ hz)
+    have hd := sheet_diff hv
+    have hb := block_diff correction 2
+    apply DifferentiableAt.differentiableWithinAt
+    fun_prop
+  filter_upwards [lt_mem_nhds (by linarith : 0 < c), gt_mem_nhds hc'] with x hx hx'
+  exact shield_total ht hu d K hx hx'
+
+end NewtonGate
+
+#print axioms NewtonGate.shield_sum
+#print axioms NewtonGate.shield_total
+#print axioms NewtonGate.shield_positive
+#print axioms NewtonGate.shield_complete
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem shield_identity {t d K : ℝ} (ht : 1/2 ≤ t) (hu : t ≤ 3/4) (hd : d ≠ 0)
+    (h : ∀ᶠ n in atTop, 0 ≤ K + d * rail (level 0) t (n+1))
+    {z : ℂ} (hz : z.re < t) :
+    target z * Complex.exp ((((t:ℂ)-z)*total (shield t d K) z-K)/d -
+      block correction 2 z) = 1 := by
+  let U := {w : ℂ | w.re < t}
+  let f := fun w : ℂ => target w * Complex.exp
+    ((((t:ℂ)-w)*total (shield t d K) w-K)/d - block correction 2 w)
+  have hU : IsOpen U := isOpen_lt continuous_re continuous_const
+  have hg : AnalyticOnNhd ℂ target U :=
+    DifferentiableOn.analyticOnNhd
+      (fun _ hw => (target_diff (lt_of_lt_of_le hw hu)).differentiableWithinAt) hU
+  have ha : AnalyticOnNhd ℂ (total (shield t d K)) U :=
+    total_analytic (by linarith) (shield_complete ht hu h)
+  have hf : AnalyticOnNhd ℂ f U := by
+    intro w hw
+    have ha' := ha w hw
+    have hb := (block_diff correction 2).analyticAt w
+    have hv : AnalyticAt ℂ (fun z : ℂ => (t:ℂ)-z) w :=
+      analyticAt_const.sub analyticAt_id
+    exact (hg w hw).mul (((((hv.mul ha').sub analyticAt_const).div_const (c := (d:ℂ))).sub hb).cexp)
+  have hm : ((1/4:ℝ):ℂ) ∈ U := by
+    change (((1/4:ℝ):ℂ)).re < t
+    rw [ofReal_re]
+    linarith
+  refine hf.eqOn_of_preconnected_of_eventuallyEq
+    (g := fun _ => 1) analyticOnNhd_const (convex_halfSpace_re_lt _).isPreconnected
+    hm (near_real (hf _ hm) analyticAt_const ?_) (show z ∈ U from hz)
+  filter_upwards [lt_mem_nhds (by norm_num : (0:ℝ) < 1/4),
+    gt_mem_nhds (by norm_num : (1/4:ℝ) < 1/2)] with x hx hx'
+  have hn : (t:ℂ)-x ≠ 0 := by
+    rw [← ofReal_sub, ofReal_ne_zero]
+    linarith
+  unfold f
+  rw [shield_total ht hu d K hx hx',mul_div_cancel₀ _ hn,add_sub_cancel_left,
+    mul_div_cancel_left₀ _ (ofReal_ne_zero.mpr hd),add_sub_cancel_right,
+    sheet_real hx',target_real hx']
+
+theorem band_of_rail {t d K : ℝ} (ht : 1/2 ≤ t) (hu : t ≤ 3/4) (hd : d ≠ 0)
+    (h : ∀ᶠ n in atTop, 0 ≤ K + d * rail (level 0) t (n+1))
+    {s : ℂ} (hs : 2-2*t < s.re) : riemannZeta s ≠ 0 := by
+  intro h0
+  have h1 : s ≠ 1 := by
+    rintro rfl
+    exact riemannZeta_ne_zero_of_one_le_re (by simp) h0
+  have hz : (1-s/2).re < t := by rw [sub_re, one_re, div_ofNat_re]; linarith
+  have hh := shield_identity ht hu hd h hz
+  rw [target, show point (1-s/2) = s by unfold point; ring,
+    regularZeta_eq (ne_zero_of_re_pos (by linarith)) h1, h0] at hh
+  simp at hh
+
+theorem RH_of_rail {d K : ℝ} (hd : d ≠ 0)
+    (h : ∀ᶠ n in atTop, 0 ≤ K + d * rail (level 0) (3/4) (n+1)) :
+    RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs
+  exact band_of_rail (by norm_num) le_rfl hd h (by linarith)
+
+theorem W_of_rail {d K : ℝ} (hd : d ≠ 0)
+    (h : ∀ᶠ n in atTop, 0 ≤ K + d * rail (level 0) (3/4) (n+1)) : W :=
+  W_of_RH (RH_of_rail hd h)
+
+#check band_of_rail
+#check RH_of_rail
+#check W_of_rail
+
+end NewtonGate
+
+#print axioms NewtonGate.shield_identity
+#print axioms NewtonGate.band_of_rail
+#print axioms NewtonGate.RH_of_rail
+#print axioms NewtonGate.W_of_rail
+end RoundTwo
+end
