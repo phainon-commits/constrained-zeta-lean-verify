@@ -7824,6 +7824,7 @@ theorem unsigned_mild (d : ℕ → ℕ) :
   unfold held
   filter_upwards with i z hz
   rw [mem_closedBall,dist_zero_right] at hz
+  unfold unsigned block
   calc
     _ ≤ ∑ _j ∈ Finset.range (wall d i), C := by
       refine (norm_sum_le _ _).trans (sum_le_sum fun j _ => ?_)
