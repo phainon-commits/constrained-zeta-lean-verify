@@ -57,6 +57,7 @@ import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.Complex.RealDeriv
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
+import Mathlib.Data.Nat.Find
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -12674,5 +12675,273 @@ end StairGate
 #print axioms StairGate.selected_iff_RH
 #print axioms StairGate.W_iff_positive
 #print axioms StairGate.W_iff_selected
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace MatchGate
+
+def seen (f : ℕ → ℤ) (s : ℤ) (k : ℕ) :=
+  ((Icc 1 k).filter fun n => f n = s).card
+
+theorem seen_mono (f : ℕ → ℤ) (s : ℤ) : Monotone (seen f s) := by
+  intro a b hab
+  exact card_le_card (filter_subset_filter _ (Icc_subset_Icc le_rfl hab))
+
+theorem seen_bound (f : ℕ → ℤ) (s : ℤ) (k : ℕ) : seen f s k ≤ k := by
+  unfold seen
+  refine (card_le_card (filter_subset _ _)).trans ?_
+  rw [Nat.card_Icc]
+  omega
+
+theorem hit (f : ℕ → ℤ) (s : ℤ) (N j : ℕ) :
+    ∃ k : ℕ, N ≤ k ∨ j < seen f s k :=
+  ⟨N,Or.inl le_rfl⟩
+
+def place (f : ℕ → ℤ) (s : ℤ) (N j : ℕ) := Nat.find (hit f s N j)
+
+theorem place_le (f : ℕ → ℤ) (s : ℤ) (N j : ℕ) : place f s N j ≤ N :=
+  Nat.find_min' (hit f s N j) (Or.inl le_rfl)
+
+theorem place_iff (f : ℕ → ℤ) (s : ℤ) (j : ℕ) {N k : ℕ} (hk : k < N) :
+    place f s N j ≤ k ↔ j < seen f s k := by
+  unfold place
+  constructor
+  · intro h
+    rcases Nat.find_spec (hit f s N j) with hN | hj
+    · omega
+    exact lt_of_lt_of_le hj (seen_mono f s h)
+  · exact fun h => Nat.find_min' (hit f s N j) (Or.inr h)
+
+theorem place_pos (f : ℕ → ℤ) (s : ℤ) (j : ℕ) {N : ℕ} (hn : 1 ≤ N) :
+    1 ≤ place f s N j := by
+  by_contra! h
+  have ht := (place_iff f s j (show 0 < N from hn)).mp (by omega)
+  have hz := seen_bound f s 0
+  omega
+
+end MatchGate
+
+#print axioms MatchGate.seen_mono
+#print axioms MatchGate.seen_bound
+#print axioms MatchGate.hit
+#print axioms MatchGate.place_le
+#print axioms MatchGate.place_iff
+#print axioms MatchGate.place_pos
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace MatchGate
+
+def travel (f : ℕ → ℤ) (N : ℕ) (p : ℕ → ℕ) : ℝ :=
+  ∑ j ∈ range N, (↑(place f (-1) N (p j) - place f 1 N j) : ℝ)
+
+def across (N a b : ℕ) (p : ℕ → ℕ) : ℝ :=
+  ∑ j ∈ range N, if b ≤ p j ∧ j < a then (1:ℝ) else 0
+
+theorem interval_sum {a b N : ℕ} (ha : 1 ≤ a) (hb : b ≤ N) :
+    (∑ k ∈ Icc 1 (N-1), if a ≤ k ∧ k < b then (1:ℝ) else 0) =
+      (↑(b-a):ℝ) := by
+  have he : (Icc 1 (N-1)).filter (fun k => a ≤ k ∧ k < b) = Ico a b := by
+    ext k
+    rw [mem_filter,mem_Icc,mem_Ico]
+    omega
+  rw [sum_boole,he,Nat.card_Ico]
+
+theorem travel_cut (f : ℕ → ℤ) {N : ℕ} (hn : 1 ≤ N) (p : ℕ → ℕ) :
+    travel f N p =
+      ∑ k ∈ Icc 1 (N-1), across N (seen f 1 k) (seen f (-1) k) p := by
+  unfold travel across
+  rw [sum_comm (s := Icc 1 (N-1))]
+  refine sum_congr rfl fun j _ => ?_
+  rw [← interval_sum (place_pos f 1 j hn) (place_le f (-1) N (p j))]
+  refine sum_congr rfl fun k hk => ?_
+  have hk' : k < N := by have := (mem_Icc.mp hk).2; omega
+  have he : k < place f (-1) N (p j) ↔ seen f (-1) k ≤ p j := by
+    rw [← not_le,place_iff f (-1) (p j) hk',not_lt]
+  simp only [place_iff f 1 j hk', he, and_comm]
+
+theorem across_id {N a : ℕ} (ha : a ≤ N) (b : ℕ) :
+    across N a b id = (↑(a-b):ℝ) := by
+  have he : (range N).filter (fun j => b ≤ id j ∧ j < a) = Ico b a := by
+    ext j
+    rw [mem_filter,mem_range,mem_Ico,id_eq]
+    omega
+  rw [across,sum_boole,he,Nat.card_Ico]
+
+end MatchGate
+
+#print axioms MatchGate.interval_sum
+#print axioms MatchGate.travel_cut
+#print axioms MatchGate.across_id
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace MatchGate
+
+def reorder (N : ℕ) (p : ℕ → ℕ) : Prop :=
+  Set.BijOn p (↑(range N)) (↑(range N))
+
+theorem reorder_id (N : ℕ) : reorder N id :=
+  Set.bijOn_id _
+
+theorem reorder_sum {N : ℕ} {p : ℕ → ℕ} (h : reorder N p) (g : ℕ → ℝ) :
+    (∑ i ∈ range N, g (p i)) = ∑ i ∈ range N, g i := by
+  refine sum_bij (fun i _ => p i) (fun i hi => h.1 hi) ?_ ?_ (fun _ _ => rfl)
+  · intro i hi j hj he
+    exact h.2.1 hi hj he
+  · intro j hj
+    exact h.2.2 hj
+
+theorem below_sum {N a : ℕ} (ha : a ≤ N) :
+    (∑ i ∈ range N, if i < a then (1:ℝ) else 0) = a := by
+  have he : (range N).filter (fun i => i < a) = range a := by
+    ext i
+    rw [mem_filter,mem_range,mem_range]
+    omega
+  rw [sum_boole,he,card_range]
+
+theorem across_min {N a b : ℕ} (ha : a ≤ N) (hb : b ≤ N)
+    {p : ℕ → ℕ} (hp : reorder N p) : across N a b id ≤ across N a b p := by
+  have ht : (a:ℝ) - b ≤ across N a b p := by
+    rw [← below_sum ha,← below_sum hb,
+      ← reorder_sum hp (fun i => if i < b then (1:ℝ) else 0),← sum_sub_distrib,across]
+    refine sum_le_sum fun i _ => ?_
+    by_cases hj : p i < b
+    · by_cases hi : i < a <;> simp [hi,hj,not_le.mpr hj]
+    · by_cases hi : i < a <;> simp [hi,hj,le_of_not_gt hj]
+  rw [across_id ha]
+  rcases le_total b a with h|h
+  · rwa [Nat.cast_sub h]
+  · rw [Nat.sub_eq_zero_of_le h,Nat.cast_zero]
+    unfold across
+    exact sum_nonneg fun i _ => by split <;> norm_num
+
+theorem travel_min (f : ℕ → ℤ) {N : ℕ} (hn : 1 ≤ N) {p : ℕ → ℕ}
+    (hp : reorder N p) : travel f N id ≤ travel f N p := by
+  rw [travel_cut f hn, travel_cut f hn]
+  refine sum_le_sum fun k hk => ?_
+  have ht : k ≤ N := le_trans (mem_Icc.mp hk).2 (Nat.sub_le N 1)
+  exact across_min ((seen_bound _ _ _).trans ht) ((seen_bound _ _ _).trans ht) hp
+
+end MatchGate
+
+#print axioms MatchGate.reorder_id
+#print axioms MatchGate.reorder_sum
+#print axioms MatchGate.below_sum
+#print axioms MatchGate.across_min
+#print axioms MatchGate.travel_min
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace MatchGate
+
+theorem counts_mu (k : ℕ) :
+    (seen (fun n => μ n) 1 k:ℝ) - seen (fun n => μ n) (-1) k = sampleM k := by
+  have he : Icc 1 k = Ico 1 (k+1) := by ext i; rw [mem_Icc,mem_Ico]; omega
+  have hm : sampleM k = ∑ n ∈ Icc 1 k, (μ n:ℝ) := by
+    rw [sampleM,mertens,Int.cast_sum,he,sum_Ico_eq_sub _ (by omega : 1 ≤ k+1),sum_range_one]
+    simp
+  rw [hm,seen,seen,natCast_card_filter,natCast_card_filter,← sum_sub_distrib]
+  refine sum_congr rfl fun n _ => ?_
+  rcases moebius_eq_or n with h|h|h <;> norm_num [h]
+
+theorem twice {a b : ℕ} :
+    |(a:ℝ)-b| + ((a:ℝ)-b) = 2*(↑(a-b):ℝ) := by
+  rcases le_total b a with h|h
+  · rw [abs_of_nonneg (sub_nonneg.mpr (Nat.cast_le.mpr h)),Nat.cast_sub h]
+    ring
+  · rw [abs_of_nonpos (sub_nonpos.mpr (Nat.cast_le.mpr h)),Nat.sub_eq_zero_of_le h]
+    simp
+
+theorem cost_mu {N : ℕ} (hn : 1 ≤ N) :
+    travel (fun n => μ n) N id = (N:ℝ)*StairGate.payoff N (StairGate.choosePath N) := by
+  have he : side 1 N = 2*travel (fun n => μ n) N id := by
+    rw [travel_cut _ hn,side,mul_sum]
+    refine sum_congr rfl fun k hk => ?_
+    have ht : k ≤ N := le_trans (mem_Icc.mp hk).2 (Nat.sub_le N 1)
+    rw [one_mul,← counts_mu,across_id ((seen_bound _ _ _).trans ht)]
+    exact twice
+  linarith only [he,StairGate.earned hn]
+
+end MatchGate
+
+#print axioms MatchGate.counts_mu
+#print axioms MatchGate.twice
+#print axioms MatchGate.cost_mu
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace MatchGate
+
+def cheap (f : ℕ → ℤ) : Prop :=
+  ∀ a : ℝ, 1/2 < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ p : ℕ → ℕ, reorder N p ∧ travel f N p ≤ (N:ℝ)^(a+1)
+
+theorem cheap_iff_selected : cheap (fun n => μ n) ↔ StairGate.selectedTest := by
+  constructor
+  · intro h a ha L
+    obtain ⟨N,hN,p,hp,ht⟩ := h a ha (max 1 L)
+    have hn : 1 ≤ N := (le_max_left _ _).trans hN
+    have hpos : (0:ℝ) < N := Nat.cast_pos.mpr hn
+    refine ⟨N,(le_max_right _ _).trans hN,?_⟩
+    have hh := (travel_min _ hn hp).trans ht
+    rw [cost_mu hn,Real.rpow_add_one hpos.ne',mul_comm _ (N:ℝ)] at hh
+    exact le_of_mul_le_mul_left hh hpos
+  · intro h a ha L
+    obtain ⟨N,hN,ht⟩ := h a ha (max 1 L)
+    have hn : 1 ≤ N := (le_max_left _ _).trans hN
+    have hpos : (0:ℝ) < N := Nat.cast_pos.mpr hn
+    refine ⟨N,(le_max_right _ _).trans hN,id,reorder_id N,?_⟩
+    rw [cost_mu hn,Real.rpow_add_one hpos.ne',mul_comm _ (N:ℝ)]
+    exact mul_le_mul_of_nonneg_left ht hpos.le
+
+theorem cheap_iff_RH : cheap (fun n => μ n) ↔ RiemannHypothesis :=
+  cheap_iff_selected.trans StairGate.selected_iff_RH
+
+theorem W_iff_cheap : W ↔ cheap (fun n => μ n) :=
+  W_iff_RH.trans cheap_iff_RH.symm
+
+#check place
+#check travel
+#check travel_min
+#check cheap
+#check cheap_iff_RH
+#check W_iff_cheap
+
+end MatchGate
+
+#print axioms MatchGate.cheap_iff_selected
+#print axioms MatchGate.cheap_iff_RH
+#print axioms MatchGate.W_iff_cheap
 end RoundTwo
 end
