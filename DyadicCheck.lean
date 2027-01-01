@@ -5033,7 +5033,7 @@ theorem even_value (j : ℕ) :
     apply (eq_div_iff (by norm_num : (2:ℝ) ≠ 0)).mpr
     rw [← pow_succ, Nat.sub_add_cancel (by omega : 1 ≤ 2*(j+1))]
   rw [he, mul_pow]
-  simp only [div_eq_mul_inv, mul_inv]
+  simp only [Nat.succ_eq_add_one, div_eq_mul_inv, mul_inv]
   ring
 
 theorem sample_eq (j : ℕ) :
