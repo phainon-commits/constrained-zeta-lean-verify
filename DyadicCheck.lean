@@ -22290,7 +22290,7 @@ open DyadicCheck Finset Real Filter ArithmeticFunction
 namespace FlipGate
 
 theorem affordable_cost {m h n : ℕ} {c K : ℝ} (hm : 1 ≤ m)
-    (hk : 0 < K) (hk' : K ≤ m) (hc : (m:ℝ)+1 ≤ c*(3*m))
+    (hk' : K ≤ m) (hc : (m:ℝ)+1 ≤ c*(3*m))
     (hcost : (m*2*h*n)^(3*m) ≤ (2^h)^(m+1)) :
     K*2*h*n ≤ ((2:ℝ)^h)^c := by
   refine le_trans (b := (m:ℝ)*2*h*n) (by gcongr) ?_
@@ -22316,7 +22316,7 @@ theorem cheap_of_affordable (hw : Affordable) : Cheap := by
   obtain ⟨H,hH⟩ := hw m hm'
   filter_upwards [eventually_ge_atTop H] with h hh
   obtain ⟨S,hs,ht⟩ := hH h hh
-  exact ⟨S,hs,affordable_cost hm' hk hk'.le (by linarith) ht⟩
+  exact ⟨S,hs,affordable_cost hm' hk'.le (by linarith) ht⟩
 
 theorem col_power {a K : ℝ} (ha : 0 ≤ a) (hK : 0 < K)
     (ht : ∀ n : ℕ, |partialL n| ≤ K*((n:ℝ)+1)^a)
@@ -22488,5 +22488,382 @@ end FlipGate
 #print axioms FlipGate.W_of_cheap
 #print axioms FlipGate.W_of_affordable
 #print axioms FlipGate.RH_of_affordable
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction RawGate ShortGate
+
+namespace BiasGate
+
+def e2 (t : ℝ) := t^3/3+t^2/2+t/6
+def e4 (t : ℝ) := t^5/5+t^4/2+t^3/3-t/30
+def e6 (t : ℝ) := t^7/7+t^6/2+t^5/2-t^3/6+t/42
+def e8 (t : ℝ) := t^9/9+t^8/2+2*t^7/3-7*t^5/15+2*t^3/9-t/30
+
+def poly (x t : ℝ) :=
+  630 * (-(x^8)*t+8*x^6*e2 t-18*x^4*e4 t+16*x^2*e6 t-5*e8 t)
+
+theorem square_step {x t : ℝ} (hx : 0 < x) (ht : (t+1)^2 ≤ x^2) :
+    poly x t + 630*x^8*shape ((t+1)^2/x^2) = poly x (t+1) := by
+  rw [shape,if_pos ((div_le_one (by positivity : 0 < x^2)).mpr ht)]
+  unfold poly e2 e4 e6 e8
+  field_simp
+  ring
+
+theorem square_sum {x : ℝ} (hx : 0 < x) (n : ℕ) (hn : (n:ℝ) ≤ x) :
+    630*x^8 * ∑ i ∈ Icc 1 n, shape ((i:ℝ)^2/x^2) = poly x n := by
+  induction n with
+  | zero => simp [poly,e2,e4,e6,e8]
+  | succ n ih =>
+    rw [Nat.cast_succ] at hn
+    rw [sum_Icc_succ_top (Nat.succ_pos n),mul_add,ih (by linarith),Nat.cast_succ]
+    exact square_step hx (by gcongr)
+
+theorem exact_bias {m : ℕ} (hm : 0 < m) :
+    630*(m:ℝ)^8 * bias (m^2) =
+      -128*(m:ℝ)^9 + 315*(m:ℝ)^8 + 168*(m:ℝ)^5 - 460*(m:ℝ)^3 + 105*m := by
+  have hp : 1 ≤ m^2 := by exact (show 0 < m^2 by positivity)
+  have ht (k : ℕ) (hk : k ∉ Icc 1 m) : lifted shape 1 (m^2) (k*k) = 0 := by
+    by_cases h0 : k = 0
+    · simp [h0,lifted]
+    have hl : m < k := by rw [mem_Icc] at hk; omega
+    apply lifted_zero shape_stop (by decide : 1 ≤ 1) hp
+    rw [sq]
+    nlinarith
+  have he : bias (m^2) = ∑ k ∈ Icc 1 m, shape ((k:ℝ)^2/(m:ℝ)^2) := by
+    rw [bias,tsum_eq_sum ht]
+    refine sum_congr rfl fun k hk => ?_
+    have hh : k*k ≠ 0 := (Nat.mul_pos (mem_Icc.mp hk).1 (mem_Icc.mp hk).1).ne'
+    rw [lifted,if_neg hh,one_mul,Nat.cast_pow,Nat.cast_mul,← sq]
+  rw [he,square_sum (Nat.cast_pos.mpr hm) m le_rfl]
+  unfold poly e2 e4 e6 e8
+  ring
+
+end BiasGate
+
+#print axioms BiasGate.square_step
+#print axioms BiasGate.square_sum
+#print axioms BiasGate.exact_bias
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction RawGate ShortGate
+
+namespace BiasGate
+
+def linearPoly (x t : ℝ) :=
+  6 * (-(x^4)*t+8*x^3*(t*(t+1)/2)-18*x^2*e2 t+16*x*(t*(t+1)/2)^2-5*e4 t)
+
+theorem line_step {x t : ℝ} (hx : 0 < x) (ht : t+1 ≤ x) :
+    linearPoly x t + 6*x^4*shape ((t+1)*(1/x)) = linearPoly x (t+1) := by
+  have hh : (t+1)*(1/x) ≤ 1 := by
+    rw [← mul_div_assoc,mul_one,div_le_one hx]
+    exact ht
+  rw [shape,if_pos hh]
+  unfold linearPoly e2 e4
+  field_simp
+  ring
+
+theorem line_sum {x : ℝ} (hx : 0 < x) (n : ℕ) (hn : (n:ℝ) ≤ x) :
+    6*x^4 * shapeSum n (1/x) = linearPoly x n := by
+  induction n with
+  | zero => simp [shapeSum,linearPoly,e2,e4]
+  | succ n ih =>
+    rw [Nat.cast_succ] at hn
+    rw [shapeSum,sum_Icc_succ_top (Nat.succ_pos n),mul_add,← shapeSum,
+      ih (by linarith),Nat.cast_succ]
+    exact line_step hx hn
+
+theorem weight_sum {N : ℕ} (hN : 1 ≤ N) :
+    ∑ n ∈ Icc 1 (N-1), shapeW N n = shapeSum N (1/(N:ℝ)) := by
+  have hu (m : ℕ) :
+      ∑ n ∈ Icc 1 m, shapeW N n =
+        shapeSum N (1/(N:ℝ))-shapeSum N (↑(m+1:ℕ)/(N:ℝ)) := by
+    induction m with
+    | zero => simp
+    | succ m ih =>
+      rw [sum_Icc_succ_top (Nat.succ_pos m),ih,shapeW]
+      ring
+  rw [hu,Nat.sub_add_cancel hN,shape_end hN,sub_zero]
+
+theorem weight_total {N : ℕ} (hN : 1 ≤ N) :
+    6*(N:ℝ)^3 * ∑ n ∈ Icc 1 (N-1), shapeW N n =
+                  3*(N:ℝ)^3-4*(N:ℝ)^2+1 := by
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr hN
+  rw [weight_sum hN]
+  apply mul_left_cancel₀ hp.ne'
+  have h := line_sum hp N le_rfl
+  unfold linearPoly e2 e4 at h
+  linear_combination h
+
+theorem weight_half {N : ℕ} (hN : 1 ≤ N) :
+    ∑ n ∈ Icc 1 (N-1), shapeW N n ≤ 1/2 := by
+  have hp : (1:ℝ) ≤ N := by exact_mod_cast hN
+  apply le_of_mul_le_mul_left _ (show 0 < 6*(N:ℝ)^3 by positivity)
+  rw [weight_total hN]
+  nlinarith
+
+end BiasGate
+
+#print axioms BiasGate.line_step
+#print axioms BiasGate.line_sum
+#print axioms BiasGate.weight_sum
+#print axioms BiasGate.weight_total
+#print axioms BiasGate.weight_half
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction RawGate ShortGate
+
+namespace BiasGate
+
+def debt (c : ℝ) (N : ℕ) :=
+  ∑ i ∈ Icc 1 (N-1), max (-partialL i - c) 0
+
+theorem neg_main {m : ℕ} (hm : 1024 ≤ m) :
+    bias (m^2) ≤ -(101/500)*(m:ℝ) := by
+  have he : (1024:ℝ) ≤ m := by exact_mod_cast hm
+  have hp : (1:ℝ) ≤ m := by linarith
+  apply le_of_mul_le_mul_left _ (show 0 < 630*(m:ℝ)^8 by positivity)
+  rw [exact_bias (by omega : 0 < m)]
+  have h1 : (m:ℝ)^5 ≤ (m:ℝ)^8 := pow_le_pow_right₀ hp (by decide)
+  have h2 : (m:ℝ) ≤ (m:ℝ)^8 := by
+    simpa only [pow_one] using pow_le_pow_right₀ hp (show 1 ≤ 8 by decide)
+  have h3 := mul_le_mul_of_nonneg_right he (show 0 ≤ (m:ℝ)^8 by positivity)
+  linarith only [h1,h2,h3,show 0 ≤ (m:ℝ)^3 by positivity,show 0 ≤ (m:ℝ)^8 by positivity]
+
+theorem debt_lower {N : ℕ} (hN : 1 ≤ N) {c : ℝ} (hc : 0 ≤ c) :
+    (N:ℝ)*(-bias N) ≤ 4*debt c N+(N:ℝ)*c/2 := by
+  have hw := mul_le_mul_of_nonneg_left (weight_half hN)
+    (show 0 ≤ (N:ℝ)*c by positivity)
+  have he : (N:ℝ)*(-bias N) ≤
+      4*debt c N + (N:ℝ)*c*(∑ i ∈ Icc 1 (N-1), shapeW N i) := by
+    rw [← bias_parts hN,debt,← sum_neg_distrib,mul_sum,mul_sum,mul_sum,← sum_add_distrib]
+    refine sum_le_sum fun i hi => ?_
+    obtain ⟨hl,hu⟩ := mem_Icc.mp hi
+    obtain ⟨ha,hb,_⟩ := shape_weight hl (by omega : i < N)
+    have hh := (mul_le_mul_of_nonneg_left (le_max_left (-partialL i-c) 0) ha).trans
+      (mul_le_mul_of_nonneg_right hb (le_max_right (-partialL i-c) 0))
+    linarith only [hh]
+  linarith only [hw,he]
+
+theorem square_debt {m : ℕ} (hm : 1024 ≤ m) :
+    (m:ℝ)^3/2000 ≤ debt (2*(m:ℝ)/5) (m^2) := by
+  have hp : 0 < m := by omega
+  have hn : 1 ≤ m^2 := by exact (show 0 < m^2 by positivity)
+  have hh := debt_lower hn (by positivity : 0 ≤ 2*(m:ℝ)/5)
+  rw [Nat.cast_pow] at hh
+  linarith only [hh, mul_le_mul_of_nonneg_left (neg_main hm) (sq_nonneg (m:ℝ))]
+
+#check square_debt
+
+end BiasGate
+
+#print axioms BiasGate.neg_main
+#print axioms BiasGate.debt_lower
+#print axioms BiasGate.square_debt
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction RawGate ShortGate
+
+namespace BiasGate
+
+def events (m : ℕ) :=
+  (Icc 1 (m^2-1)).filter fun i => 2*(m:ℝ)/5 < -partialL i
+
+def Rare (d : ℝ) : Prop :=
+  ∀ M : ℕ, ∃ m : ℕ, M ≤ m ∧ (↑(events m).card:ℝ) ≤ ((↑(m^2:ℕ):ℝ))^(1-d)
+
+theorem sum_debt (m : ℕ) :
+    debt (2*(m:ℝ)/5) (m^2) = ∑ i ∈ events m, (-partialL i - 2*(m:ℝ)/5) := by
+  unfold events debt
+  rw [sum_filter]
+  refine sum_congr rfl fun i _ => ?_
+  split_ifs with he
+  · exact max_eq_left (by linarith)
+  exact max_eq_right (by linarith)
+
+theorem debt_count {d p K : ℝ} (hp : 0 ≤ p) (hk : 0 < K)
+    (ht : ∀ i : ℕ, |partialL i| ≤ K*((i:ℝ)+1)^p)
+    {m : ℕ} (hm : 1 ≤ m)
+    (hr : (↑(events m).card:ℝ) ≤ ((↑(m^2:ℕ):ℝ))^(1-d)) :
+    debt (2*(m:ℝ)/5) (m^2) ≤ K*(↑(m^2:ℕ):ℝ)^(p-d+1) := by
+  have h1 : 0 < (↑(m^2:ℕ):ℝ) := by positivity
+  rw [sum_debt]
+  calc
+    _ ≤ ∑ _i ∈ events m, K*(↑(m^2:ℕ):ℝ)^p := by
+      refine sum_le_sum fun i hi => ?_
+      have hl := (mem_Icc.mp (mem_filter.mp hi).1).2
+      have h0 : 0 < m^2 := by positivity
+      have hu : (i:ℝ)+1 ≤ (↑(m^2:ℕ):ℝ) := by exact_mod_cast (show i+1 ≤ m^2 by omega)
+      exact (le_trans (by linarith [Nat.cast_nonneg (α := ℝ) m] :
+        -partialL i-2*(m:ℝ)/5 ≤ -partialL i) (neg_le_abs _)).trans
+        ((ht i).trans (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (by positivity) hu hp) hk.le))
+    _ ≤ (↑(m^2:ℕ):ℝ)^(1-d)*(K*(↑(m^2:ℕ):ℝ)^p) := by
+      rw [sum_const,nsmul_eq_mul]
+      exact mul_le_mul_of_nonneg_right hr (by positivity)
+    _ = _ := by
+      rw [mul_left_comm,← Real.rpow_add h1,show 1-d+p = p-d+1 by ring]
+
+theorem debt_budget (m : ℕ) :
+    budget (-1) (m^2) ≤ 2*debt (2*(m:ℝ)/5) (m^2) + (m:ℝ)^3 := by
+  have he : ∑ _i ∈ Icc 1 (m^2-1), (m:ℝ) ≤ (m:ℝ)^3 := by
+    rw [sum_const,nsmul_eq_mul,show (m:ℝ)^3=(m:ℝ)^2*m by ring]
+    apply mul_le_mul_of_nonneg_right _ (by positivity)
+    rw [Nat.card_Icc]
+    exact_mod_cast (show m^2-1+1-1 ≤ m^2 by omega)
+  refine le_trans ?_ (add_le_add (le_refl _) he)
+  rw [budget,debt,mul_sum,← sum_add_distrib]
+  refine sum_le_sum fun i _ => ?_
+  have hp := Nat.cast_nonneg (α := ℝ) m
+  have h1 := le_max_left (-partialL i - 2*(m:ℝ)/5) 0
+  have h2 := le_max_right (-partialL i - 2*(m:ℝ)/5) 0
+  rcases le_total 0 (partialL i) with hi|hi
+  · rw [abs_of_nonneg hi]
+    linarith
+  rw [abs_of_nonpos hi]
+  linarith
+
+end BiasGate
+
+#print axioms BiasGate.sum_debt
+#print axioms BiasGate.debt_count
+#print axioms BiasGate.debt_budget
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction RawGate ShortGate
+
+namespace BiasGate
+
+theorem cube (m : ℕ) :
+    (m:ℝ)^3 = (↑(m^2:ℕ):ℝ)^((1:ℝ)/2+1) := by
+  rw [Nat.cast_pow,Real.rpow_add_of_nonneg (by positivity) (by norm_num) (by norm_num),
+      Real.rpow_one,← Real.sqrt_eq_rpow, Real.sqrt_sq (Nat.cast_nonneg _)]
+  ring
+
+theorem rare_pays {d b : ℝ} (hd : 0 < d) (hb : 1/2 ≤ b)
+    (hp : PrefixPower (fun i => liouville i) b) (hr : Rare d) :
+    ∃ K : ℝ, 0 < K ∧ ∀ L : ℕ, ∃ m : ℕ, L ≤ m ∧
+      debt (2*(m:ℝ)/5) (m^2) ≤ K*(↑(m^2:ℕ):ℝ)^(b-d/2+1) := by
+  obtain ⟨K,hK,hf⟩ := hp (b+d/2) (by linarith)
+  have ht (i : ℕ) : |partialL i| ≤ K*((i:ℝ)+1)^(b+d/2) := by
+    rw [partialL_range]
+    exact hf i
+  refine ⟨K,hK, fun L => ?_⟩
+  obtain ⟨m,hm,hh⟩ := hr (max 1 L)
+  refine ⟨m,by omega,?_⟩
+  rw [show b-d/2+1=b+d/2-d+1 by ring]
+  exact debt_count (by linarith : 0 ≤ b+d/2) hK ht (by omega) hh
+
+theorem rare_step {d b : ℝ} (hd : 0 < d) (hb : 1/2 ≤ b)
+    (hp : PrefixPower (fun i => liouville i) b) (hr : Rare d) :
+    RightFree (max (1/2) (b-d/2)) := by
+  let c := max (1/2) (b-d/2)
+  have hc : 1/2 ≤ c := le_max_left _ _
+  have hc' : b-d/2 ≤ c := le_max_right _ _
+  obtain ⟨K,hK,h⟩ := rare_pays hd hb hp hr
+  apply right_of_sparseL hc
+  intro a ha L
+  change c < a at ha
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr ha)).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (ht.eventually (eventually_ge_atTop (2*K+1)))
+  obtain ⟨m,hm,hh⟩ := h (L+M+1)
+  have hm1 : 1 ≤ m := by omega
+  have hl : m ≤ m^2 := by rw [sq]; exact Nat.le_mul_of_pos_left m hm1
+  have hx : (1:ℝ) ≤ (↑(m^2:ℕ):ℝ) := by exact_mod_cast (show 1 ≤ m^2 by omega)
+  have hp' : 0 < (↑(m^2:ℕ):ℝ) := zero_lt_one.trans_le hx
+  have hu : 2*K+1 ≤ (↑(m^2:ℕ):ℝ)^(a-c) := hM (m^2) (by omega)
+  refine ⟨m^2,by omega,-1,by norm_num,(debt_budget m).trans ?_⟩
+  have h1 := Real.rpow_le_rpow_of_exponent_le hx (show b-d/2+1 ≤ c+1 by linarith)
+  have h2 := Real.rpow_le_rpow_of_exponent_le hx (show 1/2+1 ≤ c+1 by linarith)
+  have h3 := mul_le_mul_of_nonneg_right hu (Real.rpow_pos_of_pos hp' (c+1)).le
+  rw [← Real.rpow_add hp',show a-c+(c+1) = a+1 by ring] at h3
+  rw [cube]
+  linarith only [h2,h3,hh,mul_le_mul_of_nonneg_left h1 hK.le]
+
+end BiasGate
+
+#print axioms BiasGate.cube
+#print axioms BiasGate.rare_pays
+#print axioms BiasGate.rare_step
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open DyadicCheck Finset Real Filter ArithmeticFunction RawGate ShortGate
+
+namespace BiasGate
+
+theorem rare_prefix {d : ℝ} (hd : 0 < d) (hr : Rare d) :
+    PrefixPower (fun i => liouville i) (1/2) := by
+  let a : ℝ := 1/2
+  have ha' : a < 1 := by norm_num [a]
+  have boot (n : ℕ) : PrefixPower (fun k => liouville k) (max a (1-(n:ℝ)*(d/2))) := by
+    induction n with
+    | zero => simpa [max_eq_right ha'.le] using GridGate.prefix_zero
+    | succ n ih =>
+      let b := max a (1-(n:ℝ)*(d/2))
+      have hb : 1/2 ≤ b := le_max_left _ _
+      have hb' : b ≤ 1 := max_le ha'.le (sub_le_self _ (by positivity))
+      have he : max a (1-((n+1:ℕ):ℝ)*(d/2)) = max a (b-d/2) := by
+        rw [Nat.cast_add,Nat.cast_one]
+        unfold b
+        rcases le_total a (1-(n:ℝ)*(d/2)) with h|h
+        · rw [max_eq_right h]
+          congr 1
+          ring
+        · rw [max_eq_left h,max_eq_left (show 1-((n:ℝ)+1)*(d/2) ≤ a by linarith),
+            max_eq_left (show a-d/2 ≤ a by linarith)]
+      rw [he]
+      exact liouville_power (le_max_left _ _) (max_lt ha' (by linarith))
+        (rare_step hd hb ih hr)
+  obtain ⟨n,hn⟩ := exists_nat_gt ((1-a)/(d/2))
+  have hl := (div_lt_iff₀ (by linarith : 0 < d/2)).mp hn
+  have h := boot n
+  rw [max_eq_left (show 1-(n:ℝ)*(d/2) ≤ a by linarith)] at h
+  exact h
+
+theorem not_rare {d : ℝ} (hd : 0 < d) : ¬ Rare d := by
+  intro hr
+  obtain ⟨K,_,h⟩ := rare_pays hd (le_refl ((1:ℝ)/2)) (rare_prefix hd hr) hr
+  have ht := (tendsto_rpow_atTop (show 0 < d/2 by linarith)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (ht.eventually (eventually_gt_atTop (2000*K)))
+  obtain ⟨m,hm,hb⟩ := h (M+1024)
+  have hm1 : 1 ≤ m := by omega
+  have hl : m ≤ m^2 := by rw [sq]; exact Nat.le_mul_of_pos_left m hm1
+  have hu : 2000*K < (↑(m^2:ℕ):ℝ)^(d/2) := hM (m^2) (by omega)
+  have hp' : 0 < (↑(m^2:ℕ):ℝ) := by positivity
+  have hv := mul_lt_mul_of_pos_right hu (Real.rpow_pos_of_pos hp' (1/2-d/2+1))
+  rw [← Real.rpow_add hp',show d/2+(1/2-d/2+1)=1/2+1 by ring,← cube m] at hv
+  linarith only [square_debt (by omega : 1024 ≤ m),hb,hv]
+
+theorem abundant {d : ℝ} (hd : 0 < d) :
+    ∀ᶠ m : ℕ in atTop, (↑(m^2:ℕ):ℝ)^(1-d) < (↑(events m).card:ℝ) := by
+  have h := not_rare hd
+  unfold Rare at h
+  push Not at h
+  exact eventually_atTop.2 h
+
+#check abundant
+
+end BiasGate
+
+#print axioms BiasGate.rare_prefix
+#print axioms BiasGate.not_rare
+#print axioms BiasGate.abundant
 end RoundTwo
 end
