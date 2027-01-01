@@ -7039,7 +7039,7 @@ theorem ratio_double (ht : 0 < t) (htu : t < u) (hu : u ≤ 1) {n : ℕ} (hn : 0
       _ = ∑ _i ∈ Finset.range n, (u-t) * R (n+n) / (n+n:ℝ) := by
         rw [Finset.sum_const,card_range,nsmul_eq_mul]
         field_simp
-        <;> ring
+        ring
       _ ≤ ∑ i ∈ Finset.range n, (R (n+i) - R (n+i+1)) := by
         refine Finset.sum_le_sum fun i hi => ?_
         have h := mem_range.mp hi
@@ -7195,7 +7195,7 @@ theorem cut_error {t u : ℝ} (ht : 0 < t) (htu : t < u) (hu : u < 1/2) :
   let q := dyadicRatio t u ^ j
   have hq : 0 ≤ q := (pow_pos (ratio_lt htu).1 _).le
   calc
-    _ ≤ ∑ i ∈ Finset.range K, q*(|level d (N+i)|*rise (N+i) u) := by
+    _ ≤ ∑ i ∈ Finset.range K, q*(|level d (N+i)| * rise (N+i) u) := by
       refine (norm_sum_le _ _).trans (sum_le_sum fun i _ => ?_)
       rw [norm_mul,norm_real,Real.norm_eq_abs,mul_left_comm q]
       apply mul_le_mul_of_nonneg_left _ (abs_nonneg _)
@@ -7299,5 +7299,331 @@ end NewtonGate
 #print axioms NewtonGate.wall_fast
 #print axioms NewtonGate.wall_mild
 #print axioms NewtonGate.slowDepth.rows
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem cost_add_le {f g h : ℂ → ℂ} {k : ℕ} {c : ℂ} {r : ℝ} (hr : 0 ≤ r)
+    (h0 : ‖iteratedDeriv k f c‖ ≤ ‖iteratedDeriv k g c‖ + ‖iteratedDeriv k h c‖) :
+    cost f c r k ≤ cost g c r k + cost h c r k := by
+  unfold cost
+  rw [← add_mul,← add_div]
+  exact mul_le_mul_of_nonneg_right
+    (div_le_div_of_nonneg_right h0 (by positivity)) (by positivity)
+
+theorem mixed_bound {p v : ℕ → ℕ} {f g h : Family} {c : ℂ} {a s r S : ℝ}
+    (ha : 0 < a) (har : a < r) (hs : 0 < s) (hsr : s < r) (hrS : r < S)
+    (hf : ∀ i, DifferentiableOn ℂ (f i) (closedBall c S))
+    (hg : ∀ i, DifferentiableOn ℂ (g i) (closedBall c r))
+    (hh : ∀ i, DifferentiableOn ℂ (h i) (closedBall c a))
+    (hm : mild v f (closedBall c S)) (hn : mild p g (closedBall c r))
+    (hk : fast v h (closedBall c a))
+    (hc : ∀ i k, ‖iteratedDeriv k (f i) c‖ ≤
+                  ‖iteratedDeriv k (g i) c‖ + ‖iteratedDeriv k (h i) c‖) :
+    mild p f (closedBall c s) := by
+  obtain ⟨K,hK,hF⟩ := hm
+  obtain ⟨A,hA,hG⟩ := hn
+  obtain ⟨u,hu,hsp⟩ := split_cost ha har hrS hK zero_lt_one
+  have hH := hk u hu
+  have hr := hs.trans hsr
+  have hS := hr.trans hrS
+  let C := (1-s/r)⁻¹
+  have hC : 0 < C := inv_pos.mpr (sub_pos.mpr ((div_lt_one hr).mpr hsr))
+  refine ⟨(1+C)*((1+2)*(1+A)),by positivity,?_⟩
+  unfold held at *
+  filter_upwards [hF,hG,hH] with i hfi hgi hhi z hz
+  have hjet (k : ℕ) : cost (f i) c r k ≤ ((1+2)*(1+A))^(p i+1) := by
+    have h1 := cost_bound hr (hg i) hgi k
+    have h2 := cost_bound ha (hh i) hhi k
+    have h3 := cost_bound hS (hf i) hfi k
+    have h4 := cost_add_le hr.le (hc i k)
+    have h5 : cost (f i) c a k * (r/a)^k ≤ A^(p i+1) + u^(v i+1) * (r/a)^k := by
+      rw [← cost_scale (f i) c k ha]
+      apply h4.trans
+      rw [cost_scale (h i) c k ha r]
+      exact add_le_add h1 (mul_le_mul_of_nonneg_right h2 (by positivity))
+    have he := hsp (f i) c (v i+1) k (A^(p i+1)) (by positivity) h5 h3
+    rw [one_pow] at he
+    refine he.trans (le_trans ?_ (absorb (by norm_num) (by positivity) _))
+    rw [two_mul]
+    exact add_le_add (pow_le_pow_left₀ hA.le (by linarith) _)
+      (one_le_pow₀ (by linarith))
+  have hd := (hf i).mono (ball_subset_closedBall.trans (closedBall_subset_closedBall hrS.le))
+  refine (of_cost hs hsr hd hjet z hz).trans ?_
+  rw [mul_comm]
+  exact absorb hC.le (by positivity) _
+
+theorem ordered_jets {v : ℕ → ℝ} {c : ℝ} {M N : ℕ} (hc : 0 < c) (hm : M ≤ N)
+    (hp : ∀ j < N, 0 ≤ v j) (k : ℕ) :
+    ‖iteratedDeriv k (block v M) (c:ℂ)‖ ≤ ‖iteratedDeriv k (block v N) (c:ℂ)‖ := by
+  let w (n : ℕ) := if n < N then v n else 0
+  have hw (n : ℕ) : 0 ≤ w n := by
+    unfold w
+    split_ifs with h
+    · exact hp _ h
+    · exact le_rfl
+  have he (l : ℕ) (h : l ≤ N) : block v l = block w l := by
+    funext z
+    exact sum_congr rfl fun j hj => by simp [w,(mem_range.mp hj).trans_le h]
+  have h0 := block_mono w hc (N := 0) (fun i _ => hw i) k (Nat.zero_le M)
+  have hz : 0 ≤ iteratedDeriv k (block w M) (c:ℂ) := by
+    have he' : block w 0 = (fun _ => 0) := by funext z; simp [block]
+    rw [he'] at h0
+    simpa [iteratedDeriv_const] using h0
+  have h1 := block_mono w hc (fun i _ => hw i) k hm
+  rw [he M hm,he N le_rfl]
+  have h2 := (Complex.le_def.mp h1).1
+  rwa [eq_coe_norm_of_nonneg hz,eq_coe_norm_of_nonneg (hz.trans h1),ofReal_re,ofReal_re] at h2
+
+end NewtonGate
+
+#print axioms NewtonGate.cost_add_le
+#print axioms NewtonGate.mixed_bound
+#print axioms NewtonGate.ordered_jets
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def numer (z : ℂ) := sheet z + block correction 2 z
+def model (d : ℕ → ℕ) : Family := fun i z => numer z / (1-z)^(d i)
+
+theorem numer_diff {c : ℝ} (hc : c < 1/2) :
+    DifferentiableOn ℂ numer (ball (c:ℂ) (c-1/4)) := by
+  intro z hz
+  exact ((sheet_diff (sheet_ball hc hz).1).add
+    (block_diff correction 2 z)).differentiableWithinAt
+
+theorem model_diff (d : ℕ → ℕ) {c : ℝ} (hc : c < 1/2) (i : ℕ) :
+    DifferentiableOn ℂ (model d i) (ball (c:ℂ) (c-1/4)) := by
+  intro z hz
+  have ht := (sheet_ball hc hz).2
+  have hn : (1:ℂ)-z ≠ 0 := sub_ne_zero.mpr (fun h => by
+    rw [← h,one_re] at ht
+    norm_num at ht)
+  have hd : DifferentiableAt ℂ (fun w => (1-w)^(d i)) z := by fun_prop
+  exact (((numer_diff hc).differentiableAt (isOpen_ball.mem_nhds hz)).div
+    hd (pow_ne_zero _ hn)).differentiableWithinAt
+
+theorem model_mild (d : ℕ → ℕ) {c r : ℝ} (hc : c < 1/2) (hr : r < c-1/4) :
+    mild d (model d) (closedBall (c:ℂ) r) := by
+  have hs : closedBall (c:ℂ) r ⊆ ball (c:ℂ) (c-1/4) := closedBall_subset_ball hr
+  obtain ⟨K,hK⟩ := (isCompact_closedBall (c:ℂ) r).exists_bound_of_continuousOn
+    ((numer_diff hc).continuousOn.mono hs)
+  refine ⟨(1+|K|)*4,by positivity,?_⟩
+  unfold held
+  filter_upwards with i z hz
+  have hrz := (sheet_ball hc (hs hz)).2
+  have hl : 1/4 ≤ ‖1-z‖ := by
+    have hh := re_le_norm (1-z)
+    rw [sub_re,one_re] at hh
+    linarith
+  have ht : ‖1-z‖⁻¹ ≤ 4 := by
+    have hh := one_div_le_one_div_of_le (by norm_num : (0:ℝ)<1/4) hl
+    norm_num [one_div] at hh
+    exact hh
+  rw [model,norm_div,norm_pow,div_eq_mul_inv,← inv_pow]
+  refine (mul_le_mul ((hK z hz).trans (le_abs_self K))
+    ((pow_le_pow_left₀ (by positivity) ht (d i)).trans
+       (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 4) (Nat.le_succ _)))
+    (by positivity) (by positivity)).trans ?_
+  exact absorb (abs_nonneg _) (by norm_num) _
+
+theorem agree (d : ℕ → ℕ) {c : ℝ} (hp : 1/4 < c) (hc : c < 1/2) :
+    ∀ᶠ z in 𝓝 (c:ℂ), ∀ i, wholeLevel d i z = model d i z := by
+  let U := ball (c:ℂ) (c-1/4) ∩ {z : ℂ | z.re < 1/2}
+  have ho : IsOpen U := isOpen_ball.inter (isOpen_lt continuous_re continuous_const)
+  have hU : IsPreconnected U :=
+    ((convex_ball (c:ℂ) _).inter (convex_halfSpace_re_lt _)).isPreconnected
+  have hm : (c:ℂ) ∈ U := ⟨mem_ball_self (by linarith),by simpa using hc⟩
+  filter_upwards [ho.mem_nhds hm] with z hz i
+  have hu : AnalyticOnNhd ℂ (wholeLevel d i) U := fun w hw =>
+    total_analytic (r := 1/2) (a := level (d i)) (by norm_num)
+      (fun _ ht hu => (level_sum ht hu _).summable) w hw.2
+  have hv : AnalyticOnNhd ℂ (model d i) U :=
+    ((model_diff d hc i).mono inter_subset_left).analyticOnNhd ho
+  refine hu.eqOn_of_preconnected_of_eventuallyEq hv hU hm
+    (near_real (hu _ hm) (hv _ hm) ?_) hz
+  filter_upwards [lt_mem_nhds (show 0 < c by linarith), gt_mem_nhds hc] with x hx hx'
+  exact level_total hx hx' _
+
+theorem trunc_close (d m : ℕ → ℕ) (hd : ∀ i, d i ≤ m i)
+    {c : ℝ} (hp : 1/4 < c) (hc : c < 1/2) :
+    fastAt m (fun i z => partialLevel d m i z - model d i z) (c:ℂ) := by
+  obtain ⟨t,hct,ht⟩ := exists_between hc
+  have hz : (c:ℂ) ∈ ball (0:ℂ) t := by
+    rwa [mem_ball,dist_zero_right,norm_real,Real.norm_eq_abs,abs_of_pos (by linarith : 0 < c)]
+  have h := wall_fast d m hd (show 0 < t by linarith) ht
+  refine fastAt.congr ⟨_,closedBall_mem_nhds_of_mem hz,h⟩ ?_
+  filter_upwards [agree d hp hc] with z hz i
+  rw [hz i]
+
+end NewtonGate
+
+#print axioms NewtonGate.numer_diff
+#print axioms NewtonGate.model_diff
+#print axioms NewtonGate.model_mild
+#print axioms NewtonGate.agree
+#print axioms NewtonGate.trunc_close
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def goodRows (d : ℕ → ℕ) : Prop :=
+  ∀ i n, n < wall (width d) i → 0 ≤ level (d i) n
+
+theorem partial_diff (d m : ℕ → ℕ) (i : ℕ) :
+    Differentiable ℂ (partialLevel d m i) :=
+  block_diff _ _
+
+theorem goodRows.local_bound {d : ℕ → ℕ} (hd : goodRows d)
+    {c s r : ℝ} (hp : 1/4 < c) (hc : c < 1/2) (hs : 0 < s)
+    (hsr : s < r) (hr : r < c-1/4) :
+    mild d (partialLevel d d) (closedBall (c:ℂ) s) := by
+  let F := partialLevel d (width d)
+  let E : Family := fun i z => F i z - model d i z
+  obtain ⟨U,hU,h⟩ := trunc_close d (width d) (width_ge d) hp hc
+  obtain ⟨a,ha,haU⟩ := nhds_basis_closedBall.mem_iff.mp hU
+  let w := min a s
+  have hw := lt_min ha hs
+  have hwr : w < r := lt_of_le_of_lt (min_le_right _ _) hsr
+  have hr' : r < 1-c := by linarith
+  have hg (i : ℕ) : DifferentiableOn ℂ (model d i) (closedBall (c:ℂ) r) :=
+    (model_diff d hc i).mono (closedBall_subset_ball hr)
+  have he (i : ℕ) : DifferentiableOn ℂ (E i) (closedBall (c:ℂ) w) :=
+    ((partial_diff d (width d) i).differentiableOn.sub (hg i)).mono
+      (closedBall_subset_closedBall hwr.le)
+  have hu : closedBall (c:ℂ) (1-c) ⊆ closedBall (0:ℂ) 1 := by
+    apply closedBall_subset_closedBall'
+    rw [dist_zero_right,norm_real,Real.norm_eq_abs,abs_of_pos (by linarith : 0 < c)]
+    linarith
+  refine mixed_bound hw hwr hs hsr hr'
+    (fun i => (partial_diff d d i).differentiableOn) hg he
+    ((wall_mild d).mono hu) (model_mild d hc hr)
+    (h.mono ((closedBall_subset_closedBall (min_le_left a s)).trans haU)) ?_
+  intro i k
+  have hc' : (c:ℂ) ∈ ball (c:ℂ) (c-1/4) := mem_ball_self (by linarith)
+  have hm := (model_diff d hc i).analyticOnNhd isOpen_ball (c:ℂ) hc'
+  have hj : iteratedDeriv k (E i) (c:ℂ) =
+      iteratedDeriv k (F i) (c:ℂ) - iteratedDeriv k (model d i) (c:ℂ) :=
+    iteratedDeriv_sub ((partial_diff d (width d) i).analyticAt _).contDiffAt hm.contDiffAt
+  refine (ordered_jets (by linarith : 0 < c) (wall_nested d i) (hd i) k).trans ?_
+  rw [hj]
+  exact norm_le_norm_add_norm_sub' _ _
+
+theorem goodRows.real_bound {d : ℕ → ℕ} (hd : goodRows d)
+    {t : ℝ} (ht : 1/2 ≤ t) (ht' : t < 3/4) :
+    ∃ A : ℝ, 0 < A ∧ ∀ᶠ i in atTop, ‖partialLevel d d i t‖ ≤ A^(d i+1) := by
+  obtain ⟨c,hc,hc'⟩ := exists_between (by linarith : (t+1/4)/2 < 1/2)
+  obtain ⟨r,hr,hr'⟩ := exists_between (by linarith : t-c < c-1/4)
+  obtain ⟨A,hA,h⟩ := hd.local_bound (by linarith) hc' (by linarith) hr hr'
+  have he : (t:ℂ) ∈ closedBall (c:ℂ) (t-c) := by
+    rw [mem_closedBall, dist_eq_norm, ← ofReal_sub, norm_real, Real.norm_eq_abs,
+      abs_of_nonneg (by linarith : 0 ≤ t-c)]
+  exact ⟨A,hA,Filter.Eventually.mono h fun i hi => hi _ he⟩
+
+end NewtonGate
+
+#print axioms NewtonGate.partial_diff
+#print axioms NewtonGate.goodRows.local_bound
+#print axioms NewtonGate.goodRows.real_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem block_estimate {a : ℕ → ℝ} {M : ℕ} {t C : ℝ} {z : ℂ}
+    (hp : ∀ i < M, 0 ≤ a i) (ht : 0 < t)
+    (h : ∀ i, ‖poly i z‖ ≤ C * rise i t) :
+    ‖block a M z‖ ≤ C * ‖block a M t‖ := by
+  have he : block a M t = ((∑ i ∈ Finset.range M, a i * rise i t : ℝ) : ℂ) := by
+    simp [block,poly_real]
+  rw [he,norm_real,Real.norm_eq_abs,abs_of_nonneg
+    (sum_nonneg (fun i hi => mul_nonneg (hp i (mem_range.mp hi)) (rise_pos ht i).le))]
+  rw [Finset.mul_sum]
+  refine (norm_sum_le _ _).trans (sum_le_sum fun i hi => ?_)
+  rw [norm_mul,norm_real,Real.norm_eq_abs,abs_of_nonneg (hp i (mem_range.mp hi)),
+    mul_left_comm C]
+  exact mul_le_mul_of_nonneg_left (h i) (hp i (mem_range.mp hi))
+
+theorem goodRows.half_plane {d : ℕ → ℕ} (hd : goodRows d)
+    {z : ℂ} (hz : z.re < 3/4) :
+    mildAt d (partialLevel d d) z := by
+  obtain ⟨t,ht,ht'⟩ := exists_between (show max z.re (1/2) < 3/4 by
+    exact max_lt hz (by norm_num))
+  obtain ⟨hz',ht0⟩ := max_lt_iff.mp ht
+  obtain ⟨b,hb,hb'⟩ := exists_between hz'
+  obtain ⟨A,hA,h⟩ := hd.real_bound ht0.le ht'
+  have ht1 : 0 < t := by linarith
+  obtain ⟨K,hK⟩ := rect_bound ht1 hb' (show 0 < ‖z‖+1 by positivity)
+  let U := {w : ℂ | w.re < b} ∩ {w : ℂ | ‖w‖ < ‖z‖+1}
+  have ho : IsOpen U := (isOpen_lt continuous_re continuous_const).inter
+    (isOpen_lt continuous_norm continuous_const)
+  refine ⟨U,ho.mem_nhds ⟨hb,lt_add_one _⟩,(1+|K|)*A,by positivity,?_⟩
+  unfold held
+  filter_upwards [h] with i hi w hw
+  have hp (j : ℕ) (hj : j < wall d i) := hd i j (hj.trans_le (wall_nested d i))
+  have hh (j : ℕ) : ‖poly j w‖ ≤ |K| * rise j t :=
+    (hK w hw.1 hw.2 _).trans (mul_le_mul_of_nonneg_right
+      (le_abs_self _) (rise_pos ht1 _).le)
+  exact (block_estimate hp ht1 hh).trans
+    ((mul_le_mul_of_nonneg_left hi (abs_nonneg K)).trans (absorb (abs_nonneg K) hA _))
+
+def lifted (d : ℕ → ℕ) : Family := fun i z =>
+  (1-z)^(d i) * partialLevel d d i z - block correction 2 z
+
+theorem lifted_diff (d : ℕ → ℕ) (i : ℕ) : Differentiable ℂ (lifted d i) :=
+  (((differentiable_const (1:ℂ)).sub differentiable_id).pow _).mul
+    (partial_diff d d i) |>.sub (block_diff correction 2)
+
+theorem powers_mild (d : ℕ → ℕ) (c : ℂ) :
+    mildAt d (fun i z => (1-z)^(d i)) c := by
+  let C := ‖1-c‖+1
+  have h1 : 1 ≤ C := le_add_of_nonneg_left (norm_nonneg _)
+  have h : ∀ᶠ z in 𝓝 c, ‖1-z‖ < C :=
+    ((continuousAt_const.sub continuousAt_id).norm).eventually (gt_mem_nhds (lt_add_one _))
+  refine ⟨{z | ‖1-z‖ < C},h,C,by linarith,?_⟩
+  unfold held
+  filter_upwards with i z hz
+  rw [norm_pow]
+  exact (pow_le_pow_left₀ (norm_nonneg _) (le_of_lt hz) _).trans
+    (pow_le_pow_right₀ h1 (Nat.le_succ _))
+
+theorem goodRows.lifted_mild {d : ℕ → ℕ} (hd : goodRows d)
+    {z : ℂ} (hz : z.re < 3/4) : mildAt d (lifted d) z := by
+  have h := (powers_mild d z).mul (hd.half_plane hz)
+  have hb : ContinuousAt (fun w => -block correction 2 w) z :=
+    (block_diff correction 2).continuous.continuousAt.neg
+  simpa only [lifted,sub_eq_add_neg] using h.add (mildAt.fixed hb)
+
+end NewtonGate
+
+#print axioms NewtonGate.block_estimate
+#print axioms NewtonGate.goodRows.half_plane
+#print axioms NewtonGate.lifted_diff
+#print axioms NewtonGate.powers_mild
+#print axioms NewtonGate.goodRows.lifted_mild
 end RoundTwo
 end
