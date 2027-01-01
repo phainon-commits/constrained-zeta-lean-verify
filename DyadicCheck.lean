@@ -8297,3 +8297,204 @@ end NewtonGate
 #print axioms NewtonGate.RH_of_rational_cost
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def chance (a : ℝ) : ℕ → ℝ
+  | 0 => 0
+  | n+1 => rise n (1+a)
+
+theorem chance_step {a : ℝ} (n : ℕ) :
+    chance a (n+2) = (1+a/((n:ℝ)+1)) * chance a (n+1) := by
+  rw [chance,chance,rise_step]
+  field_simp
+  ring
+
+theorem chance_large {a : ℝ} (ha : 0 ≤ a) (n : ℕ) : 1 ≤ chance a (n+1) := by
+  induction n with
+  | zero => simp [chance,rise]
+  | succ n ih =>
+    rw [chance_step]
+    exact ih.trans (le_mul_of_one_le_left (by linarith)
+      (le_add_of_nonneg_right (by positivity)))
+
+theorem chance_sum (a : ℝ) (n : ℕ) :
+    (∑ j ∈ Finset.range (n+1), chance a j) * (1+a) = ((n:ℝ)+a)*chance a n := by
+  induction n with
+  | zero => simp [chance]
+  | succ n ih =>
+    rw [Finset.sum_range_succ _ (n+1),add_mul,ih,Nat.cast_succ]
+    rcases n with _|n
+    · simp [chance]
+    rw [chance_step,Nat.cast_succ]
+    field_simp
+    ring
+
+theorem chance_nonneg {a : ℝ} (ha : 0 ≤ a) (n : ℕ) : 0 ≤ chance a n := by
+  rcases n with _|n
+  · rw [chance]
+  exact zero_le_one.trans (chance_large ha n)
+
+theorem chance_cesaro {a : ℝ} (ha : 0 ≤ a) (hu : a ≤ 1) (n : ℕ) :
+    cesaro (chance a) n ≤ chance a n / (1+a) := by
+  have hh := chance_nonneg ha n
+  rw [cesaro,prefixA,div_le_div_iff₀ (by positivity) (by positivity),chance_sum,mul_comm (chance a n)]
+  exact mul_le_mul_of_nonneg_right (by linarith) hh
+
+theorem level_start (n : ℕ) : -511 ≤ level 0 n := by
+  by_cases hn : 2 ≤ n
+  · have hn' : (2:ℝ) ≤ n := by exact_mod_cast hn
+    have hl : (1/2:ℝ) ≤ Real.log n :=
+      le_trans (by linarith [Real.log_two_gt_d9] : (1/2:ℝ) ≤ Real.log 2)
+        (Real.log_le_log (by norm_num) hn')
+    have hs : 1 ≤ Real.sqrt n := Real.one_le_sqrt.mpr (by linarith)
+    have hd : 1/2 ≤ Real.sqrt n * Real.log n := by nlinarith
+    have h4 := (le_abs_self _).trans (price_bound hn)
+    have hu := h4.trans (div_le_div_of_nonneg_left (by norm_num)
+      (by norm_num : (0:ℝ) < 1/2) hd)
+    rw [level]
+    linarith
+  have hh : (n:ℝ) ≤ 1 := by exact_mod_cast (show n ≤ 1 by omega)
+  linarith [base_level_bound n]
+
+theorem survival {a : ℝ} (ha : 0 ≤ a) (hu : a ≤ 1) (d n : ℕ) :
+    1 - 512 * chance a n / (1+a)^d ≤ level d n := by
+  induction d generalizing n with
+  | zero =>
+    rw [pow_zero,div_one]
+    rcases n with _|n
+    · simpa [chance] using base_level_bound 0
+    linarith [level_start (n+1),chance_large ha n]
+  | succ d ih =>
+    rw [level,cesaro,prefixA]
+    calc
+      _ ≤ 1 - 512 * cesaro (chance a) n / (1+a)^d := by
+        rw [pow_succ,← div_div,div_right_comm]
+        refine sub_le_sub le_rfl ?_
+        rw [mul_div_assoc 512 (chance a n) (1+a)]
+        exact div_le_div_of_nonneg_right
+          (mul_le_mul_of_nonneg_left (chance_cesaro ha hu n) (by norm_num))
+          (by positivity)
+      _ = (∑ j ∈ Finset.range (n+1), (1-512*chance a j/(1+a)^d))/((n:ℝ)+1) := by
+        rw [cesaro,prefixA,Finset.sum_sub_distrib,Finset.sum_const,Finset.card_range,
+          nsmul_eq_mul,Nat.cast_succ,← Finset.sum_div,← Finset.mul_sum]
+        field_simp <;> ring
+      _ ≤ _ := div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => ih j) (by positivity)
+
+end NewtonGate
+
+#print axioms NewtonGate.chance_step
+#print axioms NewtonGate.chance_large
+#print axioms NewtonGate.chance_sum
+#print axioms NewtonGate.chance_nonneg
+#print axioms NewtonGate.chance_cesaro
+#print axioms NewtonGate.level_start
+#print axioms NewtonGate.survival
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem log_step_down {x : ℝ} (hx : 0 < x) :
+    1/(x+1) ≤ Real.log (x+1) - Real.log x := by
+  have h := Real.log_le_sub_one_of_pos (by positivity : 0 < x/(x+1))
+  rw [Real.log_div hx.ne' (by positivity)] at h
+  have hh : 1/(x+1) + x/(x+1) = 1 := by rw [← add_div,add_comm,div_self (by positivity)]
+  linarith
+
+theorem chance_log {a : ℝ} (ha : 0 ≤ a) (n : ℕ) :
+    Real.log (chance a (n+1)) ≤ a*(1 + Real.log n) := by
+  induction n with
+  | zero => simp [chance,rise,ha]
+  | succ n ih =>
+    have hc : 0 < chance a (n+1) := zero_lt_one.trans_le (chance_large ha n)
+    rw [chance_step, Real.log_mul (by positivity) hc.ne']
+    have hu := Real.log_le_sub_one_of_pos (by positivity : 0 < 1+a/((n:ℝ)+1))
+    rcases n with _|n
+    · norm_num [chance,rise] at hu ⊢
+      linarith
+    have hp : 0 < ((n.succ:ℕ):ℝ) := by positivity
+    have ht := mul_le_mul_of_nonneg_left (log_step_down hp) ha
+    rw [mul_one_div] at ht
+    rw [Nat.cast_succ (n.succ)]
+    linarith
+
+end NewtonGate
+
+#print axioms NewtonGate.log_step_down
+#print axioms NewtonGate.chance_log
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem chance_pass {N d : ℕ} {a : ℝ} (ha : 0 ≤ a) (hu : a ≤ 1)
+    (hd : 9 + a*(1+Real.log ((N:ℝ)+1)) ≤ (d:ℝ)*Real.log (1+a)) :
+    passes N d := by
+  rw [passes_iff]
+  intro n hn
+  apply le_trans _ (survival ha hu d n)
+  refine sub_nonneg.mpr ((div_le_one (by positivity : (0:ℝ) < (1+a)^d)).mpr ?_)
+  rcases n with _|n
+  · rw [chance,mul_zero]
+    positivity
+  have hc := zero_lt_one.trans_le (chance_large ha n)
+  rw [← Real.log_le_log_iff (by positivity : (0:ℝ) < 512*chance a (n+1))
+    (by positivity : (0:ℝ) < (1+a)^d),Real.log_mul (by norm_num) hc.ne',Real.log_pow]
+  have hh : Real.log (512:ℝ) ≤ 9 := by
+    rw [show (512:ℝ)=2^9 by norm_num,Real.log_pow]
+    norm_num
+    linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 2)]
+  have hs : Real.log n ≤ Real.log ((N:ℝ)+1) := by
+    by_cases hz : n = 0
+    · rw [hz,Nat.cast_zero,Real.log_zero]
+      exact Real.log_nonneg (by simp)
+    apply Real.log_le_log (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hz))
+    exact le_trans (Nat.cast_le.mpr (show n ≤ N by omega)) (by linarith)
+  linarith [chance_log ha n,mul_le_mul_of_nonneg_left hs ha]
+
+theorem logistic {L : ℝ} (hL : 0 < L) : 1/(L+1) ≤ Real.log (1+1/L) := by
+  have h := log_step_down hL
+  rw [← Real.log_div (by positivity) hL.ne',add_div,div_self hL.ne'] at h
+  exact h
+
+theorem log_pass {N d : ℕ}
+    (hd : Real.log ((N:ℝ)+1) + 10 * Real.sqrt (1+Real.log ((N:ℝ)+1)) + 10 ≤ d) :
+    passes N d := by
+  let L := Real.sqrt (1+Real.log ((N:ℝ)+1))
+  have hp : 0 ≤ Real.log ((N:ℝ)+1) := Real.log_nonneg (by simp)
+  have hL : 1 ≤ L := Real.one_le_sqrt.mpr (by linarith)
+  have hl : 0 < L := by linarith
+  have hsq : L^2 = 1+Real.log ((N:ℝ)+1) := Real.sq_sqrt (by linarith)
+  refine chance_pass (a:=1/L) (by positivity)
+    ((div_le_one hl).mpr hL) ?_
+  refine le_trans ?_ (mul_le_mul_of_nonneg_left (logistic hl) (Nat.cast_nonneg d))
+  rw [← hsq,show 1/L*L^2 = L by field_simp,mul_one_div,le_div_iff₀ (by positivity : 0 < L+1)]
+  change Real.log ((N:ℝ)+1) + 10 * L + 10 ≤ d at hd
+  nlinarith
+
+#check survival
+#check log_pass
+
+end NewtonGate
+
+#print axioms NewtonGate.chance_pass
+#print axioms NewtonGate.logistic
+#print axioms NewtonGate.log_pass
+end RoundTwo
+end
