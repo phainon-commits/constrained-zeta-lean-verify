@@ -17789,7 +17789,7 @@ theorem size_pow {x : ℝ} (hx : 1 ≤ x) :
   linarith only [hs]
 
 theorem enough_width {K : ℕ} {U x L : ℝ}
-    (hU : 1 ≤ U) (hx : 1 ≤ x) (hh : 1 ≤ Real.log x)
+    (hx : 1 ≤ x) (hh : 1 ≤ Real.log x)
     (hl : 1+Real.log x ≤ 64*U*K*scale x)
     (hn : tax U * (Real.log x * scale x) ≤ L) :
     348 * Real.log x ≤ L * (width (phaseWidth*K) (x^348) / 20) := by
@@ -17820,7 +17820,7 @@ theorem band_control {U : ℝ} (hu : 1 ≤ U)
     le_mul_of_one_le_right phaseWidth_pos.le (by exact_mod_cast hk)
   exact first_from_band hc W hx
     ((Real.le_log_iff_exp_le (zero_lt_one.trans_le hx)).mp hr) hn ht
-    (enough_width hu hx (hu.trans hl) (scale_ineq hu (hu.trans hl) hz hs) he)
+    (enough_width hx (hu.trans hl) (scale_ineq hu (hu.trans hl) hz hs) he)
 
 end FlatRate
 
@@ -17984,7 +17984,7 @@ theorem rate_fixed {C k : ℝ} (hk : 0 < k) :
     _ ≤ Real.exp (k/2*gain L) * (X/Real.exp (k*gain L)) :=
       mul_le_mul_of_nonneg_right hl (by positivity)
     _ = _ := by
-      rw [div_eq_mul_inv,← Real.exp_neg, mul_left_comm,← Real.exp_add]
+      rw [div_eq_mul_inv X (Real.exp (k*gain L)),← Real.exp_neg, mul_left_comm,← Real.exp_add]
       ring_nf
 
 theorem liouville_uniform :
@@ -18064,7 +18064,6 @@ theorem weighted_sum (f g : ArithmeticFunction ℤ) (N : ℕ)
     _ = _ := by
       unfold P
       rw [sum_product]
-      <;> rfl
 
 end FlatRate
 
@@ -18180,7 +18179,6 @@ theorem m_from_lambda (N : ℕ) :
     have h : b ≠ 0 := Nat.ne_of_gt (mem_Icc.mp hb).1
     rw [natCoe_apply,zeta_apply_ne h,Nat.cast_one,Int.cast_one,mul_one,
       Nat.div_div_eq_div_mul,show a*a*(b*b) = (a*b)*(a*b) by ring]
-    <;> rfl
 
 end FlatRate
 
