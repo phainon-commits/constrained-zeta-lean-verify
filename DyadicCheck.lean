@@ -14329,3 +14329,296 @@ end ResidGate
 #print axioms ResidGate.W_of_certificates
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+def tally (f : ℕ → ℤ) (n : ℕ) : ℤ := ∑ k ∈ range (n+1), f k
+
+def line (f : ℕ → ℤ) (t : ℝ) (n : ℕ) := t * (tally f n:ℝ)
+
+def ridge (u : ℕ → ℝ) (q : ℝ) (n : ℕ) : Prop :=
+  ∀ k : ℕ, k < n → u k - q*k < u n - q*n
+
+open Classical in
+def heights (u : ℕ → ℝ) (q : ℝ) (N : ℕ) : Finset ℕ :=
+  (range N).filter (fun n => 0 < n ∧ ridge u q n)
+
+theorem mem_heights {u : ℕ → ℝ} {q : ℝ} {N n : ℕ} :
+    n ∈ heights u q N ↔ n < N ∧ 0 < n ∧ ridge u q n := by
+  simp [heights]
+
+theorem heights_mono (u : ℕ → ℝ) (q : ℝ) {n N : ℕ} (hn : n ≤ N) :
+    (heights u q n).card ≤ (heights u q N).card := by
+  apply card_le_card
+  intro k hk
+  rw [mem_heights] at hk ⊢
+  exact ⟨hk.1.trans_le hn,hk.2⟩
+
+theorem heights_succ {u : ℕ → ℝ} {q : ℝ} {n : ℕ} (h : 0 < n) (hr : ridge u q n) :
+    (heights u q (n+1)).card = (heights u q n).card + 1 := by
+  have he : heights u q (n+1) = insert n (heights u q n) := by
+    ext k
+    rw [mem_heights,mem_insert,mem_heights]
+    by_cases hk : k = n
+    · subst k
+      exact iff_of_true ⟨by omega,h,hr⟩ (Or.inl rfl)
+    · simp only [hk,false_or,Nat.lt_succ_iff]
+      rw [show k ≤ n ↔ k < n by omega]
+  rw [he,card_insert_of_notMem (by simp [mem_heights])]
+
+theorem line_step {f : ℕ → ℤ} (hf : ∀ k, |(f k:ℝ)| ≤ 1)
+    {t : ℝ} (ht : |t| ≤ 1) (k : ℕ) : line f t (k+1) ≤ line f t k + 1 := by
+  simp only [line,tally,sum_range_succ,Int.cast_add,mul_add]
+  have h := (le_abs_self (t*(f (k+1):ℝ))).trans
+    ((abs_mul _ _).trans_le (mul_le_one₀ ht (abs_nonneg _) (hf (k+1))))
+  linarith
+
+end TrackGate
+
+#print axioms TrackGate.mem_heights
+#print axioms TrackGate.heights_mono
+#print axioms TrackGate.heights_succ
+#print axioms TrackGate.line_step
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+theorem path_bound {u : ℕ → ℝ} (h0 : u 0 = 0) (hu : ∀ k, u (k+1) ≤ u k+1)
+    {q : ℝ} (hq : 0 ≤ q) (n : ℕ) :
+    u n - q*n ≤ ((heights u q (n+1)).card:ℝ) := by
+  induction n using Nat.strong_induction_on with
+  | h n ih =>
+    by_cases hn : 0 < n
+    · by_cases hr : ridge u q n
+      · rw [heights_succ hn hr,Nat.cast_add,Nat.cast_one]
+        obtain ⟨k,rfl⟩ := Nat.exists_eq_succ_of_ne_zero hn.ne'
+        have hk := ih k (by omega)
+        rw [Nat.cast_succ]
+        linarith only [hk,hu k,hq]
+      · unfold ridge at hr
+        push Not at hr
+        obtain ⟨k,hk,h⟩ := hr
+        exact h.trans ((ih k hk).trans (Nat.cast_le.mpr
+          (heights_mono u q (show k+1 ≤ n+1 by omega))))
+    · rw [show n = 0 by omega,h0,Nat.cast_zero,mul_zero,sub_zero]
+      positivity
+
+theorem ridge_increases {u : ℕ → ℝ} {q : ℝ} (hq : 0 ≤ q) {n : ℕ}
+    (hr : ridge u q n) {k : ℕ} (hk : k < n) : u k < u n := by
+  linarith only [hr k hk,mul_le_mul_of_nonneg_left
+    (show (k:ℝ) ≤ n from Nat.cast_le.mpr hk.le) hq]
+
+theorem records_le {f : ℕ → ℤ} (h0 : f 0 = 0) {q R : ℝ} (hq : 0 ≤ q)
+    {N : ℕ} (h : ∀ k < N, (tally f k:ℝ) ≤ R) :
+    (heights (line f 1) q N).card ≤ ⌊R⌋₊ := by
+  have he {i j : ℕ} (hj : j ∈ heights (line f 1) q N) (hi : i < j) :
+      tally f i < tally f j := by
+    have hh := ridge_increases hq (mem_heights.mp hj).2.2 hi
+    simp only [line,one_mul] at hh
+    exact_mod_cast hh
+  have hp {i : ℕ} (hi : i ∈ heights (line f 1) q N) : 0 < tally f i := by
+    simpa [tally,h0] using he hi (mem_heights.mp hi).2.1
+  have hh : (heights (line f 1) q N).card ≤ (Icc 1 ⌊R⌋₊).card := by
+    apply card_le_card_of_injOn (fun i => (tally f i).toNat)
+    · intro i hi
+      have hi' : i ∈ heights (line f 1) q N := hi
+      have hpos := hp hi'
+      refine mem_Icc.mpr ⟨by omega,Nat.le_floor ?_⟩
+      rw [← Int.cast_natCast,Int.toNat_of_nonneg hpos.le]
+      exact h i (mem_heights.mp hi').1
+    · intro i hi j hj hEq
+      change (tally f i).toNat = (tally f j).toNat at hEq
+      have hi' := hp hi
+      have hj' := hp hj
+      rcases lt_trichotomy i j with hlt|hl|hgt
+      · have := he hj hlt
+        omega
+      · exact hl
+      · have := he hi hgt
+        omega
+  simpa [Nat.card_Icc] using hh
+
+end TrackGate
+
+#print axioms TrackGate.path_bound
+#print axioms TrackGate.ridge_increases
+#print axioms TrackGate.records_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+def rate (N : ℕ) (a : ℝ) := (N:ℝ)^a/N
+
+def few (f : ℕ → ℤ) : Prop :=
+  ∀ a : ℝ, 1/2 < a → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧
+    ∃ t : ℝ, |t| = 1 ∧
+      ((heights (line f t) (rate N a) N).card:ℝ) ≤ (N:ℝ)^a
+
+def area (f : ℕ → ℤ) (t : ℝ) (N : ℕ) :=
+  ∑ k ∈ Icc 1 (N-1), (|(tally f k:ℝ)| + t*(tally f k:ℝ))
+
+theorem rate_nonneg (N : ℕ) (a : ℝ) : 0 ≤ rate N a := by
+  unfold rate
+  positivity
+
+theorem area_le {f : ℕ → ℤ} (h0 : f 0 = 0) (hf : ∀ k, |(f k:ℝ)| ≤ 1)
+    {N : ℕ} (hN : 1 ≤ N) {t a : ℝ} (ht : |t| = 1)
+    (hc : ((heights (line f t) (rate N a) N).card:ℝ) ≤ (N:ℝ)^a) :
+    area f t N ≤ 4*(N:ℝ)*(N:ℝ)^a := by
+  have hz : line f t 0 = 0 := by simp [line,tally,h0]
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr hN
+  unfold area
+  calc
+    _ ≤ ∑ _k ∈ Icc 1 (N-1), 4*(N:ℝ)^a := by
+      refine sum_le_sum fun k hk => ?_
+      have hk' : k+1 ≤ N := by have := (mem_Icc.mp hk).2; omega
+      have h := path_bound hz (line_step hf ht.le) (rate_nonneg N a) k
+      have hh := h.trans ((Nat.cast_le.mpr
+        (heights_mono (line f t) (rate N a) hk')).trans hc)
+      have hq : rate N a * k ≤ (N:ℝ)^a :=
+        (mul_le_mul_of_nonneg_left (Nat.cast_le.mpr (show k ≤ N by omega))
+          (rate_nonneg N a)).trans_eq (div_mul_cancel₀ _ hp.ne')
+      have ht' : |line f t k| = |(tally f k:ℝ)| := by rw [line,abs_mul,ht,one_mul]
+      rw [← ht']
+      change |line f t k| + line f t k ≤ _
+      rcases le_total 0 (line f t k) with hp'|hn'
+      · rw [abs_of_nonneg hp']
+        linarith only [hh,hq]
+      · rw [abs_of_nonpos hn',neg_add_cancel]
+        positivity
+    _ ≤ _ := by
+      rw [sum_const,nsmul_eq_mul]
+      have he : ((Icc 1 (N-1)).card:ℝ) ≤ N := Nat.cast_le.mpr (by rw [Nat.card_Icc];omega)
+      exact (mul_le_mul_of_nonneg_right he (by positivity : 0 ≤ 4*(N:ℝ)^a)).trans_eq
+        (by ring)
+
+end TrackGate
+
+#print axioms TrackGate.rate_nonneg
+#print axioms TrackGate.area_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+theorem few_of_prefix {f : ℕ → ℤ} (h0 : f 0 = 0) (h : PrefixPower f (1/2)) :
+    few f := by
+  intro a ha L
+  obtain ⟨p,hp,hpa⟩ := exists_between ha
+  obtain ⟨K,hK,hf⟩ := h p hp
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hpa)).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨N,hN,hL,hn⟩ := ((ht.eventually (eventually_ge_atTop K)).and
+    ((eventually_ge_atTop L).and (eventually_ge_atTop 1))).exists
+  change K ≤ (N:ℝ)^(a-p) at hN
+  have hx : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  refine ⟨N,hL,1,abs_one,?_⟩
+  refine (Nat.cast_le.mpr (records_le h0 (rate_nonneg N a) ?_)).trans
+      (Nat.floor_le (show 0 ≤ (N:ℝ)^a by positivity))
+  intro k hk
+  have hr : (k:ℝ)+1 ≤ N := by exact_mod_cast (show k+1 ≤ N from hk)
+  refine (le_abs_self _).trans ((hf k).trans ?_)
+  calc
+    _ ≤ (N:ℝ)^(a-p)*(N:ℝ)^p :=
+      mul_le_mul hN (Real.rpow_le_rpow (by positivity) hr (by linarith))
+        (by positivity) (by positivity)
+    _ = _ := by rw [← Real.rpow_add hx,sub_add_cancel]
+
+theorem sparse_of_few {f : ℕ → ℤ} (h0 : f 0 = 0) (hf : ∀ k, |(f k:ℝ)| ≤ 1)
+    (h : few f) (a : ℝ) (ha : 1/2 < a) (L : ℕ) :
+    ∃ N : ℕ, L ≤ N ∧ ∃ t : ℝ, |t| ≤ 1 ∧ area f t N ≤ (N:ℝ)^(a+1) := by
+  obtain ⟨b,hb,hba⟩ := exists_between ha
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr hba)).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨K,hK⟩ := eventually_atTop.1 (((ht.eventually
+    (eventually_ge_atTop 4)).and (eventually_ge_atTop 1)).and (eventually_ge_atTop L))
+  obtain ⟨N,hN,t,h1,hw⟩ := h b hb K
+  obtain ⟨⟨h4,hn⟩,hl⟩ := hK N hN
+  change 4 ≤ (N:ℝ)^(a-b) at h4
+  have hp : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  refine ⟨N,hl,t,h1.le,(area_le h0 hf hn h1 hw).trans ?_⟩
+  calc
+    _ ≤ (N:ℝ)^(a-b)*N*(N:ℝ)^b :=
+      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right h4 hp.le) (by positivity)
+    _ = _ := by
+      rw [← Real.rpow_add_one hp.ne',← Real.rpow_add hp,show a-b+1+b=a+1 by ring]
+
+end TrackGate
+
+#print axioms TrackGate.few_of_prefix
+#print axioms TrackGate.sparse_of_few
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+theorem W_iff_few_mu : W ↔ few (fun n => μ n) := by
+  constructor
+  · intro hw
+    exact few_of_prefix (by simp) (mertens_power le_rfl (by norm_num)
+      (right_of_RH (RH_of_W hw)))
+  · intro h
+    apply W_iff_side.mpr
+    exact sparse_of_few (by simp) (fun k => by exact_mod_cast abs_moebius_le_one (n := k)) h
+
+theorem W_iff_few_L : W ↔ few (fun n => liouville n) := by
+  constructor
+  · intro hw
+    exact few_of_prefix (by simp) (RawGate.W_iff_liouville.mp hw)
+  · intro h
+    apply RawGate.W_iff_sparseL.mpr
+    intro a ha L
+    obtain ⟨N,hN,t,ht,hb⟩ := sparse_of_few (by simp) liouville_abs h a ha L
+    refine ⟨N,hN,t,ht,?_⟩
+    simpa only [RawGate.budget,RawGate.partialL_range,area,tally] using hb
+
+theorem few_mu_iff_RH : few (fun n => μ n) ↔ RiemannHypothesis :=
+  W_iff_few_mu.symm.trans W_iff_RH
+
+theorem few_L_iff_RH : few (fun n => liouville n) ↔ RiemannHypothesis :=
+  W_iff_few_L.symm.trans W_iff_RH
+
+#check W_iff_few_mu
+#check W_iff_few_L
+#check few_mu_iff_RH
+#check few_L_iff_RH
+
+end TrackGate
+
+#print axioms TrackGate.W_iff_few_mu
+#print axioms TrackGate.W_iff_few_L
+#print axioms TrackGate.few_mu_iff_RH
+#print axioms TrackGate.few_L_iff_RH
+end RoundTwo
+end
