@@ -23042,7 +23042,6 @@ theorem tangent {x b : ℝ} (hx : 1 ≤ x) (hb : 0 ≤ b) (hb' : b ≤ 1) :
     show x*(1+1/x) = x+1 by rw [mul_add,mul_one,mul_div_cancel₀ _ hp.ne']] at hu
   refine hu.trans (le_of_eq ?_)
   field_simp
-  ring
 
 theorem roof_step {c K b : ℝ} (hK : 0 ≤ K) (hb : 0 ≤ b) (hb' : b ≤ 1)
     (n : ℕ) : roof c K b (n+1) ≤ roof c K b n + rise c K b n := by
@@ -23252,7 +23251,7 @@ theorem small_term {N k : ℕ} (hk : 1 ≤ k) (hn : k ≤ N) :
   have he : Real.log k ≤ Real.log ((N:ℝ)+1) :=
     Real.log_le_log (Nat.cast_pos.mpr hk)
       ((Nat.cast_le.mpr hn).trans (le_add_of_nonneg_right zero_le_one))
-  rw [term,abs_mul,abs_mul,abs_of_nonneg hl,abs_of_nonneg (Nat.cast_nonneg _)]
+  rw [term,abs_mul,abs_mul,abs_of_nonneg hl,abs_of_nonneg (Nat.cast_nonneg (α := ℝ) (gap N k))]
   exact mul_le_mul ((mul_le_of_le_one_left hl hm).trans he)
     (Nat.cast_le.mpr (gap_le hk N)) (Nat.cast_nonneg _) (hl.trans he)
 
@@ -23324,7 +23323,8 @@ theorem swing_power {a C K : ℝ} (ha : 0 ≤ a) (hc : 0 ≤ C)
     {n : ℕ} (hn : 1 ≤ n) : swing n ≤ (2*C+K)*n*((n:ℝ)+1)^a := by
   rcases eq_or_lt_of_le hn with h|h
   · subst n
-    simp [swing,bill,total,Finset.sum_range_succ] <;> positivity
+    simp [swing,bill,total,Finset.sum_range_succ]
+    positivity
   have he := Real.rpow_le_rpow (Nat.cast_nonneg n)
     (show (n:ℝ) ≤ n+1 by linarith) ha
   have h1 := mul_le_mul_of_nonneg_left he (show 0 ≤ C*n by positivity)
