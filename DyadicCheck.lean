@@ -55,6 +55,8 @@ import Mathlib.NumberTheory.EulerProduct.DirichletLSeries
 import Mathlib.NumberTheory.LSeries.HurwitzZetaValues
 import Mathlib.Data.Rat.BigOperators
 import Mathlib.Analysis.Normed.Group.Tannery
+import Mathlib.NumberTheory.Chebyshev
+import Mathlib.Algebra.BigOperators.Module
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5470,7 +5472,7 @@ theorem RH_of_prefix {C d : ℝ} (hd : d ≠ 0)
   have h2 : 0 < ((n:ℝ)+1)*rise n (3/4) := by positivity
   refine (div_nonneg hn h2.le).trans_eq ?_
   unfold smoothed cesaro guardCoeff
-  simp only [div_eq_mul_inv,mul_inv]
+  rw [add_div, mul_div_mul_right _ _ h1.ne']
   ring
 
 end NewtonGate
@@ -5555,5 +5557,509 @@ end NewtonGate
 #print axioms NewtonGate.cumulative_limit
 #print axioms NewtonGate.RH_of_cumulative
 #print axioms NewtonGate.W_of_cumulative
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset ArithmeticFunction MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+theorem kernel_decay {q : ℝ} (hq : 0 ≤ q) (hu : q ≤ 1) (k : ℕ) :
+    (1+((k:ℝ)+1)*q)^2 * (1-q)^k ≤ 4 := by
+  have h : 1+((k:ℝ)+1)*q ≤ 2*Real.exp (k*q/2) := by
+    linarith [Real.add_one_le_exp (k*q/2)]
+  have h1 : 1-q ≤ Real.exp (-q) := by linarith [Real.add_one_le_exp (-q)]
+  calc
+    _ ≤ (2*Real.exp (k*q/2))^2 * Real.exp (-q)^k := by
+      apply mul_le_mul (pow_le_pow_left₀ (by positivity) h _)
+        (pow_le_pow_left₀ (sub_nonneg.mpr hu) h1 _) (pow_nonneg (sub_nonneg.mpr hu) _)
+        (by positivity)
+    _ = 4 := by
+      rw [mul_pow, ← Real.exp_nat_mul, ← Real.exp_nat_mul, mul_assoc,
+        ← Real.exp_add, show ((2:ℕ):ℝ)*(k*q/2)+k*(-q) = 0 by push_cast; ring,
+        Real.exp_zero]
+      norm_num
+
+theorem kernel_first {q : ℝ} (hq : 0 ≤ q) (hu : q ≤ 1) {n : ℕ} (hn : 1 ≤ n) :
+    (1+(n:ℝ)*q) * (1-q)^n ≤ 4 := by
+  obtain _|k := n
+  · omega
+  rw [Nat.cast_succ,pow_succ]
+  refine le_trans ?_ (kernel_decay hq hu k)
+  have h1 : 1-q ≤ 1+((k:ℝ)+1)*q := by nlinarith [(Nat.cast_nonneg (α := ℝ) k)]
+  rw [sq]
+  calc
+    _ = (1+((k:ℝ)+1)*q)*(1-q)*(1-q)^k := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left h1 (by positivity))
+      (pow_nonneg (sub_nonneg.mpr hu) _)
+
+theorem sqrt_fraction (x y : ℝ) (hx : 0 ≤ x) (hy : 1 ≤ y) :
+    1/(x^2+y^2) ≤ 4/(x+y) - 4/(x+1+y) := by
+  have hp : 0 < y := by linarith
+  have h1 : 0 < x+y := by positivity
+  have h2 : 0 < x+1+y := by positivity
+  have h3 : 0 < x^2+y^2 := by positivity
+  field_simp
+  nlinarith [sq_nonneg (x-y), mul_le_mul_of_nonneg_left (by linarith : 1 ≤ x+y) h1.le]
+
+end NewtonGate
+
+#print axioms NewtonGate.kernel_decay
+#print axioms NewtonGate.kernel_first
+#print axioms NewtonGate.sqrt_fraction
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset ArithmeticFunction MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+theorem decreasing_sum (w f g : ℕ → ℝ) (hw : Antitone w)
+    (hp : ∀ n, 0 ≤ w n) (hs : ∀ n, ∑ i ∈ Finset.range n, f i ≤ ∑ i ∈ Finset.range n, g i)
+    (n : ℕ) :
+    ∑ i ∈ Finset.range n, w i * f i ≤ ∑ i ∈ Finset.range n, w i * g i := by
+  have h1 := Finset.sum_range_by_parts w f n
+  have h2 := Finset.sum_range_by_parts w g n
+  simp only [smul_eq_mul] at h1 h2
+  rw [h1,h2]
+  apply sub_le_sub (mul_le_mul_of_nonneg_left (hs _) (hp _))
+  exact Finset.sum_le_sum fun i _ =>
+    mul_le_mul_of_nonpos_left (hs _) (sub_nonpos.mpr (hw (Nat.le_succ i)))
+
+theorem mass_psi (M : ℕ) :
+    ∑ m ∈ Finset.range M, vonMangoldt m ≤ 7*(M:ℝ) := by
+  have h := Chebyshev.psi_le_const_mul_self (Nat.cast_nonneg (α := ℝ) M)
+  rw [Chebyshev.psi_eq_sum_Icc, Nat.floor_natCast] at h
+  refine le_trans ?_ (h.trans (mul_le_mul_of_nonneg_right ?_ (Nat.cast_nonneg M)))
+  · exact Finset.sum_le_sum_of_subset_of_nonneg
+      (fun i hi => Finset.mem_Icc.mpr ⟨Nat.zero_le _, (Finset.mem_range.mp hi).le⟩)
+      (fun _ _ _ => vonMangoldt_nonneg)
+  · linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 4)]
+
+theorem weighted_sum (y : ℝ) (hy : 1 ≤ y) (M : ℕ) :
+    ∑ m ∈ Finset.range M, (1/((m:ℝ)^2+y^2))*(2*vonMangoldt m+1) ≤ 60/y := by
+  have hy' : 0 < y := by linarith
+  let w (m : ℕ) := 1/((m:ℝ)^2+y^2)
+  have hw : Antitone w := by
+    intro i j hij
+    unfold w
+    gcongr
+  have hs (N : ℕ) :
+      ∑ m ∈ Finset.range N, (2*vonMangoldt m+1) ≤ ∑ _m ∈ Finset.range N, (15:ℝ) := by
+    rw [Finset.sum_add_distrib, ← Finset.mul_sum]
+    simp only [Finset.sum_const,Finset.card_range,nsmul_eq_mul]
+    linarith [mass_psi N]
+  refine (decreasing_sum w _ _ hw (fun _ => by unfold w; positivity) hs M).trans ?_
+  rw [← Finset.sum_mul]
+  let R (m : ℕ) := 4/((m:ℝ)+y)
+  calc
+    _ ≤ (∑ m ∈ Finset.range M, (R m - R (m+1)))*15 := by
+      refine mul_le_mul_of_nonneg_right (Finset.sum_le_sum fun m _ => ?_) (by norm_num)
+      unfold R w
+      rw [Nat.cast_succ]
+      exact sqrt_fraction m y (Nat.cast_nonneg _) hy
+    _ = (R 0 - R M)*15 := by rw [Finset.sum_range_sub']
+    _ ≤ R 0 * 15 := by
+      have : 0 ≤ R M := by unfold R; positivity
+      gcongr
+      exact sub_le_self _ this
+    _ = 60/y := by simp only [R,Nat.cast_zero,zero_add]; ring
+
+end NewtonGate
+
+#print axioms NewtonGate.decreasing_sum
+#print axioms NewtonGate.mass_psi
+#print axioms NewtonGate.weighted_sum
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset ArithmeticFunction MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+def primeAtom (n m : ℕ) := primePart 0 m * (1-primeBase m)^n
+
+theorem primeBase_le (m : ℕ) : primeBase m ≤ 1 :=
+  Real.exp_le_one_iff.mpr (by linarith [Real.log_natCast_nonneg m])
+
+theorem primeAtom_nonneg (n m : ℕ) : 0 ≤ primeAtom n m :=
+  mul_nonneg (primePart_nonneg _ _) (pow_nonneg (sub_nonneg.mpr (primeBase_le _)) _)
+
+theorem zlog_atom {n : ℕ} (hn : 1 ≤ n) :
+    values zlog n = ∑' m, primeAtom n m := by
+  have hv := integral_values (μ := Measure.count) (F := zlog)
+    (f := fun m x => primePart x m)
+    (fun _ h => primePart_integrable h) (fun _ h => primePart_sum h) n
+  have h1 (m : ℕ) : values (fun x => primePart x m) n = primeAtom n m := by
+    have hh := alt_term (primePart 0 m) (primeBase m) n
+    simp only [values,primePart_eq,alt_sub,alt_const,zero_pow (by omega : n ≠ 0),
+      mul_zero,sub_zero] at hh
+    exact hh
+  simp only [h1] at hv
+  rw [← hv]
+  have hi : Integrable (primeAtom n) Measure.count := by
+    apply (primePart_integrable (x := 0) (by norm_num)).mono'
+      (measurable_of_countable _).aestronglyMeasurable
+    filter_upwards with m
+    rw [Real.norm_eq_abs,abs_of_nonneg (primeAtom_nonneg n m)]
+    exact mul_le_of_le_one_right (primePart_nonneg _ _)
+      (pow_le_one₀ (sub_nonneg.mpr (primeBase_le m))
+        (sub_le_self _ (Real.exp_pos _).le))
+  rw [integral_countable hi]
+  simp [measureReal_def]
+
+theorem primeBase_eq {m : ℕ} (hm : 0 < (m:ℝ)) : primeBase m = 1/(m:ℝ)^2 := by
+  rw [primeBase,neg_mul,Real.exp_neg, show (2:ℝ)*Real.log m =
+    Real.log ((m:ℝ)^2) by rw [Real.log_pow];norm_num,Real.exp_log (by positivity), one_div]
+
+theorem log_weight (n m : ℕ) (hn : 1 ≤ n) :
+    Real.log n * (vonMangoldt m / Real.log m) ≤
+      2*vonMangoldt m + n*primeBase m := by
+  have hp : 0 ≤ primeBase m := (Real.exp_pos _).le
+  rcases (Real.log_natCast_nonneg m).eq_or_lt with h|h
+  · rw [← h,div_zero,mul_zero]
+    exact add_nonneg (mul_nonneg (by norm_num) vonMangoldt_nonneg) (by positivity)
+  have hm : 0 < (m:ℝ) := by
+    have hm0 : m ≠ 0 := fun h0 => by simp [h0] at h
+    exact_mod_cast Nat.pos_of_ne_zero hm0
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast (by omega : 0 < n)
+  have hp' : 0 < primeBase m := Real.exp_pos _
+  have ht := Real.log_le_sub_one_of_pos (by positivity : 0 < (n:ℝ)*primeBase m)
+  rw [Real.log_mul hn'.ne' hp'.ne', primeBase, Real.log_exp] at ht
+  have hl : Real.log n ≤ 2*Real.log m + n*primeBase m := by
+    unfold primeBase
+    linarith
+  have hq := div_nonneg (vonMangoldt_nonneg (n := m)) h.le
+  refine (mul_le_mul_of_nonneg_right hl hq).trans ?_
+  rw [add_mul,mul_assoc (2:ℝ), mul_div_cancel₀ _ h.ne']
+  exact add_le_add le_rfl (mul_le_of_le_one_right (by positivity)
+    ((div_le_one h).mpr vonMangoldt_le_log))
+
+end NewtonGate
+
+#print axioms NewtonGate.zlog_atom
+#print axioms NewtonGate.primeBase_eq
+#print axioms NewtonGate.log_weight
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset ArithmeticFunction MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+theorem kernel_both {q : ℝ} (hq : 0 ≤ q) (hu : q ≤ 1) {n : ℕ} (hn : 1 ≤ n) :
+    (1+(n:ℝ)*q)^2 * (1-q)^n ≤ 4 := by
+  obtain _|k := n
+  · omega
+  rw [Nat.cast_succ,pow_succ,← mul_assoc]
+  exact (mul_le_of_le_one_right (mul_nonneg (sq_nonneg _)
+    (pow_nonneg (sub_nonneg.mpr hu) k)) (sub_le_self _ hq)).trans
+      (kernel_decay hq hu k)
+
+theorem primeAtom_le {n : ℕ} (hn : 1 ≤ n) (m : ℕ) :
+    Real.log n * primeAtom n m ≤ 4 * (1/((m:ℝ)^2+n) * (2*vonMangoldt m+1)) := by
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast (by omega : 0 < n)
+  have hv : 0 ≤ vonMangoldt m := vonMangoldt_nonneg
+  rcases eq_or_ne m 0 with rfl|hm
+  · simp only [primeAtom,primePart,Nat.cast_zero,Real.log_zero,mul_zero,div_zero,
+      zero_mul]
+    positivity
+  have hm' : 0 < (m:ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hm)
+  have hq : 0 ≤ primeBase m := (Real.exp_pos _).le
+  have hr : 0 ≤ 1-primeBase m := sub_nonneg.mpr (primeBase_le m)
+  have h : primePart 0 m =
+      (vonMangoldt m / Real.log m) * primeBase m := by
+    rw [primePart, primeBase_eq hm', mul_zero, sub_zero, Real.rpow_two,
+      mul_comm ((m:ℝ)^2), ← div_div, div_eq_mul_one_div]
+  have he : primeBase m * ((m:ℝ)^2+n) = 1+n*primeBase m := by
+    rw [mul_add,primeBase_eq hm',one_div,inv_mul_cancel₀ (by positivity),mul_comm (n:ℝ)]
+  have h1 : Real.log n * (vonMangoldt m / Real.log m) ≤
+      (2*vonMangoldt m + 1)*(1+n*primeBase m) := by
+    refine (log_weight n m hn).trans ?_
+    nlinarith [mul_nonneg hv (by positivity : 0 ≤ (n:ℝ)*primeBase m)]
+  apply (mul_le_mul_iff_left₀ (by positivity : 0 < (m:ℝ)^2+n)).mp
+  calc
+    _ = (Real.log n * (vonMangoldt m / Real.log m)) *
+          ((1+n*primeBase m)*(1-primeBase m)^n) := by
+      rw [primeAtom,h,← he]
+      ring
+    _ ≤ ((2*vonMangoldt m+1)*(1+n*primeBase m)) *
+          ((1+n*primeBase m)*(1-primeBase m)^n) :=
+      mul_le_mul_of_nonneg_right h1 (by positivity)
+    _ = (2*vonMangoldt m+1)*((1+n*primeBase m)^2*(1-primeBase m)^n) := by ring
+    _ ≤ (2*vonMangoldt m+1)*4 :=
+      mul_le_mul_of_nonneg_left (kernel_both hq (primeBase_le m) hn) (by positivity)
+    _ = _ := by
+      have hd : 0 < (m:ℝ)^2+n := by positivity
+      field_simp
+
+theorem zlog_bound {n : ℕ} (hn : 1 ≤ n) :
+    0 ≤ values zlog n ∧ Real.log n * values zlog n ≤ 240/Real.sqrt n := by
+  rw [zlog_atom hn]
+  refine ⟨tsum_nonneg (primeAtom_nonneg n), ?_⟩
+  rw [← tsum_mul_left]
+  refine Real.tsum_le_of_sum_range_le (fun m => mul_nonneg (Real.log_natCast_nonneg _)
+    (primeAtom_nonneg _ _)) ?_
+  intro M
+  refine (Finset.sum_le_sum (s := Finset.range M) (fun m _ => primeAtom_le hn m)).trans ?_
+  rw [← Finset.mul_sum]
+  have hy : 1 ≤ Real.sqrt n := Real.one_le_sqrt.mpr (by exact_mod_cast hn)
+  have h := weighted_sum (Real.sqrt n) hy M
+  rw [Real.sq_sqrt (Nat.cast_nonneg _)] at h
+  exact (mul_le_mul_of_nonneg_left h (by norm_num : (0:ℝ) ≤ 4)).trans_eq (by ring)
+
+end NewtonGate
+
+#print axioms NewtonGate.kernel_both
+#print axioms NewtonGate.primeAtom_le
+#print axioms NewtonGate.zlog_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+def halfExp (t : ℝ) := Real.exp (-(t/2))
+
+def curve (n : ℕ) (t : ℝ) := -16*halfExp t/(1+Real.sqrt n * halfExp t)
+def slope (n : ℕ) (t : ℝ) := 8*halfExp t/(1+Real.sqrt n * halfExp t)^2
+
+theorem curve_deriv (n : ℕ) (t : ℝ) : HasDerivAt (curve n) (slope n t) t := by
+  have hp : 0 < halfExp t := Real.exp_pos _
+  have h : HasDerivAt halfExp (halfExp t * (-(1/2))) t :=
+    ((hasDerivAt_id' t).div_const (2:ℝ)).neg.exp
+  have h1 := (h.const_mul (-16:ℝ)).div
+    ((h.const_mul (Real.sqrt n)).const_add (1:ℝ))
+    (show 1+Real.sqrt n * halfExp t ≠ 0 by positivity)
+  convert h1 using 1
+  unfold slope
+  ring
+
+theorem curve_lim (n : ℕ) : Tendsto (curve n) atTop (𝓝 0) := by
+  have h : Tendsto halfExp atTop (𝓝 0) :=
+    Real.tendsto_exp_neg_atTop_nhds_zero.comp
+      ((show Tendsto (fun y : ℝ => y) atTop atTop from tendsto_id).atTop_div_const (by norm_num : (0:ℝ)<2))
+  have hl := (h.const_mul (-16:ℝ)).div ((h.const_mul (Real.sqrt n)).const_add (1:ℝ))
+    (by norm_num)
+  simpa only [mul_zero,add_zero,zero_div] using hl
+
+theorem slope_nonneg (n : ℕ) (t : ℝ) : 0 ≤ slope n t := by
+  unfold slope halfExp
+  positivity
+
+theorem slope_bound {n : ℕ} (hn : 1 ≤ n) :
+    IntegrableOn (slope n) (Ioi 0) ∧
+       (∫ t in Ioi (0:ℝ), slope n t) ≤ 16 / Real.sqrt n := by
+  have hd : ∀ t ∈ Ici (0:ℝ), HasDerivAt (curve n) (slope n t) t := fun t _ => curve_deriv n t
+  have hp : ∀ t ∈ Ioi (0:ℝ), 0 ≤ slope n t := fun t _ => slope_nonneg n t
+  refine ⟨integrableOn_Ioi_deriv_of_nonneg' hd hp (curve_lim n), ?_⟩
+  rw [integral_Ioi_of_hasDerivAt_of_nonneg' hd hp (curve_lim n)]
+  simp only [curve, halfExp, zero_div, neg_zero, Real.exp_zero, mul_one, zero_sub,
+    neg_div, neg_neg]
+  have h : 0 < Real.sqrt n := Real.sqrt_pos_of_pos (by exact_mod_cast (by omega : 0 < n))
+  exact div_le_div_of_nonneg_left (by norm_num) h (by linarith)
+
+end NewtonGate
+
+#print axioms NewtonGate.curve_deriv
+#print axioms NewtonGate.curve_lim
+#print axioms NewtonGate.slope_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+theorem log_ray_factor {n : ℕ} (hn : 1 ≤ n) {t : ℝ} (ht : 0 < t) :
+    Real.log n * t⁻¹ * (1-fade t) ≤ 1+n*fade t := by
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast (by omega : 0 < n)
+  have hq : 0 < fade t := Real.exp_pos _
+  have hs : 0 ≤ 1-fade t := sub_nonneg.mpr
+    (Real.exp_le_one_iff.mpr (neg_nonpos.mpr ht.le))
+  have hr : 1-fade t ≤ t := by unfold fade; linarith [Real.add_one_le_exp (-t)]
+  have hl : Real.log n ≤ t+n*fade t := by
+    have h := Real.log_le_sub_one_of_pos (mul_pos hn' hq)
+    rw [Real.log_mul hn'.ne' hq.ne', show Real.log (fade t) = -t from Real.log_exp _] at h
+    linarith
+  rw [mul_right_comm,← div_eq_mul_inv,div_le_iff₀ ht]
+  have h1 := mul_le_mul_of_nonneg_right hl hs
+  have h2 := mul_le_mul_of_nonneg_left hr (mul_pos hn' hq).le
+  nlinarith [mul_pos ht hq]
+
+theorem log_ray_decay {n : ℕ} (hn : 1 ≤ n) {t : ℝ} (ht : 0 < t) :
+    Real.log n * t⁻¹ * (1-fade t)^n ≤ 4/(1+n*fade t) := by
+  have hq : 0 < fade t := Real.exp_pos _
+  have hu : fade t ≤ 1 := Real.exp_le_one_iff.mpr (neg_nonpos.mpr ht.le)
+  have h := log_ray_factor hn ht
+  obtain _|k := n
+  · omega
+  rw [pow_succ',← mul_assoc,le_div_iff₀ (by positivity : 0 < 1 + (↑(k+1:ℕ):ℝ)*fade t)]
+  calc
+    _ ≤ (1+ (↑(k+1:ℕ):ℝ)*fade t)*(1-fade t)^k*(1+(↑(k+1:ℕ):ℝ)*fade t) :=
+      mul_le_mul_of_nonneg_right
+        (mul_le_mul_of_nonneg_right h (pow_nonneg (sub_nonneg.mpr hu) k)) (by positivity)
+    _ = (1+((k:ℝ)+1)*fade t)^2*(1-fade t)^k := by push_cast; ring
+    _ ≤ 4 := kernel_decay hq.le hu k
+
+theorem ray_to_slope {a t : ℝ} (ha : 1/2 ≤ a) (ht : 0 < t) {n : ℕ} (hn : 1 ≤ n) :
+    Real.log n * (ray a t * (1-fade t)^n) ≤ slope n t := by
+  have hp : 0 < halfExp t := Real.exp_pos _
+  have hq : 0 < fade t := Real.exp_pos _
+  have h1 : Real.exp (-(a*t)) ≤ halfExp t :=
+    Real.exp_le_exp.mpr (by nlinarith)
+  have h2 : (1+Real.sqrt n*halfExp t)^2 ≤ 2*(1+n*fade t) := by
+    have hsq : (Real.sqrt n*halfExp t)^2 = n*fade t := by
+      rw [mul_pow,Real.sq_sqrt (Nat.cast_nonneg _),halfExp,← Real.exp_nat_mul,
+        show ((2:ℕ):ℝ)* -(t/2) = -t by push_cast;ring]
+      rfl
+    nlinarith [sq_nonneg (1-Real.sqrt n*halfExp t)]
+  calc
+    _ = (Real.log n * t⁻¹ * (1-fade t)^n)*Real.exp (-(a*t)) := by unfold ray; ring
+    _ ≤ 4/(1+n*fade t)*halfExp t := mul_le_mul (log_ray_decay hn ht) h1
+      (Real.exp_pos _).le (by positivity)
+    _ ≤ _ := by
+      unfold slope
+      rw [div_mul_eq_mul_div, div_le_div_iff₀ (by positivity) (by positivity)]
+      linarith [mul_le_mul_of_nonneg_left h2 hp.le]
+
+end NewtonGate
+
+#print axioms NewtonGate.log_ray_factor
+#print axioms NewtonGate.log_ray_decay
+#print axioms NewtonGate.ray_to_slope
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+theorem lin_atom {a : ℝ} (ha : 1/2 ≤ a) {n : ℕ} (hn : 1 ≤ n) :
+    values (lin a) n = ∫ t in Ioi (0:ℝ), ray a t * (1-fade t)^n := by
+  have hi (x : ℝ) (hx : x < 1/2) :
+      IntegrableOn (fun t : ℝ => term (ray a t) (fade t) x) (Ioi 0) := by
+    simp only [ray_eq]
+    exact ray_integrable (by linarith : 0 < a-x) (by linarith)
+  have he (x : ℝ) (hx : x < 1/2) :
+      (∫ t in Ioi (0:ℝ), term (ray a t) (fade t) x) = lin a x - lin a 0 := by
+    have h0 : 0 < a := by linarith
+    have hc : Continuous fade := by unfold fade; fun_prop
+    have hl : Tendsto fade (𝓝[>] 0) (𝓝 1) := by
+      simpa [fade] using (hc.continuousWithinAt :
+        ContinuousWithinAt fade (Ioi 0) 0).tendsto
+    have h1 : 0 < a-x := by linarith
+    simp only [ray_eq]
+    rw [Frullani.integral_Ioi_eq (hc.continuousOn.locallyIntegrableOn measurableSet_Ioi)
+      h1 h0 hl Real.tendsto_exp_neg_atTop_nhds_zero (ray_integrable h1 h0),
+      smul_eq_mul, Real.log_div h0.ne' h1.ne', lin, lin, sub_zero]
+    ring
+  have hv := integral_values (μ := volume.restrict (Ioi 0))
+    (f := fun t => term (ray a t) (fade t)) (F := fun x => lin a x - lin a 0)
+    hi he n
+  simp only [alt_term,zero_pow (by omega : n ≠ 0),sub_zero] at hv
+  unfold values at hv
+  rw [alt_sub,alt_const,zero_pow (by omega : n ≠ 0),mul_zero,sub_zero] at hv
+  exact hv.symm
+
+theorem lin_bound {a : ℝ} (ha : 1/2 ≤ a) {n : ℕ} (hn : 1 ≤ n) :
+    0 ≤ values (lin a) n ∧ Real.log n * values (lin a) n ≤ 16/Real.sqrt n := by
+  have hh : ∀ᵐ t ∂volume.restrict (Ioi (0:ℝ)), 0 ≤ ray a t * (1-fade t)^n := by
+    filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with t ht
+    have ht' : 0 < t := ht
+    have h : 0 ≤ 1-fade t := sub_nonneg.mpr
+      (Real.exp_le_one_iff.mpr (neg_nonpos.mpr ht'.le))
+    unfold ray
+    positivity
+  rw [lin_atom ha hn]
+  refine ⟨integral_nonneg_of_ae hh, ?_⟩
+  rw [← integral_const_mul]
+  refine le_trans ?_ (slope_bound hn).2
+  refine integral_mono_of_nonneg ?_ (slope_bound hn).1 ?_
+  · exact hh.mono fun _ h => mul_nonneg (Real.log_natCast_nonneg _) h
+  filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with t ht
+  exact ray_to_slope ha ht hn
+
+end NewtonGate
+
+#print axioms NewtonGate.lin_atom
+#print axioms NewtonGate.lin_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem split_data (n : ℕ) :
+    values data n = values (lin (3/4)) n + values (lin (1/2)) n - values zlog n := by
+  have he : data = fun y => lin (3/4) y + lin (1/2) y - zlog y := by
+    funext y
+    unfold data lin zlog
+    ring
+  rw [he]
+  unfold values
+  rw [alt_sub,alt_add]
+
+theorem price_estimate {n : ℕ} (hn : 2 ≤ n) :
+    -32/Real.sqrt n ≤ Real.log n * Real.log (price n:ℝ) ∧
+      Real.log n * Real.log (price n:ℝ) ≤ 240/Real.sqrt n := by
+  have h : 1 ≤ n := by omega
+  obtain ⟨ha,ha'⟩ := lin_bound (a := 3/4) (by norm_num) h
+  obtain ⟨hb,hb'⟩ := lin_bound le_rfl h
+  obtain ⟨hc,hc'⟩ := zlog_bound h
+  have he := split_data n
+  rw [data_log hn] at he
+  have hl := Real.log_natCast_nonneg n
+  rw [show Real.log (price n:ℝ) = values zlog n - values (lin (3/4)) n -
+        values (lin (1/2)) n by linarith, mul_sub, mul_sub]
+  constructor
+  · rw [show (-32:ℝ)/Real.sqrt n = -(16/Real.sqrt n) - 16/Real.sqrt n by ring]
+    linarith [mul_nonneg hl hc]
+  · linarith [mul_nonneg hl ha, mul_nonneg hl hb]
+
+theorem price_bound {n : ℕ} (hn : 2 ≤ n) :
+    |Real.log (price n:ℝ)| ≤ 240/(Real.sqrt n*Real.log n) := by
+  have hh : 1 < (n:ℝ) := by exact_mod_cast (by omega : 1 < n)
+  obtain ⟨hl,hu⟩ := price_estimate hn
+  rw [← div_div, le_div_iff₀ (Real.log_pos hh), mul_comm, ← abs_of_pos (Real.log_pos hh),
+    ← abs_mul, abs_le]
+  refine ⟨le_trans ?_ hl,hu⟩
+  rw [← neg_div]
+  exact div_le_div_of_nonneg_right (by norm_num) (Real.sqrt_nonneg _)
+
+#check price_estimate
+#check price_bound
+
+end NewtonGate
+
+#print axioms NewtonGate.split_data
+#print axioms NewtonGate.price_estimate
+#print axioms NewtonGate.price_bound
 end RoundTwo
 end
