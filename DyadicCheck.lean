@@ -16151,7 +16151,7 @@ theorem log_major :
   have hsiz : 0 < sizeConst := by linarith [sizeConst_ge]
   let A := 100 * dirMajor 2 * C
   let P := 1 + A + ((2+k:ℕ):ℝ)/e
-  have hc := dirMajor_pos 2
+  have hMaj := dirMajor_pos 2
   have hA : 0 < A := by unfold A; positivity
   have hP : 1 ≤ P := le_add_of_le_of_nonneg (le_add_of_nonneg_right hA.le) (by positivity)
   have hp := zero_lt_one.trans_le hP
@@ -16233,5 +16233,285 @@ end TwinGate
 
 #print axioms TwinGate.log_major
 #print axioms TwinGate.density_major
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate PsiGate
+open scoped Topology FourierTransform
+
+namespace TwinGate
+
+theorem smooth_major {s : ℂ} (hs : 1 ≤ s.re) {C : ℝ} (hc : 0 < C)
+    (hh : ‖density s‖ ≤ C * stripBase s.im^(1/2:ℝ)) :
+    ‖smoothK 1 s * density s‖ ≤ smoothC 1*C * stripBase s.im^(-(3/2:ℝ)) := by
+  let T := stripBase s.im
+  have ht : 0 < T := stripBase_pos _
+  have hK : ‖smoothK 1 s‖ * T^2 ≤ smoothC 1 := smoothK_bound 1 (by linarith)
+  have hh' : T^(1/2:ℝ) = T^2 * T^(-(3/2:ℝ)) := by
+    rw [← Real.rpow_natCast T 2,← Real.rpow_add ht]
+    norm_num
+  rw [norm_mul]
+  calc
+    _ ≤ ‖smoothK 1 s‖ * (C*T^(1/2:ℝ)) := mul_le_mul_of_nonneg_left hh (norm_nonneg _)
+    _ = (‖smoothK 1 s‖*T^2*C) * T^(-(3/2:ℝ)) := by rw [hh']; ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hK hc.le)
+      (Real.rpow_nonneg ht.le _)
+
+theorem one_shift {x : ℝ} (hx : 1 ≤ x) :
+    (∫ t : ℝ, ordIntegrand density 1 x (line 2 t)) =
+     ∫ t : ℝ, ordIntegrand density 1 x (line 1 t) := by
+  obtain ⟨C,hC,hg⟩ := density_major
+  have hx' := zero_lt_one.trans_le hx
+  refine ord_vertical_shift (by norm_num : (1:ℝ) < 3/2)
+    (C := x^(2:ℝ)*(smoothC 1*C)) (by norm_num) ?_ ?_
+  · intro z hl _
+    have hp : 0 < z.re := by linarith
+    exact (differentiableAt_id.const_cpow (.inl (ofReal_ne_zero.mpr hx'.ne'))).mul
+      ((smoothK_diff 1 hp).mul (density_diff hp (regularZeta_ne_line hl)))
+  · intro z hl hr
+    rw [ordIntegrand,norm_mul,norm_cpow_eq_rpow_re_of_pos hx',mul_assoc]
+    exact mul_le_mul (Real.rpow_le_rpow_of_exponent_le hx hr)
+       (smooth_major hl hC (hg z hl hr)) (norm_nonneg _) (by positivity)
+
+def weight (t : ℝ) := smoothK 1 (line 1 t) * density (line 1 t)
+
+def angle (x : ℝ) := -((1/(2*Real.pi))*Real.log x)
+
+theorem twist {x : ℝ} (hx : 0 < x) (t : ℝ) :
+    (x:ℂ)^(line 1 t) = (x:ℂ)*osc (angle x) t := by
+  have hl : line 1 t = 1 + (t:ℂ)*I := by
+    apply Complex.ext <;> simp [line_re,line_im]
+  have ha : -2*Real.pi*t*angle x = Real.log x*t := by
+    unfold angle
+    have hp := Real.pi_pos
+    field_simp
+  have hx' : (x:ℂ) ≠ 0 := ofReal_ne_zero.mpr hx.ne'
+  rw [hl,cpow_add _ _ hx',cpow_one,cpow_def_of_ne_zero hx',← ofReal_log hx.le,
+    osc,ha,ofReal_mul,mul_assoc]
+
+theorem fourier_deficit {x : ℝ} (hx : 1 ≤ x) :
+    deficit 0 0 x⁻¹ =
+      (1/(2*Real.pi) : ℝ) • ((x:ℂ) * 𝓕 weight (angle x)) := by
+  have hx' := zero_lt_one.trans_le hx
+  rw [deficit_inv hx',one_shift hx,fourier_osc,← integral_const_mul]
+  congr 1
+  exact integral_congr_ae (Eventually.of_forall fun t => by
+    simp only [ordIntegrand,twist hx',weight,mul_assoc])
+
+end TwinGate
+
+#print axioms TwinGate.smooth_major
+#print axioms TwinGate.one_shift
+#print axioms TwinGate.twist
+#print axioms TwinGate.fourier_deficit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Metric MeasureTheory ArithmeticFunction PrimeGate PsiGate
+open scoped Topology FourierTransform
+
+namespace TwinGate
+
+theorem normalized {n : ℕ} (hn : 0 < n) :
+    ((err n:ℂ)/(n:ℂ)^2) = ((1/(2*Real.pi) : ℝ):ℂ) * 𝓕 weight (angle n) := by
+  have h : (1:ℝ) ≤ n := by exact_mod_cast (show 1 ≤ n from hn)
+  have hc : (n:ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+  rw [err_eq hn,fourier_deficit h,ofReal_natCast,real_smul]
+  field_simp
+
+theorem first_limit :
+    Tendsto (fun n : ℕ => err n/(n:ℝ)^2) atTop (𝓝 0) := by
+  have ht : Tendsto (fun n : ℕ => angle n) atTop (cocompact ℝ) :=
+    (tendsto_neg_atTop_atBot.comp
+      ((tendsto_const_mul_atTop_of_pos (by positivity : (0:ℝ) < 1/(2*Real.pi))).mpr
+        (Real.tendsto_log_atTop.comp (tendsto_natCast_atTop_atTop (R := ℝ))))).mono_right
+        atBot_le_cocompact
+  have hh := (Real.zero_at_infty_fourier weight).comp ht
+  have hl := ((tendsto_const_nhds (x := ((1/(2*Real.pi):ℝ):ℂ))).mul hh).norm
+  rw [mul_zero,norm_zero] at hl
+  rw [tendsto_zero_iff_norm_tendsto_zero]
+  refine hl.congr' ?_
+  filter_upwards [eventually_gt_atTop (0:ℕ)] with n hn
+  simp only [Function.comp_apply,← normalized hn]
+  rw [← Complex.norm_real (err n/(n:ℝ)^2),ofReal_div,ofReal_pow,ofReal_natCast]
+
+theorem bill_limit :
+    Tendsto (fun n : ℕ => bill n/(n:ℝ)^2) atTop (𝓝 (1/2)) := by
+  have hi : Tendsto (fun n : ℕ => (1:ℝ)/n) atTop (𝓝 0) :=
+    tendsto_const_nhds.div_atTop (tendsto_natCast_atTop_atTop (R := ℝ))
+  have hh := (((tendsto_const_nhds (x := (1:ℝ))).sub hi).div_const (2:ℝ)).sub first_limit
+  rw [sub_zero,sub_zero] at hh
+  refine hh.congr' ?_
+  filter_upwards [eventually_gt_atTop (0:ℕ)] with n hn
+  have hp : (n:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+  dsimp only [err]
+  field_simp
+  ring
+
+#check first_limit
+#check bill_limit
+
+end TwinGate
+
+#print axioms TwinGate.normalized
+#print axioms TwinGate.first_limit
+#print axioms TwinGate.bill_limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate
+open scoped Topology
+
+namespace TwinGate
+
+def score (n : ℕ) := Real.log (oddProduct n)/(n:ℝ)^2
+
+def Later : Prop :=
+  ∀ᶠ n : ℕ in atTop, ∃ m : ℕ, n < m ∧ oddProduct n ^ (m^2) ≤ oddProduct m ^ (n^2)
+
+def Doubles : Prop :=
+  ∀ᶠ n : ℕ in atTop, oddProduct n ^ 4 ≤ oddProduct (2*n)
+
+theorem product_below (N : ℕ) : Real.log (oddProduct N) ≤ bill N := by
+  rw [product_log,bill]
+  refine sum_le_sum fun n hn => ?_
+  have h : (n:ℝ) ≤ N := Nat.cast_le.mpr (mem_range.mp hn).le
+  refine mul_le_mul_of_nonneg_left ?_ (sub_nonneg.mpr h)
+  split
+  · exact vonMangoldt_nonneg
+  · exact le_rfl
+
+theorem score_tends : Tendsto score atTop (𝓝 (1/2)) := by
+  have hi : Tendsto (fun n : ℕ => (4:ℝ)/(n:ℝ)^(1/4:ℝ)) atTop (𝓝 0) :=
+    tendsto_const_nhds.div_atTop ((tendsto_rpow_atTop (by norm_num : (0:ℝ) < 1/4)).comp
+      (tendsto_natCast_atTop_atTop (R := ℝ)))
+  have hl := bill_limit.sub (hi.const_mul 2)
+  rw [mul_zero,sub_zero] at hl
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' hl bill_limit ?_ ?_
+  · filter_upwards [eventually_ge_atTop 2] with n hn
+    have h := (cost_squares n).trans (sqrt_cost hn (by norm_num : (1/2:ℝ) < 3/4))
+    have hx : 0 < (n:ℝ) := by exact_mod_cast (by omega : 0 < n)
+    have h1 : 2/(3/4-1/2:ℝ) * n * (n:ℝ)^(3/4:ℝ) =
+        2*(4/(n:ℝ)^(1/4:ℝ)) * (n:ℝ)^2 := by
+      rw [show (n:ℝ)^2 = (n:ℝ)*(n:ℝ)^(3/4:ℝ)*(n:ℝ)^(1/4:ℝ) by
+        rw [mul_assoc,← Real.rpow_add hx,show (3/4+1/4:ℝ)=1 by norm_num,Real.rpow_one,sq]]
+      field_simp
+      <;> ring
+    rw [h1] at h
+    change bill n/(n:ℝ)^2 - 2*(4/(n:ℝ)^(1/4:ℝ)) ≤ Real.log (oddProduct n)/(n:ℝ)^2
+    rw [sub_le_iff_le_add,div_le_iff₀ (by positivity),add_mul,div_mul_cancel₀ _ (by positivity)]
+    linarith
+  · exact Eventually.of_forall fun n =>
+      div_le_div_of_nonneg_right (product_below n) (sq_nonneg _)
+
+theorem compare_score {n m : ℕ} (hn : 0 < n) (hm : 0 < m) :
+    oddProduct n ^ (m^2) ≤ oddProduct m ^ (n^2) ↔ score n ≤ score m := by
+  have hn' : 0 < (n:ℝ) := Nat.cast_pos.mpr hn
+  have hm' : 0 < (m:ℝ) := Nat.cast_pos.mpr hm
+  have hp : 0 < (oddProduct n:ℝ) := Nat.cast_pos.mpr (product_pos n)
+  have hq : 0 < (oddProduct m:ℝ) := Nat.cast_pos.mpr (product_pos m)
+  rw [← Nat.cast_le (α := ℝ),Nat.cast_pow,Nat.cast_pow,
+    ← Real.log_le_log_iff (by positivity) (by positivity),Real.log_pow,Real.log_pow,
+    Nat.cast_pow,Nat.cast_pow,score,score,div_le_div_iff₀ (by positivity) (by positivity)]
+  rw [mul_comm ((m:ℝ)^2),mul_comm ((n:ℝ)^2)]
+
+theorem later_of_doubles (h : Doubles) : Later := by
+  filter_upwards [h,eventually_gt_atTop 0] with n hn hp
+  refine ⟨2*n,by omega,?_⟩
+  rw [mul_pow,show (2:ℕ)^2=4 by norm_num,pow_mul]
+  exact Nat.pow_le_pow_left hn _
+
+end TwinGate
+
+#print axioms TwinGate.product_below
+#print axioms TwinGate.score_tends
+#print axioms TwinGate.compare_score
+#print axioms TwinGate.later_of_doubles
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate
+open scoped Topology
+
+namespace TwinGate
+
+theorem no_last_peak (u : ℕ → ℝ) {l : ℝ} (ht : Tendsto u atTop (𝓝 l))
+    (h : ∀ᶠ n in atTop, ∃ m, n < m ∧ u n ≤ u m) :
+    ∀ᶠ n in atTop, u n ≤ l := by
+  obtain ⟨N,hN⟩ := eventually_atTop.mp h
+  filter_upwards [eventually_ge_atTop N] with n hn
+  by_contra! hl
+  have hstep (j : ℕ) : ∃ m, n ≤ m ∧ j ≤ m ∧ u n ≤ u m := by
+    induction j with
+    | zero => exact ⟨n,le_rfl,Nat.zero_le _,le_rfl⟩
+    | succ j ih =>
+      obtain ⟨m,hm,hm',hu⟩ := ih
+      obtain ⟨k,hk,hk'⟩ := hN m (hn.trans hm)
+      exact ⟨k,by omega,by omega,hu.trans hk'⟩
+  obtain ⟨L,hL⟩ := eventually_atTop.mp (ht.eventually (gt_mem_nhds hl))
+  obtain ⟨m,_,hm,hu⟩ := hstep L
+  exact (not_lt_of_ge hu) (hL m hm)
+
+theorem low_of_later (h : Later) :
+    ∀ᶠ n : ℕ in atTop, Real.log (oddProduct n) ≤ (n:ℝ)^2/2 := by
+  have hi : ∀ᶠ n : ℕ in atTop, ∃ m, n < m ∧ score n ≤ score m := by
+    filter_upwards [h,eventually_gt_atTop 0] with n hn hp
+    obtain ⟨m,hm,he⟩ := hn
+    exact ⟨m,hm,(compare_score hp (hp.trans hm)).mp he⟩
+  filter_upwards [no_last_peak score score_tends hi,eventually_gt_atTop 0] with n hn hp
+  have hp' : (0:ℝ) < n := Nat.cast_pos.mpr hp
+  rw [score,div_le_iff₀ (by positivity)] at hn
+  linarith
+
+theorem bills_of_later (h : Later) : Bills (1/2) := by
+  obtain ⟨L,hL⟩ := eventually_atTop.mp (low_of_later h)
+  let K : ℝ := ∑ n ∈ range L, |bill n|
+  have hk : 0 ≤ K := sum_nonneg fun n _ => abs_nonneg _
+  intro b hb _
+  let J := 2/(b-1/2)
+  have hj : 0 ≤ J := div_nonneg (by norm_num) (by linarith)
+  refine ⟨K+J,by positivity,?_⟩
+  intro n hn
+  have hp : (1:ℝ) ≤ n := by exact_mod_cast (show 1 ≤ n by omega)
+  have hr := Real.one_le_rpow hp (by linarith : 0 ≤ b)
+  rw [add_mul,add_mul]
+  rcases lt_or_ge n L with hl|hl
+  · have hh : |bill n| ≤ K :=
+      single_le_sum (f := fun i => |bill i|) (fun i _ => abs_nonneg _) (mem_range.mpr hl)
+    have h0 := (le_abs_self _).trans hh
+    have h1 := le_mul_of_one_le_right hk hp
+    have h2 := le_mul_of_one_le_right (by positivity : 0 ≤ K*(n:ℝ)) hr
+    linarith [sq_nonneg (n:ℝ),show 0 ≤ J*n*(n:ℝ)^b by positivity]
+  · have h1 : bill n - Real.log (oddProduct n) ≤ J * n * (n:ℝ)^b :=
+      (cost_squares n).trans (sqrt_cost hn hb)
+    linarith [hL n hl,show 0 ≤ K*n*(n:ℝ)^b by positivity]
+
+theorem RH_of_later (h : Later) : RiemannHypothesis := RH_of_bill (bills_of_later h)
+theorem W_of_later (h : Later) : W := W_of_RH (RH_of_later h)
+theorem RH_of_doubles (h : Doubles) : RiemannHypothesis := RH_of_later (later_of_doubles h)
+theorem W_of_doubles (h : Doubles) : W := W_of_later (later_of_doubles h)
+
+#check Later
+#check Doubles
+#check RH_of_later
+#check W_of_doubles
+
+end TwinGate
+
+#print axioms TwinGate.no_last_peak
+#print axioms TwinGate.low_of_later
+#print axioms TwinGate.bills_of_later
+#print axioms TwinGate.RH_of_later
+#print axioms TwinGate.W_of_later
+#print axioms TwinGate.RH_of_doubles
+#print axioms TwinGate.W_of_doubles
 end RoundTwo
 end
