@@ -7003,3 +7003,301 @@ end NewtonGate
 #print axioms NewtonGate.residual_nonzero
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+def radialRatio (t u : ℝ) (i : ℕ) := rise i t / rise i u
+
+variable {t u : ℝ}
+
+theorem ratio_down (ht : 0 < t) (htu : t < u) : Antitone (radialRatio t u) := by
+  apply antitone_nat_of_succ_le
+  intro i
+  apply sub_nonneg.mp
+  unfold radialRatio
+  rw [rise_ratio ht (ht.trans htu)]
+  have hu := ht.trans htu
+  have h1 := rise_pos ht i
+  have h2 := rise_pos hu i
+  have h3 := sub_pos.mpr htu
+  positivity
+
+theorem ratio_double (ht : 0 < t) (htu : t < u) (hu : u ≤ 1) {n : ℕ} (hn : 0 < n) :
+    (1+(u-t)/2) * radialRatio t u (n+n) ≤ radialRatio t u n := by
+  let R := radialRatio t u
+  have hp := ht.trans htu
+  have hp' := sub_pos.mpr htu
+  have hr (j : ℕ) : 0 < R j := div_pos (rise_pos ht _) (rise_pos hp _)
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast hn
+  have hd : (u-t)/2 * R (n+n) ≤ R n - R (n+n) := by
+    calc
+      _ = ∑ _i ∈ Finset.range n, (u-t) * R (n+n) / (n+n:ℝ) := by
+        rw [Finset.sum_const,card_range,nsmul_eq_mul]
+        field_simp
+        <;> ring
+      _ ≤ ∑ i ∈ Finset.range n, (R (n+i) - R (n+i+1)) := by
+        refine Finset.sum_le_sum fun i hi => ?_
+        have h := mem_range.mp hi
+        have hl : (i:ℝ)+1 ≤ n := by exact_mod_cast (show i+1 ≤ n by omega)
+        have hi' := (ratio_down ht htu (show n+i ≤ n+n by omega))
+        unfold R radialRatio
+        rw [rise_ratio ht hp, Nat.cast_add]
+        exact div_le_div₀ (mul_nonneg hp'.le (hr (n+i)).le)
+          (mul_le_mul_of_nonneg_left hi' hp'.le) (by positivity) (by linarith)
+      _ = _ := by
+        simpa only [← Nat.add_assoc, Nat.add_zero] using
+          Finset.sum_range_sub' (fun i => R (n+i)) n
+  change (1+(u-t)/2)*R (n+n) ≤ R n
+  linarith only [hd]
+
+def dyadicRatio (t u : ℝ) := (1+(u-t)/2)⁻¹
+
+theorem ratio_lt (ht : t < u) : 0 < dyadicRatio t u ∧ dyadicRatio t u < 1 := by
+  have h : 1 < 1+(u-t)/2 := by linarith
+  exact ⟨inv_pos.mpr (zero_lt_one.trans h), inv_lt_one_of_one_lt₀ h⟩
+
+theorem ratio_decay (ht : 0 < t) (htu : t < u) (hu : u ≤ 1)
+    {k n : ℕ} (hn : 2^k ≤ n) : radialRatio t u n ≤ dyadicRatio t u ^ k := by
+  refine (ratio_down ht htu hn).trans ?_
+  clear hn
+  induction k with
+  | zero =>
+    rw [pow_zero,pow_zero]
+    exact (ratio_down ht htu (Nat.zero_le 1)).trans_eq (by simp [radialRatio,rise])
+  | succ k ih =>
+    rw [pow_succ, mul_two,pow_succ',dyadicRatio,
+      le_inv_mul_iff₀ (by linarith : 0 < 1+(u-t)/2)]
+    exact (ratio_double ht htu hu (by positivity)).trans ih
+
+end NewtonGate
+
+#print axioms NewtonGate.ratio_down
+#print axioms NewtonGate.ratio_double
+#print axioms NewtonGate.ratio_lt
+#print axioms NewtonGate.ratio_decay
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset
+open scoped Topology
+
+namespace NewtonGate
+
+theorem level_mass {u : ℝ} (hu : 0 < u) (hu' : u < 1/2) :
+    ∃ C : ℝ, 0 < C ∧ ∀ d N : ℕ,
+    (∑ n ∈ Finset.range N, |level d n| * rise n u) ≤ C * 2^d := by
+  let a (n : ℕ) := |level 0 n| * rise n u
+  have ha : Summable a := by
+    refine (level_sum hu hu' 0).summable.abs.congr fun n => ?_
+    rw [abs_mul, abs_of_pos (rise_pos hu _)]
+  let C := 1 + ∑' i, a i
+  have h0 (i : ℕ) : 0 ≤ a i := mul_nonneg (abs_nonneg _) (rise_pos hu _).le
+  have hc : 0 < C := add_pos_of_pos_of_nonneg zero_lt_one (tsum_nonneg h0)
+  refine ⟨C,hc,?_⟩
+  intro d N
+  induction d with
+  | zero =>
+    rw [pow_zero,mul_one]
+    exact (ha.sum_le_tsum _ (fun i _ => h0 i)).trans (le_add_of_nonneg_left zero_le_one)
+  | succ d ih =>
+    let b (n : ℕ) := |level d n|
+    calc
+      _ ≤ ∑ n ∈ Finset.range N, cesaro b n * rise n u := by
+        refine sum_le_sum fun i _ => mul_le_mul_of_nonneg_right ?_ (rise_pos hu _).le
+        rw [level,cesaro,cesaro,abs_div,abs_of_pos (by positivity : 0 < (i:ℝ)+1)]
+        exact div_le_div_of_nonneg_right (Finset.abs_sum_le_sum_abs _ _) (by positivity)
+      _ ≤ C * 2^d / (1-u) := by
+        rw [le_div_iff₀ (by linarith : 0 < 1-u),cesaro_finite]
+        refine (sub_le_self _ (mul_nonneg ?_ (rise_pos hu N).le)).trans ih
+        exact sum_nonneg fun _ _ => abs_nonneg _
+      _ ≤ C * 2^(d+1) := by
+        rw [div_le_iff₀ (by linarith : 0 < 1-u),pow_succ,← mul_assoc,mul_assoc _ 2]
+        exact le_mul_of_one_le_right (by positivity) (by linarith)
+
+theorem level_cap :
+    ∃ C : ℝ, 0 < C ∧ ∀ d n, |level d n| ≤ C := by
+  obtain ⟨N,hN⟩ := eventually_atTop.mp (price_small 1 zero_lt_one)
+  let C := 1 + ∑ j ∈ Finset.range N, |level 0 j|
+  have hc : 1 ≤ C := le_add_of_nonneg_right (sum_nonneg fun _ _ => abs_nonneg _)
+  refine ⟨C,by linarith,?_⟩
+  intro d
+  induction d with
+  | zero =>
+    intro n
+    rcases lt_or_ge n N with hn | hn
+    · exact (single_le_sum (f := fun j => |level 0 j|) (fun j _ => abs_nonneg _)
+        (mem_range.mpr hn)).trans (le_add_of_nonneg_left zero_le_one)
+    have he : half n ≤ 1 :=
+      (rise_antitone (by norm_num : (0:ℝ)<1/2) (by norm_num) (Nat.zero_le n)).trans_eq
+        (by simp [rise])
+    simpa only [level,abs_neg,one_mul] using (hN _ hn).trans
+      (show 1*half n ≤ C by linarith)
+  | succ d ih =>
+    intro n
+    rw [level,cesaro,prefixA,abs_div,abs_of_pos (by positivity : 0 < (n:ℝ)+1),
+      div_le_iff₀ (by positivity : 0 < (n:ℝ)+1)]
+    calc
+      _ ≤ ∑ _j ∈ Finset.range (n+1), C :=
+        (Finset.abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => ih j)
+      _ = C * (n+1) := by simp [mul_comm]
+
+end NewtonGate
+
+#print axioms NewtonGate.level_mass
+#print axioms NewtonGate.level_cap
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem block_cap :
+    ∃ C : ℝ, 0 < C ∧ ∀ d N : ℕ, ∀ z : ℂ, ‖z‖ ≤ 1 →
+      ‖block (level d) N z‖ ≤ C * N := by
+  obtain ⟨C,hC,h⟩ := level_cap
+  refine ⟨C,hC,?_⟩
+  intro d N z hz
+  calc
+    _ ≤ ∑ _n ∈ Finset.range N, C := by
+      refine (norm_sum_le _ _).trans (sum_le_sum fun n _ => ?_)
+      rw [norm_mul,norm_real,Real.norm_eq_abs]
+      exact (mul_le_of_le_one_right (abs_nonneg _)
+        ((norm_poly_le hz _).trans_eq (rise_one _))).trans (h _ _)
+    _ = C * N := by simp [mul_comm]
+
+theorem cut_error {t u : ℝ} (ht : 0 < t) (htu : t < u) (hu : u < 1/2) :
+    ∃ C : ℝ, 0 < C ∧ ∀ d j N : ℕ, 2^j ≤ N → ∀ z : ℂ, ‖z‖ ≤ t →
+      ‖block (level d) N z - total (level d) z‖ ≤ dyadicRatio t u ^ j * (C * 2^d) := by
+  obtain ⟨C,hC,h⟩ := level_mass (ht.trans htu) hu
+  refine ⟨C,hC,?_⟩
+  intro d j N hj z hz
+  have hm : z ∈ ball (0:ℂ) u := by
+    rw [mem_ball,dist_zero_right]
+    exact hz.trans_lt htu
+  have hc := (block_limit (level_sum (ht.trans htu) hu d).summable).tendsto_at hm
+  rw [norm_sub_rev]
+  refine le_of_tendsto ((hc.sub_const (block (level d) N z)).norm) ?_
+  filter_upwards [eventually_ge_atTop N] with M hM
+  change ‖block (level d) M z - block (level d) N z‖ ≤ _
+  obtain ⟨K,rfl⟩ := Nat.exists_eq_add_of_le hM
+  rw [block,block,sum_range_add,add_sub_cancel_left]
+  let q := dyadicRatio t u ^ j
+  have hq : 0 ≤ q := (pow_pos (ratio_lt htu).1 _).le
+  calc
+    _ ≤ ∑ i ∈ Finset.range K, q*(|level d (N+i)|*rise (N+i) u) := by
+      refine (norm_sum_le _ _).trans (sum_le_sum fun i _ => ?_)
+      rw [norm_mul,norm_real,Real.norm_eq_abs,mul_left_comm q]
+      apply mul_le_mul_of_nonneg_left _ (abs_nonneg _)
+      have hr := ratio_decay ht htu (by linarith) (hj.trans (Nat.le_add_right N i))
+      exact (norm_poly_le hz _).trans ((div_le_iff₀ (rise_pos (ht.trans htu) (N+i))).mp hr)
+    _ ≤ q * (C * 2^d) := by
+      rw [← Finset.mul_sum]
+      apply mul_le_mul_of_nonneg_left _ hq
+      have hh := h d (N+K)
+      rw [sum_range_add] at hh
+      exact (le_add_of_nonneg_left (sum_nonneg fun i _ =>
+        mul_nonneg (abs_nonneg _) (rise_pos (ht.trans htu) _).le)).trans hh
+
+end NewtonGate
+
+#print axioms NewtonGate.block_cap
+#print axioms NewtonGate.cut_error
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def width (m : ℕ → ℕ) (i : ℕ) := (i+1)*(m i+1)
+def wall (m : ℕ → ℕ) (i : ℕ) := 2 ^ width m i
+def partialLevel (d m : ℕ → ℕ) : Family := fun i =>
+  block (level (d i)) (wall m i)
+def wholeLevel (d : ℕ → ℕ) : Family := fun i => total (level (d i))
+
+theorem width_ge (m : ℕ → ℕ) (i : ℕ) : m i ≤ width m i := by
+  unfold width
+  nlinarith
+
+theorem wall_nested (m : ℕ → ℕ) (i : ℕ) : wall m i ≤ wall (width m) i := by
+  unfold wall
+  apply Nat.pow_le_pow_right (by decide)
+  exact width_ge (width m) i
+
+theorem wall_fast (d m : ℕ → ℕ) (hd : ∀ i, d i ≤ m i)
+    {t : ℝ} (ht : 0 < t) (hu : t < 1/2) :
+    fast m (fun i z => partialLevel d m i z - wholeLevel d i z) (closedBall (0:ℂ) t) := by
+  obtain ⟨u,htu,hu'⟩ := exists_between hu
+  obtain ⟨C,hC,hcut⟩ := cut_error ht htu hu'
+  obtain ⟨hq,hq'⟩ := ratio_lt htu
+  let q := dyadicRatio t u
+  have hzero : Tendsto (fun i : ℕ => q^(i+1) * ((1+C)*2)) atTop (𝓝 0) := by
+    have hq0 : Tendsto (fun i : ℕ => q^i) atTop (𝓝 0) :=
+      tendsto_pow_atTop_nhds_zero_of_lt_one hq.le hq'
+    simpa only [pow_succ,zero_mul] using (hq0.mul_const q).mul_const ((1+C)*2)
+  intro A hA
+  unfold held
+  filter_upwards [hzero.eventually (gt_mem_nhds hA)] with i hi z hz
+  rw [mem_closedBall,dist_zero_right] at hz
+  refine (hcut (d i) (width m i) (wall m i) le_rfl z hz).trans ?_
+  have hc : C*2^(d i) ≤ ((1+C)*2)^(m i+1) :=
+    le_trans (mul_le_mul_of_nonneg_left
+      (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) ((hd i).trans (Nat.le_succ _))) hC.le)
+      (absorb hC.le (by norm_num) _)
+  refine (mul_le_mul_of_nonneg_left hc (pow_nonneg hq.le _)).trans ?_
+  rw [width,pow_mul,← mul_pow]
+  exact pow_le_pow_left₀ (mul_nonneg (pow_nonneg hq.le _) (by positivity))
+    (le_of_lt hi) _
+
+theorem wall_mild (d : ℕ → ℕ) :
+    mild (width d) (partialLevel d d) (closedBall (0:ℂ) 1) := by
+  obtain ⟨C,hC,h⟩ := block_cap
+  refine ⟨(1+C)*2,by positivity,?_⟩
+  unfold held
+  filter_upwards with i z hz
+  rw [mem_closedBall,dist_zero_right] at hz
+  refine (h (d i) (wall d i) z hz).trans ?_
+  rw [wall,Nat.cast_pow,Nat.cast_ofNat]
+  exact (mul_le_mul_of_nonneg_left
+    (pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) (Nat.le_succ _)) hC.le).trans
+      (absorb hC.le (by norm_num) _)
+
+def slowDepth : Prop :=
+  ∀ B : ℕ, ∃ d N : ℕ, B^(d+1) ≤ N ∧ passes N d
+
+theorem slowDepth.rows (h : slowDepth) :
+    ∃ d : ℕ → ℕ, ∀ i n, n < wall (width d) i → 0 ≤ level (d i) n := by
+  choose d N hN hp using fun i : ℕ => h (2^((i+2)^2))
+  refine ⟨d,?_⟩
+  intro i n hn
+  have hh := hN i
+  rw [← pow_mul] at hh
+  apply (passes_iff _ _).mp (hp i) n
+  refine hn.le.trans (le_trans ?_ hh)
+  apply Nat.pow_le_pow_right (by decide)
+  unfold width
+  nlinarith [Nat.zero_le (i * d i)]
+
+end NewtonGate
+
+#print axioms NewtonGate.width_ge
+#print axioms NewtonGate.wall_nested
+#print axioms NewtonGate.wall_fast
+#print axioms NewtonGate.wall_mild
+#print axioms NewtonGate.slowDepth.rows
+end RoundTwo
+end
