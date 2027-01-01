@@ -21041,9 +21041,7 @@ theorem marks_cv {s : ℂ} (hs : 1 < s.re) : MellinConvergent marks s := by
   have h (i : ℕ) : ∫⁻ t, ‖f i t‖ₑ ∂m = ‖∫ t, ‖f i t‖ ∂m‖ₑ := by
     rw [← ofReal_norm (∫ t, ‖f i t‖ ∂m),
       Real.norm_of_nonneg (integral_nonneg (fun t => norm_nonneg (f i t))),
-      ofReal_integral_eq_lintegral_ofReal (Eventually.of_forall fun t => norm_nonneg (f i t))
-        (hf i).norm.1]
-    simp only [ofReal_norm]
+      ofReal_integral_norm_eq_lintegral_enorm (hf i)]
   refine lt_of_le_of_lt (b := ∫⁻ t, ∑' n, ‖f n t‖ₑ ∂m) ?_ ?_
   · refine lintegral_mono fun t => ?_
     change ‖(t:ℂ)^(s-1) • marks t‖ₑ ≤ _
@@ -21414,8 +21412,12 @@ theorem good_error {n : ℕ} (hg : Good n) {a : ℝ} (ha : 1/2 < a) :
   have hn' : n = 0 ∨ n = 1 := by omega
   rcases hn' with rfl|rfl
   · simp [err,bill]
-  · simp [err,bill]
-    <;> positivity
+  · have he : err 1 = 0 := by
+      unfold err bill
+      rw [show (1:ℕ) = 0+1 from rfl,Finset.sum_range_succ]
+      simp
+    rw [he,neg_zero]
+    positivity
 
 end PsiGate
 
@@ -21444,7 +21446,7 @@ theorem err_gap {n N : ℕ} (hn : n ≤ N) {M : ℝ}
     linarith [err_step N]
 
 theorem err_prefix {a d K b u J : ℝ} (ha : 1/2 < a)
-    (hd : 0 < d) (hk : 0 < K) (hs : Net d K)
+    (_hd : 0 < d) (hk : 0 < K) (hs : Net d K)
     (hb : a ≤ b) (hu : 0 ≤ u) (hu' : u ≤ b+d) (hj : 0 < J)
     (hf : ∀ n : ℕ, |(n:ℝ)-total n| ≤ J*((n:ℝ)+1)^u) :
     BillBound b (2/(a-1/2)+1+K*J) := by
