@@ -59,6 +59,7 @@ import Mathlib.NumberTheory.Chebyshev
 import Mathlib.Algebra.BigOperators.Module
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Complex.Liouville
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -7581,7 +7582,7 @@ theorem goodRows.half_plane {d : ℕ → ℕ} (hd : goodRows d)
   let U := {w : ℂ | w.re < b} ∩ {w : ℂ | ‖w‖ < ‖z‖+1}
   have ho : IsOpen U := (isOpen_lt continuous_re continuous_const).inter
     (isOpen_lt continuous_norm continuous_const)
-  refine ⟨U,ho.mem_nhds ⟨hb,lt_add_one _⟩,(1+|K|)*A,by positivity,?_⟩
+  refine ⟨U,ho.mem_nhds ⟨hb,lt_add_one ‖z‖⟩,(1+|K|)*A,by positivity,?_⟩
   unfold held
   filter_upwards [h] with i hi w hw
   have hp (j : ℕ) (hj : j < wall d i) := hd i j (hj.trans_le (wall_nested d i))
@@ -7616,7 +7617,8 @@ theorem goodRows.lifted_mild {d : ℕ → ℕ} (hd : goodRows d)
   have h := (powers_mild d z).mul (hd.half_plane hz)
   have hb : ContinuousAt (fun w => -block correction 2 w) z :=
     (block_diff correction 2).continuous.continuousAt.neg
-  simpa only [lifted,sub_eq_add_neg] using h.add (mildAt.fixed hb)
+  unfold lifted
+  simpa only [sub_eq_add_neg] using h.add (mildAt.fixed hb)
 
 end NewtonGate
 
@@ -7625,5 +7627,146 @@ end NewtonGate
 #print axioms NewtonGate.lifted_diff
 #print axioms NewtonGate.powers_mild
 #print axioms NewtonGate.goodRows.lifted_mild
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem local_log {u v : ℂ → ℂ} {U : Set ℂ} {c : ℂ} (ho : IsOpen U) (hc : c ∈ U)
+    (hu : DifferentiableOn ℂ u U) (hv : DifferentiableOn ℂ v U)
+    (he : (fun z => v z * Complex.exp (u z)) =ᶠ[𝓝 c] fun _ => 1) :
+    ∀ᶠ z in 𝓝 c, deriv v z + v z * deriv u z = 0 := by
+  have hg : ∀ᶠ z in 𝓝 c, (fun w => v w * Complex.exp (u w)) =ᶠ[𝓝 z] fun _ => 1 :=
+    he.eventually_nhds
+  filter_upwards [ho.mem_nhds hc,hg] with z hz he'
+  have h1 := (hv.differentiableAt (ho.mem_nhds hz)).hasDerivAt
+  have h2 := (hu.differentiableAt (ho.mem_nhds hz)).hasDerivAt.cexp
+  have h3 : deriv (fun w => v w * Complex.exp (u w)) z =
+      deriv v z * Complex.exp (u z) + v z * (Complex.exp (u z)*deriv u z) :=
+    (h1.mul h2).deriv
+  rw [he'.deriv_eq,deriv_const] at h3
+  apply (mul_eq_zero.mp (show (deriv v z + v z * deriv u z) * Complex.exp (u z) = 0 by
+    rw [h3]
+    ring)).resolve_right
+  exact Complex.exp_ne_zero _
+
+theorem local_residual {u v : ℂ → ℂ} {U : Set ℂ} {c : ℂ} {d : ℕ → ℕ}
+    {g : Family} (ho : IsOpen U) (hc : c ∈ U)
+    (hu : DifferentiableOn ℂ u U) (hv : DifferentiableOn ℂ v U)
+    (hg : ∀ i, DifferentiableOn ℂ (g i) U)
+    (he : (fun z => v z * Complex.exp (u z)) =ᶠ[𝓝 c] fun _ => 1)
+    (h : fastAt d (fun i z => g i z - u z) c) :
+    fastAt d (residual v g) c := by
+  have h1 := h.derivative (ho.mem_nhds hc) (fun i => (hg i).sub hu)
+  have h2 : mildAt d (fun _ => v) c :=
+    mildAt.fixed ((hv.differentiableAt (ho.mem_nhds hc)).continuousAt)
+  refine (h1.mul_mild h2).congr ?_
+  filter_upwards [ho.mem_nhds hc,local_log ho hc hu hv he] with z hz he' i
+  have h3 : deriv (fun w => g i w - u w) z = deriv (g i) z - deriv u z :=
+    (((hg i).differentiableAt (ho.mem_nhds hz)).hasDerivAt.sub
+      (hu.differentiableAt (ho.mem_nhds hz)).hasDerivAt).deriv
+  change deriv (fun w => g i w - u w) z * v z = deriv v z + v z * deriv (g i) z
+  rw [h3,eq_neg_of_add_eq_zero_left he']
+  ring
+
+theorem local_lift (d : ℕ → ℕ) {c : ℝ} (hp : 1/4 < c) (hc : c < 1/2) :
+    fastAt d (fun i z => lifted d i z - sheet z) (c:ℂ) := by
+  have hh := (trunc_close d d (fun _ => le_rfl) hp hc).mul_mild (powers_mild d c)
+  refine hh.congr ?_
+  filter_upwards [ball_mem_nhds (c:ℂ) (show 0 < c-1/4 by linarith)] with z hz i
+  have ht := (sheet_ball hc hz).2
+  have hn : (1:ℂ)-z ≠ 0 := sub_ne_zero.mpr (fun h => by
+    rw [← h,one_re] at ht
+    norm_num at ht)
+  rw [model,numer,lifted,sub_mul,div_mul_cancel₀ _ (pow_ne_zero _ hn)]
+  ring
+
+end NewtonGate
+
+#print axioms NewtonGate.local_log
+#print axioms NewtonGate.local_residual
+#print axioms NewtonGate.local_lift
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+theorem at_origin (d : ℕ → ℕ) :
+    fastAt d (residual target (lifted d)) ((3/8:ℝ):ℂ) := by
+  let c : ℝ := 3/8
+  have hc : c < 1/2 := by unfold c; norm_num
+  have hp : 1/4 < c := by unfold c; norm_num
+  let U := ball (c:ℂ) (c-1/4)
+  have ho : IsOpen U := isOpen_ball
+  have hm : (c:ℂ) ∈ U := mem_ball_self (by linarith)
+  have hu : DifferentiableOn ℂ sheet U := fun z hz =>
+    (sheet_diff (sheet_ball hc hz).1).differentiableWithinAt
+  have hv : DifferentiableOn ℂ target U := fun z hz =>
+    (target_diff (sheet_ball hc hz).2).differentiableWithinAt
+  have ha : AnalyticAt ℂ (fun z => target z * Complex.exp (sheet z)) (c:ℂ) :=
+    (hv.analyticOnNhd ho _ hm).mul (hu.analyticOnNhd ho _ hm).cexp
+  have he : (fun z => target z * Complex.exp (sheet z)) =ᶠ[𝓝 (c:ℂ)] fun _ => 1 := by
+    refine near_real ha analyticAt_const ?_
+    filter_upwards [lt_mem_nhds (by linarith : 0 < c),gt_mem_nhds hc] with x _ hx
+    rw [sheet_real hx,target_real hx]
+  exact local_residual ho hm hu hv (fun i => (lifted_diff d i).differentiableOn)
+    he (local_lift d hp hc)
+
+theorem no_zero_of_slowDepth (h : slowDepth) {z : ℂ} (hz : z.re < 3/4) :
+    target z ≠ 0 := by
+  obtain ⟨d,hd⟩ := h.rows
+  have hg : goodRows d := hd
+  let U := {w : ℂ | w.re < 3/4}
+  have ho : IsOpen U := isOpen_lt continuous_re continuous_const
+  have hv : AnalyticOnNhd ℂ target U := DifferentiableOn.analyticOnNhd
+    (fun _ hw => (target_diff hw).differentiableWithinAt) ho
+  have hm : ((3/8:ℝ):ℂ) ∈ U := by norm_num [U]
+  have hn : target ((3/8:ℝ):ℂ) ≠ 0 := by
+    intro hh
+    have he := target_real (by norm_num : (3/8:ℝ) < 1/2)
+    rw [hh,zero_mul] at he
+    exact zero_ne_one he
+  exact residual_nonzero ho (convex_halfSpace_re_lt _).isPreconnected hm hv hn
+    (fun i w _ => (lifted_diff d i).analyticAt w)
+    (fun _ hw => hg.lifted_mild hw) (at_origin d) z hz
+
+theorem RH_of_slowDepth (h : slowDepth) : RiemannHypothesis := by
+  apply RH_of_right
+  intro s hs h0
+  have h1 : s ≠ 1 := by
+    rintro rfl
+    exact riemannZeta_ne_zero_of_one_le_re (by simp) h0
+  have hz : (1-s/2).re < 3/4 := by rw [sub_re,one_re,div_ofNat_re]; linarith
+  apply no_zero_of_slowDepth h hz
+  rw [target,show point (1-s/2) = s by unfold point; ring,
+      regularZeta_eq (ne_zero_of_re_pos (by linarith)) h1,h0]
+  simp
+
+theorem W_of_slowDepth (h : slowDepth) : W := W_of_RH (RH_of_slowDepth h)
+
+theorem RH_of_unbounded_bases
+    (h : ∀ B : ℕ, ∃ d N : ℕ, B^(d+1) ≤ N ∧ ∀ n ≤ N, ticket N d n ≤ 1) :
+    RiemannHypothesis := RH_of_slowDepth h
+
+#check RH_of_unbounded_bases
+#check W_of_slowDepth
+
+end NewtonGate
+
+#print axioms NewtonGate.at_origin
+#print axioms NewtonGate.no_zero_of_slowDepth
+#print axioms NewtonGate.RH_of_slowDepth
+#print axioms NewtonGate.W_of_slowDepth
+#print axioms NewtonGate.RH_of_unbounded_bases
 end RoundTwo
 end
