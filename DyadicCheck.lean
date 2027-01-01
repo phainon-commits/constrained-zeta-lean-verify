@@ -6086,7 +6086,6 @@ theorem half_sum (n : ℕ) :
   | succ n ih =>
     rw [Finset.sum_range_succ _ (n+1), ih,half_step,Nat.cast_succ]
     field_simp
-    ring
 
 theorem half_lower {n : ℕ} (hn : 1 ≤ n) : 1 ≤ 4*(n:ℝ)*(half n)^2 := by
   induction n, hn using Nat.le_induction with
