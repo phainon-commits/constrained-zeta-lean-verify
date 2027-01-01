@@ -4212,7 +4212,8 @@ def weight (Y : ℕ) (t : ℝ) (n : ℕ) : ℂ :=
 theorem weight_mul {d m : ℕ} (hd : 0 < d) (hm : 0 < m) (Y : ℕ) (t : ℝ) :
     weight Y t (d*m) = weight Y t d * weight Y t m := by
   unfold weight
-  rw [Nat.coprime_mul_iff_left,Nat.cast_mul,
+  simp only [Nat.coprime_mul_iff_left]
+  rw [Nat.cast_mul,
     Real.log_mul (by positivity) (by positivity), Complex.ofReal_add,
     mul_add,Complex.exp_add]
   by_cases h : d.Coprime Y.factorial
@@ -4291,7 +4292,7 @@ theorem linear (N Y : ℕ) (t V : ℝ) (ψ : ℝ → ℂ) (u : ℝ) :
   unfold marked rough
   rw [mul_sum, ← sum_add_distrib]
   refine sum_congr rfl fun n _ => ?_
-  rw [Complex.ofReal_sub]
+  simp only [Complex.ofReal_sub]
   ring
 
 end RoughGate
@@ -4324,7 +4325,7 @@ theorem slot_on_prime {p : ℕ} (hp : p.Prime) (N Y : ℕ)
         (v V p : ℂ)*Complex.exp ((-1-Complex.I*t)*(Real.log p : ℂ)) *
           rough N Y t V ψ (u-v V p) else 0 := by
   unfold slot mark weight v
-  rw [ArithmeticFunction.vonMangoldt_apply_prime hp,
+  simp only [ArithmeticFunction.vonMangoldt_apply_prime hp,
     Nat.coprime_factorial_iff hp.ne_one, hp.minFac_eq]
   split <;> simp
 
