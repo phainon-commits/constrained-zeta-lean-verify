@@ -48,6 +48,8 @@ import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 import Mathlib.Analysis.Complex.TaylorSeries
 import Mathlib.Analysis.Analytic.IsolatedZeros
 import Mathlib.Analysis.SpecialFunctions.Complex.LogDeriv
+import Mathlib.Data.Nat.Choose.Sum
+import Mathlib.Analysis.SpecialFunctions.FrullaniIntegral
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4465,7 +4467,7 @@ theorem total_analytic {a : ℕ → ℝ} {r : ℝ} (hr : 0 < r)
   have hm : z ∈ U := ⟨hb, lt_add_one ‖z‖⟩
   have hd : DifferentiableOn ℂ (total a) U := by
     refine Complex.differentiableOn_tsum_of_summable_norm
-      (f := fun n w => (a n:ℂ)*poly n w) ((ha t hp ht').norm.mul_left C)
+      (F := fun n w => (a n:ℂ)*poly n w) ((ha t hp ht').norm.mul_left C)
         (fun n => ((poly_diff n).const_mul _).differentiableOn) ho ?_
     intro n w hw
     rw [norm_mul, norm_mul, norm_real, Real.norm_eq_abs (rise n t),
@@ -4544,9 +4546,9 @@ theorem regular_real {x : ℝ} (hx : x < 1/2) :
       (((2-2*x-1) * (riemannZeta ((2-2*x:ℝ):ℂ)).re : ℝ) : ℂ) := by
   have hs : 1 < 2-2*x := by linarith
   rw [point_real, regularZeta_eq (ofReal_ne_zero.mpr (by linarith))
-    (by exact_mod_cast hs.ne'), ofReal_mul, ofReal_sub, ofReal_one]
+    (by exact_mod_cast hs.ne'), ofReal_mul, ofReal_sub (2-2*x) 1, ofReal_one]
   congr 1
-  exact (eq_re_of_ofReal_le (riemannZeta_pos_of_one_lt hs).le)
+  exact eq_re_of_ofReal_le (r := 0) (by simpa using (riemannZeta_pos_of_one_lt hs).le)
 
 theorem sheet_real {x : ℝ} (hx : x < 1/2) :
     sheet x = (data x : ℂ) := by
@@ -4561,10 +4563,11 @@ theorem sheet_real {x : ℝ} (hx : x < 1/2) :
     ← ofReal_add, ← ofReal_add, ← ofReal_neg]
   unfold data
   apply congrArg (fun y : ℝ => ((-y:ℝ):ℂ))
-  rw [add_assoc, ← Real.log_mul (by linarith : (2-2*x)/2 ≠ 0)
+  rw [add_assoc, add_assoc, ← Real.log_mul (by linarith : (2-2*x)/2 ≠ 0)
     (by exact div_ne_zero (mul_ne_zero (by linarith) hz.ne') (by linarith)),
     ← Real.log_mul (by linarith : 1/2-x ≠ 0) hz.ne']
   have h : 2-2*x ≠ 0 := by linarith
+  congr 2
   field_simp
   <;> ring
 
@@ -4675,5 +4678,218 @@ end NewtonGate
 #print axioms NewtonGate.full_sum
 #print axioms NewtonGate.identity
 #print axioms NewtonGate.RH_of_interpolates
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+def alt (u : ℕ → ℝ) (n : ℕ) :=
+  ∑ j ∈ Finset.range (n+1), (n.choose j:ℝ) * ((-1:ℝ)^j * u j)
+
+def values (F : ℝ → ℝ) := alt (fun j : ℕ => F (-(j:ℝ)))
+
+theorem alt_sub (u v : ℕ → ℝ) (n : ℕ) :
+    alt (fun j => u j - v j) n = alt u n - alt v n := by
+  simp only [alt, mul_sub, sum_sub_distrib]
+
+theorem alt_add (u v : ℕ → ℝ) (n : ℕ) :
+    alt (fun j => u j + v j) n = alt u n + alt v n := by
+  simp only [alt, mul_add, sum_add_distrib]
+
+theorem alt_mul (c : ℝ) (u : ℕ → ℝ) (n : ℕ) :
+    alt (fun j => c * u j) n = c * alt u n := by
+  rw [alt, alt, Finset.mul_sum]
+  exact sum_congr rfl fun _ _ => by ring
+
+theorem alt_succ (u : ℕ → ℝ) (n : ℕ) :
+    alt u (n+1) = alt (fun j => u j - u (j+1)) n := by
+  rw [alt_sub]
+  simpa only [alt, pow_succ, mul_neg_one, neg_mul, mul_neg, sum_neg_distrib, sub_eq_add_neg]
+    using Finset.sum_choose_succ_mul (fun i _ => (-1:ℝ)^i * u i) n
+
+theorem alt_pow (r : ℝ) (n : ℕ) :
+    alt (fun j => r ^ j) n = (1-r)^n := by
+  induction n with
+  | zero => simp [alt]
+  | succ n ih =>
+    rw [alt_succ, show (fun j : ℕ => r^j - r^(j+1)) = (fun j => (1-r)*r^j) by
+      funext j; rw [pow_succ]; ring, alt_mul, ih, pow_succ, mul_comm]
+
+theorem alt_const (r : ℝ) (n : ℕ) :
+    alt (fun _ => r) n = r * (0:ℝ)^n := by
+  simpa using (alt_mul r (fun j => (1:ℝ)^j) n).trans (congrArg (r * ·) (alt_pow 1 n))
+
+theorem alt_affine (a b : ℝ) {n : ℕ} (hn : 2 ≤ n) :
+    alt (fun j => a*(j:ℝ)+b) n = 0 := by
+  obtain _|k := n
+  · omega
+  rw [alt_succ]
+  simp only [Nat.cast_add, Nat.cast_one, mul_add, mul_one]
+  rw [show (fun j : ℕ => a*(j:ℝ)+b-(a*j+a+b)) = (fun _ => -a) by funext j; ring,
+    alt_const, zero_pow (by omega : k ≠ 0), mul_zero]
+
+def term (w r x : ℝ) := w * (r ^ (-x) - 1)
+
+theorem alt_term (w r : ℝ) (n : ℕ) :
+    values (term w r) n = w * ((1-r)^n - (0:ℝ)^n) := by
+  simp only [values, term, neg_neg, Real.rpow_natCast]
+  rw [alt_mul, alt_sub, alt_pow, alt_const, one_mul]
+
+theorem term_series (x w r : ℝ) (hr : 0 < r) (hu : r ≤ 1) :
+    HasSum (fun n => values (term w r) n * rise n x) (term w r x) := by
+  have h := ((rise_series x (sub_nonneg.mpr hu) (by linarith : 1-r < 1)).sub
+    (rise_series x (le_refl 0) zero_lt_one)).mul_left w
+  simp only [sub_sub_cancel, sub_zero, Real.one_rpow, div_one, one_div,
+    ← Real.rpow_neg hr.le] at h
+  refine h.congr_fun fun n => ?_
+  rw [alt_term]
+  ring
+
+end NewtonGate
+
+#print axioms NewtonGate.alt_succ
+#print axioms NewtonGate.alt_pow
+#print axioms NewtonGate.alt_affine
+#print axioms NewtonGate.alt_term
+#print axioms NewtonGate.term_series
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+variable {β : Type*} [MeasurableSpace β] {μ : Measure β}
+
+theorem integral_values {F : ℝ → ℝ} {f : β → ℝ → ℝ}
+    (hi : ∀ x : ℝ, x < 1/2 → Integrable (fun v => f v x) μ)
+    (he : ∀ x : ℝ, x < 1/2 → (∫ v, f v x ∂μ) = F x) (n : ℕ) :
+    (∫ v, values (f v) n ∂μ) = values F n := by
+  have hj (j : ℕ) : -(j:ℝ) < 1/2 := by linarith [Nat.cast_nonneg (α := ℝ) j]
+  unfold values alt
+  rw [integral_finsetSum]
+  · refine sum_congr rfl fun j _ => ?_
+    rw [integral_const_mul, integral_const_mul, he _ (hj j)]
+  · exact fun j _ => ((hi _ (hj j)).const_mul _).const_mul _
+
+theorem integral_series {F : ℝ → ℝ} (w r : β → ℝ) (hw : Measurable w)
+    (hr : Measurable r) (hp : ∀ᵐ v ∂μ, 0 ≤ w v ∧ 0 < r v ∧ r v ≤ 1)
+    (hi : ∀ x : ℝ, x < 1/2 → Integrable (fun v => term (w v) (r v) x) μ)
+    (he : ∀ x : ℝ, x < 1/2 → (∫ v, term (w v) (r v) x ∂μ) = F x - F 0)
+    {x : ℝ} (hx : 0 < x) (hu : x < 1/2) :
+    HasSum (fun n => values F n * rise n x) (F x) := by
+  let g := fun v => term (w v) (r v)
+  let A := fun (n : ℕ) (v : β) => values (g v) n * rise n x
+  have hsum : ∀ᵐ v ∂μ, HasSum (fun n => A n v) (g v x) := by
+    filter_upwards [hp] with v hv
+    exact term_series x _ _ hv.2.1 hv.2.2
+  have hmain : HasSum (fun n => ∫ v, A n v ∂μ) (∫ v, g v x ∂μ) := by
+    refine hasSum_integral_of_dominated_convergence A ?_ ?_ ?_ ?_ hsum
+    · intro n
+      apply Measurable.aestronglyMeasurable
+      simp only [A, g, alt_term]
+      fun_prop
+    · intro n
+      filter_upwards [hp] with v hv
+      have h : 0 ≤ A n v := by
+        simp only [A, g, alt_term]
+        exact mul_nonneg (mul_nonneg hv.1 (sub_nonneg.mpr
+          (pow_le_pow_left₀ le_rfl (sub_nonneg.mpr hv.2.2) n))) (rise_pos hx n).le
+      rw [Real.norm_eq_abs, abs_of_nonneg h]
+    · exact hsum.mono fun _ h => h.summable
+    · exact (hi x hu).congr (hsum.mono fun _ h => h.tsum_eq.symm)
+  have hv := integral_values (F := fun y => F y - F 0) (f := g) hi he
+  have h0 := (rise_series x (le_refl 0) zero_lt_one).mul_left (F 0)
+  simp only [sub_zero, Real.one_rpow, div_one, mul_one] at h0
+  rw [show (∫ v, g v x ∂μ) = F x - F 0 from he x hu] at hmain
+  have h := hmain.add h0
+  rw [sub_add_cancel] at h
+  refine h.congr_fun fun n => ?_
+  unfold A
+  rw [integral_mul_const, hv, values, alt_sub, alt_const, values]
+  ring
+
+end NewtonGate
+
+#print axioms NewtonGate.integral_values
+#print axioms NewtonGate.integral_series
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Set Finset MeasureTheory
+open scoped Topology
+
+namespace NewtonGate
+
+def lin (a x : ℝ) := - Real.log (a-x)
+def ray (a t : ℝ) := t⁻¹ * Real.exp (-(a*t))
+def fade (t : ℝ) := Real.exp (-t)
+
+theorem ray_eq (a x t : ℝ) :
+    term (ray a t) (fade t) x = t⁻¹ • (fade ((a-x)*t) - fade (a*t)) := by
+  unfold ray term fade
+  rw [← Real.exp_mul, mul_assoc, mul_sub, ← Real.exp_add, mul_one, smul_eq_mul,
+    show -(a*t)+ -t * -x = -((a-x)*t) by ring]
+
+theorem ray_bound {a b : ℝ} (ha : 0 < a) (hb : a ≤ b) :
+    IntegrableOn (fun t : ℝ => t⁻¹ • (fade (a*t) - fade (b*t))) (Ioi 0) := by
+  have hi := (integrableOn_exp_mul_Ioi (neg_lt_zero.mpr ha) 0).const_mul (b-a)
+  refine hi.mono' (Measurable.aestronglyMeasurable (by unfold fade; fun_prop)) ?_
+  filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with t ht
+  have ht' : 0 < t := ht
+  have he : Real.exp (-(b*t)) ≤ Real.exp (-(a*t)) :=
+    Real.exp_le_exp.mpr (neg_le_neg (mul_le_mul_of_nonneg_right hb ht'.le))
+  simp only [smul_eq_mul, fade, Real.norm_eq_abs,
+    abs_of_nonneg (mul_nonneg (inv_nonneg.mpr ht'.le) (sub_nonneg.mpr he)), neg_mul]
+  apply (inv_mul_le_iff₀ ht').mpr
+  have h := mul_le_mul_of_nonneg_left (Real.add_one_le_exp ((a-b)*t)) (Real.exp_pos (-(a*t))).le
+  rw [← Real.exp_add, show -(a*t)+(a-b)*t = -(b*t) by ring] at h
+  linarith
+
+theorem ray_integrable {a b : ℝ} (ha : 0 < a) (hb : 0 < b) :
+    IntegrableOn (fun t : ℝ => t⁻¹ • (fade (a*t) - fade (b*t))) (Ioi 0) := by
+  rcases le_total a b with h|h
+  · exact ray_bound ha h
+  · simpa only [Pi.neg_apply, ← smul_neg, neg_sub] using (ray_bound hb h).neg
+
+theorem lin_series {a x : ℝ} (ha : 1/2 ≤ a) (hx : 0 < x) (hu : x < 1/2) :
+    HasSum (fun n => values (lin a) n * rise n x) (lin a x) := by
+  have h0 : 0 < a := by linarith
+  have hc : Continuous fade := by unfold fade; fun_prop
+  refine integral_series (μ := volume.restrict (Ioi 0)) (ray a) fade
+    (by unfold ray; fun_prop) hc.measurable ?_ ?_ ?_ hx hu
+  · filter_upwards [ae_restrict_mem (μ := volume) measurableSet_Ioi] with t ht
+    have ht' : 0 < t := ht
+    unfold ray fade
+    exact ⟨by positivity, Real.exp_pos _, Real.exp_le_one_iff.mpr (by linarith)⟩
+  · intro y hy
+    simp only [ray_eq]
+    exact ray_integrable (by linarith : 0 < a-y) h0
+  · intro y hy
+    simp only [ray_eq]
+    have hL : Tendsto fade (𝓝[>] 0) (𝓝 1) := by
+      simpa [fade] using (hc.continuousWithinAt :
+        ContinuousWithinAt fade (Ioi 0) 0).tendsto
+    have h1 : 0 < a-y := by linarith
+    rw [Frullani.integral_Ioi_eq (hc.continuousOn.locallyIntegrableOn measurableSet_Ioi)
+      h1 h0 hL Real.tendsto_exp_neg_atTop_nhds_zero (ray_integrable h1 h0),
+      smul_eq_mul, Real.log_div h0.ne' h1.ne', lin, lin, sub_zero]
+    ring
+
+end NewtonGate
+
+#print axioms NewtonGate.ray_eq
+#print axioms NewtonGate.ray_bound
+#print axioms NewtonGate.lin_series
 end RoundTwo
 end
