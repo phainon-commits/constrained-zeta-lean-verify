@@ -10445,7 +10445,6 @@ theorem odds_step {j n : ℕ} (hj : j ≤ n) (d : ℕ) :
   unfold place odds
   rw [eq_sub_iff_add_eq.mpr h.symm]
   field_simp
-  ring
 
 theorem odds_lower {a : ℝ} (ha : 0 < a) (hu : a < 1) {j n d : ℕ}
     (hj : j ≤ n) (hd : a/(1-a)+a+a*Real.log ((n:ℝ)+1) ≤ (d:ℝ)+1) :
@@ -10701,6 +10700,8 @@ theorem center_pos {c : ℝ} (hp : 1/2 ≤ c) (hu : c < 1) :
   unfold centerValue
   split
   · exact Real.log_pos (by linarith [Real.pi_gt_three])
+  rename_i hneq
+  have hc := lt_of_le_of_ne hp (Ne.symm hneq)
   exact start_pos (by linarith) (by linarith)
 
 theorem center_limit {c : ℝ} (hp : 1/2 ≤ c) (hu : c < 1) :
@@ -10710,6 +10711,8 @@ theorem center_limit {c : ℝ} (hp : 1/2 ≤ c) (hu : c < 1) :
   next h =>
     rw [h,show (1:ℝ)-1/2 = 1/2 by norm_num]
     exact (tendsto_add_atTop_iff_nat 1).mp rail_half_limit
+  rename_i hneq
+  have hc := lt_of_le_of_ne hp (Ne.symm hneq)
   have h := level_sum (by linarith : 0 < 1-c) (by linarith) 0
   rw [pow_zero,div_one] at h
   exact h.tendsto_sum_nat
@@ -10787,6 +10790,7 @@ theorem half_pace_pass :
   obtain ⟨D,hD⟩ := passes_exist M
   filter_upwards [(pace_log tendsto_id).eventually_ge_atTop (2*(D:ℝ))] with N hn
   intro d hd
+  change 2*(D:ℝ) ≤ Real.log ((N:ℝ)+1) at hn
   have hD' : D ≤ d := by
     exact_mod_cast (by linarith : (D:ℝ) ≤ d)
   have h2 : 2 ≤ d := by exact_mod_cast (by linarith : (2:ℝ) ≤ d)
