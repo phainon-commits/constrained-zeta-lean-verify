@@ -58,6 +58,7 @@ import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.NumberTheory.Chebyshev
 import Mathlib.Algebra.BigOperators.Module
 import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.Analysis.Complex.Liouville
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -6530,5 +6531,225 @@ end NewtonGate
 #print axioms NewtonGate.level_bound
 #print axioms NewtonGate.uniform_pass
 #print axioms NewtonGate.passes_exist
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+def cost (g : ℂ → ℂ) (c : ℂ) (r : ℝ) (k : ℕ) :=
+  ‖iteratedDeriv k g c‖ / (k.factorial:ℝ) * r ^ k
+
+theorem cost_bound {g : ℂ → ℂ} {c : ℂ} {r A : ℝ} (hr : 0 < r)
+    (hg : DifferentiableOn ℂ g (closedBall c r))
+    (hA : ∀ z ∈ closedBall c r, ‖g z‖ ≤ A) (k : ℕ) :
+    cost g c r k ≤ A := by
+  have h := Complex.norm_iteratedDeriv_le_of_forall_mem_sphere_norm_le k hr
+    (hg.diffContOnCl_ball (Set.Subset.refl _)) (fun z hz => hA z (sphere_subset_closedBall hz))
+  unfold cost
+  have hf : (0:ℝ) < k.factorial := by positivity
+  calc
+    _ ≤ ((k.factorial:ℝ) * A / r^k) / k.factorial * r^k := by gcongr
+    _ = A := by field_simp
+
+theorem cost_scale (g : ℂ → ℂ) (c : ℂ) (k : ℕ) {a : ℝ} (ha : 0 < a) (r : ℝ) :
+    cost g c r k = cost g c a k * (r/a)^k := by
+  unfold cost
+  rw [div_pow]
+  field_simp
+
+theorem of_cost {g : ℂ → ℂ} {c : ℂ} {r s A : ℝ}
+    (hs : 0 < s) (hsr : s < r)
+    (hg : DifferentiableOn ℂ g (ball c r))
+    (hA : ∀ k, cost g c r k ≤ A) (z : ℂ) (hz : z ∈ closedBall c s) :
+    ‖g z‖ ≤ A * (1-s/r)⁻¹ := by
+  have hr := hs.trans hsr
+  have hq := hasSum_geometric_of_lt_one (div_pos hs hr).le ((div_lt_one hr).mpr hsr)
+  have h := hasSum_taylorSeries_on_ball hg (closedBall_subset_ball hsr hz)
+  refine h.norm_le_of_bounded (hq.mul_left A) fun k => ?_
+  rw [norm_smul, norm_smul, norm_inv,norm_natCast,norm_pow]
+  rw [mem_closedBall, dist_eq_norm] at hz
+  calc
+    _ ≤ (k.factorial:ℝ)⁻¹ * (s^k * ‖iteratedDeriv k g c‖) := by gcongr
+    _ = cost g c r k * (s/r)^k := by
+      rw [← cost_scale g c k hr]
+      unfold cost
+      ring
+    _ ≤ A * (s/r)^k := mul_le_mul_of_nonneg_right (hA k) (by positivity)
+
+theorem split_cost {a r S K t : ℝ} (ha : 0 < a) (har : a < r)
+    (hrS : r < S) (hK : 0 < K) (ht : 0 < t) :
+    ∃ u : ℝ, 0 < u ∧ ∀ (g : ℂ → ℂ) (c : ℂ) (m k : ℕ) (A : ℝ), 0 ≤ A →
+      cost g c a k * (r/a)^k ≤ A + u^m * (r/a)^k →
+      cost g c S k ≤ K^m → cost g c r k ≤ A + t^m := by
+  have hr := ha.trans har
+  have hS := hr.trans hrS
+  have hq := (div_lt_one hS).mpr hrS
+  obtain ⟨L,hL⟩ := exists_pow_lt_of_lt_one (div_pos ht hK) hq
+  let u := t / (r/a)^L
+  refine ⟨u,by unfold u; positivity,?_⟩
+  intro g c m k A hA hu h
+  rcases le_total k (L*m) with hk|hk
+  · rw [cost_scale g c k ha]
+    refine hu.trans (add_le_add_right ?_ _)
+    calc
+      _ ≤ u^m * (r/a)^(L*m) := by
+        exact mul_le_mul_of_nonneg_left
+          (pow_le_pow_right₀ (one_le_div ha |>.mpr har.le) hk) (by unfold u; positivity)
+      _ = t^m := by rw [pow_mul, ← mul_pow, show u*(r/a)^L=t from div_mul_cancel₀ _ (by positivity)]
+  · rw [cost_scale g c k hS]
+    refine le_trans ?_ (le_add_of_nonneg_left hA)
+    calc
+      _ ≤ K^m * (r/S)^(L*m) :=
+        mul_le_mul h (pow_le_pow_of_le_one (by positivity) hq.le hk)
+          (by positivity) (by positivity)
+      _ = (K * (r/S)^L)^m := by rw [pow_mul,mul_pow]
+      _ ≤ t^m := pow_le_pow_left₀ (by positivity) ((lt_div_iff₀' hK).mp hL).le _
+
+end NewtonGate
+
+#print axioms NewtonGate.cost_bound
+#print axioms NewtonGate.cost_scale
+#print axioms NewtonGate.of_cost
+#print axioms NewtonGate.split_cost
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+abbrev Family := ℕ → ℂ → ℂ
+def held (m : ℕ → ℕ) (g : Family) (U : Set ℂ) (A : ℝ) : Prop :=
+  ∀ᶠ i in atTop, ∀ z ∈ U, ‖g i z‖ ≤ A^(m i+1)
+def mild (m : ℕ → ℕ) (g : Family) (U : Set ℂ) : Prop :=
+  ∃ A : ℝ, 0 < A ∧ held m g U A
+def fast (m : ℕ → ℕ) (g : Family) (U : Set ℂ) : Prop :=
+  ∀ A : ℝ, 0 < A → held m g U A
+
+variable {m : ℕ → ℕ} {g f : Family} {U V : Set ℂ} {A B : ℝ}
+
+theorem held.mono (h : held m g U A) (hV : V ⊆ U) : held m g V A := by
+  unfold held at *
+  filter_upwards [h] with i hi z hz using hi z (hV hz)
+
+theorem mild.mono (h : mild m g U) (hV : V ⊆ U) : mild m g V := by
+  obtain ⟨a,ha,h⟩ := h
+  exact ⟨a,ha,h.mono hV⟩
+
+theorem fast.mono (h : fast m g U) (hV : V ⊆ U) : fast m g V :=
+  fun a ha => (h a ha).mono hV
+
+theorem absorb {C : ℝ} (hC : 0 ≤ C) (hA : 0 < A) (n : ℕ) :
+    C * A^(n+1) ≤ ((1+C)*A)^(n+1) := by
+  rw [mul_pow]
+  exact mul_le_mul_of_nonneg_right
+    ((by linarith : C ≤ 1+C).trans (le_self_pow₀ (by linarith) (by omega))) (by positivity)
+
+theorem mild.mul (hg : mild m g U) (hf : mild m f U) :
+    mild m (fun i z => g i z * f i z) U := by
+  obtain ⟨a,ha,h⟩ := hg
+  obtain ⟨b,hb,k⟩ := hf
+  refine ⟨a*b,mul_pos ha hb,?_⟩
+  unfold held at *
+  filter_upwards [h,k] with i hi ki z hz
+  rw [norm_mul,mul_pow]
+  exact mul_le_mul (hi z hz) (ki z hz) (norm_nonneg _) (by positivity)
+
+theorem mild.add (hg : mild m g U) (hf : mild m f U) :
+    mild m (fun i z => g i z + f i z) U := by
+  obtain ⟨a,ha,h⟩ := hg
+  obtain ⟨b,hb,k⟩ := hf
+  refine ⟨(1+2)*(a+b),by positivity,?_⟩
+  unfold held at *
+  filter_upwards [h,k] with i hi ki z hz
+  refine (norm_add_le _ _).trans (le_trans ?_ (absorb (by norm_num) (by positivity) _))
+  rw [two_mul]
+  exact add_le_add ((hi z hz).trans (pow_le_pow_left₀ ha.le (by linarith) _))
+    ((ki z hz).trans (pow_le_pow_left₀ hb.le (by linarith) _))
+
+theorem fast.mul_mild (hg : fast m g U) (hf : mild m f U) :
+    fast m (fun i z => g i z * f i z) U := by
+  obtain ⟨b,hb,k⟩ := hf
+  intro a ha
+  have h := hg (a/b) (by positivity)
+  unfold held at *
+  filter_upwards [h,k] with i hi ki z hz
+  rw [norm_mul]
+  exact (mul_le_mul (hi z hz) (ki z hz) (norm_nonneg _) (by positivity)).trans_eq
+    (by rw [← mul_pow, div_mul_cancel₀ _ hb.ne'])
+
+theorem fast.limit {z : ℂ} (hg : fast m g U) (hz : z ∈ U) :
+    Tendsto (fun i => g i z) atTop (𝓝 0) := by
+  rw [tendsto_zero_iff_norm_tendsto_zero]
+  refine tendsto_order.2 ⟨fun b hb => Eventually.of_forall fun i => hb.trans_le (norm_nonneg _),
+    fun b hb => ?_⟩
+  obtain ⟨a,ha,ha'⟩ := exists_between (lt_min hb zero_lt_one)
+  obtain ⟨hab,ha1⟩ := lt_min_iff.mp ha'
+  filter_upwards [show ∀ᶠ i in atTop, ∀ y ∈ U, ‖g i y‖ ≤ a^(m i+1) from hg a ha] with i hi
+  exact (hi z hz).trans_lt ((pow_le_of_le_one ha.le ha1.le (Nat.succ_ne_zero _)).trans_lt hab)
+
+end NewtonGate
+
+#print axioms NewtonGate.held.mono
+#print axioms NewtonGate.mild.mono
+#print axioms NewtonGate.fast.mono
+#print axioms NewtonGate.absorb
+#print axioms NewtonGate.mild.mul
+#print axioms NewtonGate.mild.add
+#print axioms NewtonGate.fast.mul_mild
+#print axioms NewtonGate.fast.limit
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Filter Set Finset Metric
+open scoped Topology ComplexOrder
+
+namespace NewtonGate
+
+variable {m : ℕ → ℕ} {g : Family} {c : ℂ} {a b S : ℝ}
+
+theorem enlarge (ha : 0 < a) (hab : a < b) (hbS : b < S)
+    (hg : ∀ i, DifferentiableOn ℂ (g i) (closedBall c S))
+    (hl : mild m g (closedBall c S)) (hs : fast m g (closedBall c a)) :
+    fast m g (closedBall c b) := by
+  obtain ⟨K,hK,h⟩ := hl
+  obtain ⟨r,hbr,hrS⟩ := exists_between hbS
+  have hb := ha.trans hab
+  have hr := hb.trans hbr
+  have hS := hr.trans hrS
+  let C := (1-b/r)⁻¹
+  have hC : 0 < C := inv_pos.mpr (sub_pos.mpr ((div_lt_one hr).mpr hbr))
+  intro A hA
+  let t := A/(1+C)
+  have ht : 0 < t := by unfold t; positivity
+  obtain ⟨u,hu,hsp⟩ := split_cost ha (hab.trans hbr) hrS hK ht
+  have h' := hs u hu
+  unfold held at *
+  filter_upwards [h,h'] with i hi hi' z hz
+  have hjet (k : ℕ) : cost (g i) c r k ≤ t^(m i+1) := by
+    have hsm := cost_bound ha ((hg i).mono
+      (closedBall_subset_closedBall (hab.trans hbS).le)) hi' k
+    have hlg := cost_bound hS (hg i) hi k
+    simpa only [zero_add] using hsp (g i) c (m i+1) k 0 le_rfl
+      (by rw [zero_add]; exact mul_le_mul_of_nonneg_right hsm (by positivity)) hlg
+  have hd := (hg i).mono (ball_subset_closedBall.trans (closedBall_subset_closedBall hrS.le))
+  refine (of_cost hb hbr hd hjet z hz).trans ?_
+  rw [mul_comm]
+  have he : (1+C)*t = A := mul_div_cancel₀ _ (by positivity)
+  exact (absorb hC.le ht _).trans_eq (by rw [he])
+
+end NewtonGate
+
+#print axioms NewtonGate.enlarge
 end RoundTwo
 end
