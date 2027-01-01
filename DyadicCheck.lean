@@ -11389,3 +11389,266 @@ end FareyGate
 #print axioms FareyGate.W_iff_budget
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace FareyGate
+
+theorem quotient {n N : ℕ} (hn : 0 < n) (h : n*n ≤ N) : N/(N/n) = n := by
+  have hl : n ≤ N/n := (Nat.le_div_iff_mul_le hn).mpr h
+  have hp : 0 < N/n := hn.trans_le hl
+  have he := Nat.div_add_mod N n
+  have hu := Nat.mod_lt N hn
+  refine Nat.le_antisymm (Nat.le_of_lt_succ ?_) ((Nat.le_div_iff_mul_le hp).mpr ?_)
+  · rw [Nat.div_lt_iff_lt_mul hp,Nat.add_mul,one_mul]
+    omega
+  · omega
+
+theorem sum_extended {N U : ℕ} (h : N ≤ U) :
+    total N = ∑ k ∈ Icc 1 U, (row (N/k))^2 := by
+  unfold total
+  refine sum_subset (Icc_subset_Icc le_rfl h) fun k hk hh => ?_
+  obtain ⟨h1,_⟩ := mem_Icc.mp hk
+  have hu : N < k := by rw [mem_Icc] at hh; omega
+  rw [Nat.div_eq_of_lt hu,row_zero]
+  norm_num
+
+theorem subsum {x N : ℕ} (hx : x*x ≤ N) {d : ℕ} (hd : 1 ≤ d) :
+    (∑ n ∈ Icc 1 x, (row (n/d))^2) ≤ total N := by
+  let f (n : ℕ) := (N/n)*d
+  have hn (n : ℕ) (h : n ∈ Icc 1 x) : n*n ≤ N :=
+    (Nat.mul_self_le_mul_self (mem_Icc.mp h).2).trans hx
+  have hr (n : ℕ) (h : n ∈ Icc 1 x) : N/(N/n) = n :=
+    quotient (mem_Icc.mp h).1 (hn n h)
+  have hi : Set.InjOn f (↑(Icc 1 x) : Set ℕ) := by
+    intro i h j h' he
+    have hh : N/i = N/j := Nat.eq_of_mul_eq_mul_right hd he
+    exact (hr i h).symm.trans ((congrArg (fun u => N/u) hh).trans (hr j h'))
+  have hs : (Icc 1 x).image f ⊆ Icc 1 (N*d) := by
+    intro k hk
+    obtain ⟨n,h,rfl⟩ := mem_image.mp hk
+    have hn1 := (mem_Icc.mp h).1
+    have hl : n ≤ N/n := (Nat.le_div_iff_mul_le hn1).mpr (hn n h)
+    exact mem_Icc.mpr ⟨Nat.mul_pos (hn1.trans hl) hd, Nat.mul_le_mul_right d (Nat.div_le_self _ _)⟩
+  rw [sum_extended (Nat.le_mul_of_pos_right N hd)]
+  refine le_trans ?_ (sum_le_sum_of_subset_of_nonneg hs (fun _ _ _ => sq_nonneg _))
+  rw [sum_image hi]
+  apply le_of_eq
+  refine sum_congr rfl fun n h => ?_
+  unfold f
+  rw [← Nat.div_div_eq_div_mul,hr n h]
+
+theorem subsum_abs {x N : ℕ} (hx : x*x ≤ N) {d : ℕ} (hd : 1 ≤ d) :
+    (∑ n ∈ Icc 1 x, |row (n/d)|)^2 ≤ (x:ℝ)*total N := by
+  have h := sum_mul_sq_le_sq_mul_sq (Icc 1 x) (fun _ => (1:ℝ)) (fun n => |row (n/d)|)
+  have he : (Icc 1 x).card = x := by rw [Nat.card_Icc];omega
+  refine le_trans ?_ (mul_le_mul_of_nonneg_left (subsum hx hd) (Nat.cast_nonneg x : (0:ℝ) ≤ x))
+  simpa only [one_mul,one_pow,sum_const,he,nsmul_eq_mul,mul_one,sq_abs] using h
+
+end FareyGate
+
+#print axioms FareyGate.quotient
+#print axioms FareyGate.sum_extended
+#print axioms FareyGate.subsum
+#print axioms FareyGate.subsum_abs
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace FareyGate
+
+def harmonic (x : ℕ) : ℝ := ∑ d ∈ Icc 1 x, 1/(d:ℝ)
+
+theorem sample_le {n x : ℕ} (hn : n ≤ x) :
+    |sampleM n| ≤ ∑ d ∈ Icc 1 x, |row (n/d)| / (d:ℝ) := by
+  rw [recover,average]
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  refine le_trans ?_ (sum_le_sum_of_subset_of_nonneg (Icc_subset_Icc le_rfl hn)
+    (fun _ _ _ => by positivity))
+  refine sum_le_sum fun d _ => ?_
+  have hd : |(μ d:ℝ)| ≤ 1 := by exact_mod_cast abs_moebius_le_one (n := d)
+  rw [abs_div,abs_mul,abs_of_nonneg (Nat.cast_nonneg d)]
+  exact div_le_div_of_nonneg_right ((mul_le_mul_of_nonneg_right hd (abs_nonneg _)).trans_eq
+    (one_mul _)) (Nat.cast_nonneg _)
+
+theorem pile_compare {x N : ℕ} (hx : x*x ≤ N)
+    {U : ℝ} (hu : 0 ≤ U) (hw : (x:ℝ)*total N ≤ U^2) :
+    ShortGate.pile x ≤ U * harmonic x := by
+  calc
+    _ ≤ ∑ n ∈ Icc 1 x, |sampleM n| := by
+      unfold ShortGate.pile
+      exact sum_le_sum_of_subset_of_nonneg (Icc_subset_Icc le_rfl (Nat.sub_le x 1))
+        (fun _ _ _ => abs_nonneg _)
+    _ ≤ ∑ n ∈ Icc 1 x, ∑ d ∈ Icc 1 x, |row (n/d)| / (d:ℝ) :=
+      sum_le_sum fun n hn => sample_le (mem_Icc.mp hn).2
+    _ ≤ _ := by
+      rw [sum_comm,harmonic,mul_sum]
+      refine sum_le_sum fun d hd => ?_
+      rw [← sum_div,mul_one_div]
+      exact div_le_div_of_nonneg_right
+        (le_of_sq_le_sq ((subsum_abs hx (mem_Icc.mp hd).1).trans hw) hu) (Nat.cast_nonneg _)
+
+theorem harmonic_eventually {e : ℝ} (he : 0 < e) :
+    ∀ᶠ x : ℕ in atTop, harmonic x ≤ (x:ℝ)^e := by
+  let p := e/2
+  have hp : 0 < p := half_pos he
+  let f (k : ℕ) := 1/(k:ℝ)^(1+p)
+  have hs : Summable f := Real.summable_one_div_nat_rpow.mpr (by linarith)
+  have ht := (tendsto_rpow_atTop hp).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [ht.eventually (eventually_ge_atTop (∑' k, f k)),eventually_ge_atTop 1]
+    with N hN hn
+  change (∑' k, f k) ≤ (N:ℝ)^p at hN
+  have h0 : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  unfold harmonic
+  calc
+    _ ≤ ∑ n ∈ Icc 1 N, (N:ℝ)^p * f n := by
+      refine sum_le_sum fun n h => ?_
+      obtain ⟨hl,hu⟩ := mem_Icc.mp h
+      have hx : (0:ℝ) < n := Nat.cast_pos.mpr hl
+      have hh := Real.rpow_le_rpow hx.le (Nat.cast_le.mpr hu : (n:ℝ) ≤ N) hp.le
+      refine le_trans (b := (n:ℝ)^p*f n) ?_
+        (mul_le_mul_of_nonneg_right hh (by unfold f; positivity))
+      unfold f
+      rw [Real.rpow_add hx,Real.rpow_one]
+      exact le_of_eq (by field_simp)
+    _ ≤ (N:ℝ)^p*(N:ℝ)^p := by
+      rw [← mul_sum]
+      exact mul_le_mul_of_nonneg_left
+        ((hs.sum_le_tsum _ (fun m _ => by unfold f; positivity)).trans hN) (by positivity)
+    _ = _ := by rw [← Real.rpow_add h0,show p+p=e by unfold p; ring]
+
+end FareyGate
+
+#print axioms FareyGate.sample_le
+#print axioms FareyGate.pile_compare
+#print axioms FareyGate.harmonic_eventually
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace FareyGate
+
+def sparse : Prop :=
+  ∀ e : ℝ, 0 < e → ∀ L : ℕ, ∃ N : ℕ, L ≤ N ∧ total N ≤ (N:ℝ)^(1+e)
+
+theorem to_pile {x N : ℕ} {e : ℝ} (he : 0 < e)
+    (hx : 1 ≤ x) (hl : x*x ≤ N) (hu : N < (x+1)*(x+1))
+    (hw : total N ≤ (N:ℝ)^(1+e))
+    (ht : (4:ℝ)^(1+e) ≤ (x:ℝ)^e) (hh : harmonic x ≤ (x:ℝ)^e) :
+    ShortGate.pile x ≤ (x:ℝ)^((1/2+5*e/2)+1) := by
+  have hx1 : 1 ≤ (x:ℝ) := by exact_mod_cast hx
+  have hp : (0:ℝ) < x := zero_lt_one.trans_le hx1
+  have hn : (N:ℝ) ≤ 4*((x:ℝ)*x) := by
+    have hh' : (N:ℝ) < ((x:ℝ)+1)*(x+1) := by exact_mod_cast hu
+    nlinarith [sq_nonneg ((x:ℝ)-1)]
+  let p := (3+3*e)/2
+  have hb : (x:ℝ)*total N ≤ ((x:ℝ)^p)^2 := by
+    calc
+      _ ≤ (x:ℝ)*(4*((x:ℝ)*x))^(1+e) :=
+        mul_le_mul_of_nonneg_left (hw.trans (Real.rpow_le_rpow
+          (Nat.cast_nonneg _) hn (by linarith))) hp.le
+      _ = (x:ℝ) * ((4:ℝ)^(1+e) * ((x:ℝ)^(1+e) * (x:ℝ)^(1+e))) := by
+        rw [Real.mul_rpow (by norm_num : (0:ℝ) ≤ 4) (by positivity),Real.mul_rpow hp.le hp.le]
+      _ ≤ (x:ℝ) * ((x:ℝ)^e * ((x:ℝ)^(1+e) * (x:ℝ)^(1+e))) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right ht (by positivity)) hp.le
+      _ = _ := by
+        rw [← Real.rpow_add hp,← Real.rpow_add hp,pow_two,← Real.rpow_add hp,
+          mul_comm (x:ℝ),← Real.rpow_add_one hp.ne']
+        congr 1
+        unfold p
+        ring
+  calc
+    _ ≤ (x:ℝ)^p * harmonic x := pile_compare hl (by positivity) hb
+    _ ≤ (x:ℝ)^p * (x:ℝ)^e := mul_le_mul_of_nonneg_left hh (by positivity)
+    _ = _ := by rw [← Real.rpow_add hp,show p+e=(1/2+5*e/2)+1 by unfold p; ring]
+
+theorem sparse_pile (h : sparse) : SparsePile := by
+  intro b hb L
+  let e := (b-1/2)*2/5
+  have he : 0 < e := by unfold e; linarith
+  have ht := (tendsto_rpow_atTop he).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨M,hM⟩ := eventually_atTop.1 (((ht.eventually
+    (eventually_ge_atTop ((4:ℝ)^(1+e)))).and (harmonic_eventually he)).and
+      ((eventually_ge_atTop L).and (eventually_ge_atTop 1)))
+  obtain ⟨N,hN,hw⟩ := h e he (M*M)
+  have hm : M ≤ Nat.sqrt N := by rw [← not_lt,Nat.sqrt_lt,not_lt]; exact hN
+  obtain ⟨⟨hc,hh⟩,hl,hx⟩ := hM _ hm
+  have hr : Nat.sqrt N * Nat.sqrt N ≤ N := by simpa only [pow_two] using Nat.sqrt_le' N
+  have hu : N < (Nat.sqrt N+1)*(Nat.sqrt N+1) := Nat.sqrt_lt.mp (Nat.lt_succ_self _)
+  refine ⟨Nat.sqrt N,hl,?_⟩
+  have hs := to_pile he hx hr hu hw hc hh
+  rwa [show (1/2:ℝ)+5*e/2=b by unfold e; ring] at hs
+
+end FareyGate
+
+#print axioms FareyGate.to_pile
+#print axioms FareyGate.sparse_pile
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+namespace FareyGate
+
+theorem sparse_of_budget (h : budget (1/2)) : sparse := by
+  intro e he L
+  let a := 1/2+e/4
+  have ha : 1/2 < a := by unfold a; linarith
+  obtain ⟨K,hK,hf⟩ := h a ha
+  have ht := (tendsto_rpow_atTop (half_pos he)).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨N,hN,hL,hn⟩ := ((ht.eventually (eventually_ge_atTop ((K*2^a)^2))).and
+    ((eventually_ge_atTop L).and (eventually_ge_atTop 1))).exists
+  change (K*2^a)^2 ≤ (N:ℝ)^(e/2) at hN
+  have h1 : 1 ≤ (N:ℝ) := by exact_mod_cast hn
+  have hp : (0:ℝ) < N := zero_lt_one.trans_le h1
+  refine ⟨N,hL,(hf N).trans ?_⟩
+  calc
+    _ ≤ (K*(2*(N:ℝ))^a)^2 := by
+      apply pow_le_pow_left₀ (by positivity)
+      exact mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow (by positivity) (by linarith) (by linarith)) hK.le
+    _ = (K*2^a)^2 * ((N:ℝ)^a)^2 := by
+      rw [Real.mul_rpow (by norm_num) hp.le,← mul_assoc,mul_pow (K*2^a)]
+    _ ≤ (N:ℝ)^(e/2) * ((N:ℝ)^a)^2 :=
+      mul_le_mul_of_nonneg_right hN (sq_nonneg _)
+    _ = _ := by
+      rw [pow_two,← Real.rpow_add hp,← Real.rpow_add hp]
+      congr 1
+      unfold a
+      ring
+
+theorem sparse_iff_RH : sparse ↔ RiemannHypothesis :=
+  ⟨fun h => RH_of_sparsePile (sparse_pile h),
+    fun hr => sparse_of_budget (criterion.mpr hr)⟩
+
+theorem W_iff_sparse : W ↔ sparse := W_iff_RH.trans sparse_iff_RH.symm
+
+#check sparse
+#check sparse_iff_RH
+#check W_iff_sparse
+
+end FareyGate
+
+#print axioms FareyGate.sparse_of_budget
+#print axioms FareyGate.sparse_iff_RH
+#print axioms FareyGate.W_iff_sparse
+end RoundTwo
+end
