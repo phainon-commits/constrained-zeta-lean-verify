@@ -60,6 +60,8 @@ import Mathlib.Analysis.Complex.Trigonometric
 import Mathlib.Topology.Order.IntermediateValue
 import Mathlib.Algebra.Order.Floor.Semiring
 import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5753,5 +5755,165 @@ end ScopeGate
 #print axioms ScopeGate.uniform
 #print axioms ScopeGate.peak
 #print axioms ScopeGate.quarter
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace FrameGate
+
+theorem selectPower {c : ℝ} (hc : 0 < c) (hu : c ≤ 1/2) :
+    ∃ k : ℕ, 0 < k ∧ 3/7 ≤ (k:ℝ)*c ∧ (k:ℝ)*c ≤ 6/7 := by
+  by_cases h : 3/7 ≤ c
+  · exact ⟨1, by decide, by simpa using h, by norm_num; linarith⟩
+  let k := ⌈(3/7)/c⌉₊
+  have h1 : 3/7 ≤ (k:ℝ)*c := (div_le_iff₀ hc).mp (Nat.le_ceil _)
+  have h2 : (k:ℝ) < (3/7)/c+1 := Nat.ceil_lt_add_one (by positivity)
+  have h3 := mul_lt_mul_of_pos_right h2 hc
+  rw [add_mul, div_mul_cancel₀ _ hc.ne'] at h3
+  have hk : k ≠ 0 := by
+    intro he
+    rw [he, Nat.cast_zero, zero_mul] at h1
+    norm_num at h1
+  exact ⟨k, Nat.pos_of_ne_zero hk, h1, by linarith⟩
+
+def loss (r y p : ℝ) : ℝ :=
+  max (max (((p-2)*r+1-p*y/2)/(p-1)) ((p-2*r-p*y)/(p-1))) (y-r)
+
+theorem energy {r y e : ℝ} (he : e ≤ r) (hr : r ≤ 5/9)
+    (hl : 3/7 ≤ y) (hu : y ≤ 6/7)
+    (ha : e ≤ loss r y 3) (hb : e ≤ loss r y 4) :
+    e ≤ 3/7 := by
+  by_cases h : r ≤ 3/7
+  · exact he.trans h
+  unfold loss at ha hb
+  rcases le_total r (1/2) with hx|hx
+  · refine ha.trans (max_le (max_le ?_ ?_) ?_) <;> linarith
+  · refine hb.trans (max_le (max_le ?_ ?_) ?_) <;> linarith
+
+theorem room {a : ℝ} (ha : a < 3/25) :
+    4/9 < (79:ℝ)/175 ∧ ∃ ξ : ℝ, 79/175 < ξ ∧ ξ-1+a+3/7 < 0 := by
+  refine ⟨by norm_num, (79/175+1-a-3/7)/2, by linarith, by linarith⟩
+
+end FrameGate
+
+#print axioms FrameGate.selectPower
+#print axioms FrameGate.energy
+#print axioms FrameGate.room
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace FrameGate
+
+variable {ι κ : Type*} [Fintype ι] [Fintype κ]
+
+def avg (m f : ι → ℝ) : ℝ := ∑ i, m i * f i
+
+def push (m : ι → ℝ) (P : ι → κ → ℝ) (x : κ) : ℝ := ∑ i, m i * P i x
+
+theorem swap (m : ι → ℝ) (P : ι → κ → ℝ) (f : κ → ℝ) :
+    avg (push m P) f = avg m (fun i => avg (P i) f) := by
+  simp only [avg, push, sum_mul, mul_sum, mul_assoc]
+  rw [sum_comm]
+
+theorem positive {m : ι → ℝ} {P : ι → κ → ℝ}
+    (hm : ∀ i, 0 ≤ m i) (hp : ∀ i x, 0 ≤ P i x) (x : κ) :
+    0 ≤ push m P x := sum_nonneg fun i _ => mul_nonneg (hm i) (hp i x)
+
+theorem move {m : ι → ℝ} {P : ι → κ → ℝ}
+    (hm : ∀ i, 0 ≤ m i) (hp : ∀ i x, 0 ≤ P i x)
+    (hs : ∀ i, ∑ x, P i x = 1)
+    {f : ι → ℝ} {g : κ → ℝ}
+    (h : ∀ i x, 0 < P i x → f i ≤ g x) :
+    avg m f ≤ avg (push m P) g := by
+  rw [swap]
+  refine sum_le_sum fun i _ => mul_le_mul_of_nonneg_left ?_ (hm i)
+  change f i ≤ ∑ x, P i x * g x
+  calc
+    f i = ∑ x, P i x * f i := by rw [← sum_mul, hs, one_mul]
+    _ ≤ _ := by
+      refine sum_le_sum fun x _ => ?_
+      rcases (hp i x).eq_or_lt with he | hl
+      · simp [← he]
+      · exact mul_le_mul_of_nonneg_left (h i x hl) hl.le
+
+def four (m : ι → ℝ) (f : ι → ι → ι → ι → ℝ) : ℝ :=
+  avg m fun i => avg m fun j => avg m fun k => avg m fun l => f i j k l
+
+theorem lift_four {m : ι → ℝ} {P : ι → κ → ℝ}
+    (hm : ∀ i, 0 ≤ m i) (hp : ∀ i x, 0 ≤ P i x)
+    (hs : ∀ i, ∑ x, P i x = 1)
+    {f : ι → ι → ι → ι → ℝ} {g : κ → κ → κ → κ → ℝ}
+    (h : ∀ i j k l x y z w, 0 < P i x → 0 < P j y → 0 < P k z → 0 < P l w →
+                                f i j k l ≤ g x y z w) :
+    four m f ≤ four (push m P) g := by
+  unfold four
+  refine move hm hp hs fun i x hi => ?_
+  refine move hm hp hs fun j y hj => ?_
+  refine move hm hp hs fun k z hk => ?_
+  exact move hm hp hs fun l w hl => h i j k l x y z w hi hj hk hl
+
+end FrameGate
+
+#print axioms FrameGate.swap
+#print axioms FrameGate.positive
+#print axioms FrameGate.move
+#print axioms FrameGate.lift_four
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace FrameGate
+
+variable {ι κ : Type*} [Fintype ι] [Fintype κ]
+
+theorem weighted {a b : ι → ℝ} (ha : ∀ i, 0 ≤ a i) :
+    (∑ i, b i * a i)^2 ≤ (∑ i, a i) * (∑ i, b i ^ 2 * a i) := by
+  have h := sum_mul_sq_le_sq_mul_sq univ (fun i => Real.sqrt (a i))
+    (fun i => b i * Real.sqrt (a i))
+  have h1 (i : ι) : Real.sqrt (a i) * (b i * Real.sqrt (a i)) = b i * a i := by
+    rw [mul_left_comm, Real.mul_self_sqrt (ha i)]
+  have h2 (i : ι) : Real.sqrt (a i) ^ 2 = a i := Real.sq_sqrt (ha i)
+  simpa only [h1, mul_pow, h2] using h
+
+theorem mass {m : ι → ℝ} {P : ι → κ → ℝ} {C : ℝ}
+    (hp : ∀ i x, 0 ≤ P i x) (hs : ∀ i, ∑ x, P i x = 1)
+    (hc : ∀ x, ∑ i, P i x ≤ C) :
+    ∑ x, (push m P x)^2 ≤ C * ∑ i, (m i)^2 := by
+  calc
+    _ ≤ ∑ x, C * ∑ i, (m i)^2 * P i x := by
+      refine sum_le_sum fun x _ => ?_
+      refine (weighted (b:=m) (a:=fun i => P i x) (fun i => hp i x)).trans ?_
+      exact mul_le_mul_of_nonneg_right (hc x) (sum_nonneg fun i _ =>
+        mul_nonneg (sq_nonneg _) (hp i x))
+    _ = _ := by rw [← mul_sum, sum_comm]; simp only [← mul_sum, hs, mul_one]
+
+theorem pullback {m : ι → ℝ} {P : ι → κ → ℝ} {C E : ℝ}
+    (hm : ∀ i, 0 ≤ m i) (hp : ∀ i x, 0 ≤ P i x)
+    (hs : ∀ i, ∑ x, P i x = 1)
+    (hc : ∀ x, ∑ i, P i x ≤ C) (he : 0 ≤ E)
+    {f : ι → ι → ι → ι → ℝ} {g : κ → κ → κ → κ → ℝ}
+    (h : ∀ i j k l x y z w, 0 < P i x → 0 < P j y → 0 < P k z → 0 < P l w →
+                                f i j k l ≤ g x y z w)
+    (hg : ∀ n : κ → ℝ, (∀ x, 0 ≤ n x) → four n g ≤ E * (∑ x, n x ^ 2)^2) :
+    four m f ≤ E * (C * ∑ i, m i ^ 2)^2 := by
+  refine (lift_four hm hp hs h).trans ((hg _ (positive hm hp)).trans ?_)
+  exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀
+    (sum_nonneg fun _ _ => sq_nonneg _) (mass hp hs hc) _) he
+
+end FrameGate
+
+#print axioms FrameGate.weighted
+#print axioms FrameGate.mass
+#print axioms FrameGate.pullback
 end RoundTwo
 end
