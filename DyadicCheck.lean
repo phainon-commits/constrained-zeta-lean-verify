@@ -64,6 +64,8 @@ import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.Analysis.Normed.Ring.InfiniteSum
 import Mathlib.NumberTheory.Chebyshev
 import Mathlib.RingTheory.Coprime.Lemmas
+import Mathlib.Analysis.Real.Pi.Bounds
+import Mathlib.Analysis.Complex.ExponentialBounds
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -17139,5 +17141,272 @@ end KeelGate
 #print axioms KeelGate.soft_iff_slack
 #print axioms KeelGate.W_iff_slack
 #print axioms KeelGate.RH_iff_slack
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ElmGate
+
+def Q (x : ℝ) : ℝ :=
+  7155158340*x^2+41987941120*x^4+10584578048*x^6+229310464*x^8+262144*x^10 -
+  (296103750*x+28808604160*x^3+29010127872*x^5+2116485120*x^7+12451840*x^9)
+
+def q : ℝ := Real.exp (-Real.pi)
+def term (n : ℕ) : ℝ := Q (Real.pi * (n:ℝ)^2) * q^(n^2)
+
+theorem q_pos : 0 < q := Real.exp_pos _
+
+theorem q_upper : q ≤ 1/20 := by
+  have h : (20:ℝ) ≤ Real.exp Real.pi := by
+    calc
+      _ ≤ (2.7182818283:ℝ)^3 := by norm_num
+      _ ≤ Real.exp 1 ^ 3 := pow_le_pow_left₀ (by norm_num) Real.exp_one_gt_d9.le _
+      _ = Real.exp 3 := by rw [← Real.exp_nat_mul]; norm_num
+      _ ≤ Real.exp Real.pi := Real.exp_le_exp.mpr Real.pi_gt_three.le
+  rw [q,Real.exp_neg,← one_div]
+  exact one_div_le_one_div_of_le (by norm_num) h
+
+theorem pi_top : Real.pi ≤ 16/5 := by linarith only [Real.pi_lt_d6]
+
+end ElmGate
+
+#print axioms ElmGate.q_pos
+#print axioms ElmGate.q_upper
+#print axioms ElmGate.pi_top
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ElmGate
+
+theorem q_lower : 1/25 ≤ q := by
+  have h : Real.exp Real.pi ≤ 25 := by
+    by_contra! ha
+    have hb : (25:ℝ)^5 ≤ (2.7182818286:ℝ)^16 := by
+      calc
+        _ ≤ Real.exp Real.pi ^ 5 := pow_le_pow_left₀ (by norm_num) ha.le _
+        _ ≤ Real.exp 1 ^ 16 := by
+          rw [← Real.exp_nat_mul, ← Real.exp_nat_mul, Real.exp_le_exp]
+          push_cast
+          linarith only [pi_top]
+        _ ≤ _ := pow_le_pow_left₀ (Real.exp_pos _).le Real.exp_one_lt_d9.le _
+    norm_num at hb
+  rw [q,Real.exp_neg,← one_div]
+  exact one_div_le_one_div_of_le (Real.exp_pos _) h
+
+theorem Q_sides (a b x : ℝ) (ha : 0 ≤ a) (hab : a ≤ x) (hb : x ≤ b) :
+    Q x ≤
+    7155158340*b^2+41987941120*b^4+10584578048*b^6+229310464*b^8+262144*b^10 -
+    (296103750*a+28808604160*a^3+29010127872*a^5+2116485120*a^7+12451840*a^9) := by
+  have hx := ha.trans hab
+  unfold Q
+  gcongr
+
+end ElmGate
+
+#print axioms ElmGate.q_lower
+#print axioms ElmGate.Q_sides
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ElmGate
+
+theorem q1 : Q (Real.pi * (1:ℝ)^2) ≤ 2000000000 := by
+  refine (Q_sides (3.141592*1) (3.141593*1) _ (by norm_num) ?_ ?_).trans ?_
+  · linarith only [Real.pi_gt_d6]
+  · linarith only [Real.pi_lt_d6]
+  · norm_num
+
+theorem q2 : Q (Real.pi * (2:ℝ)^2) ≤ -100000000000000 := by
+  refine (Q_sides (3.141592*4) (3.141593*4) _ (by norm_num) ?_ ?_).trans ?_
+  · linarith only [Real.pi_gt_d6]
+  · linarith only [Real.pi_lt_d6]
+  · norm_num
+
+theorem q3 : Q (Real.pi * (3:ℝ)^2) ≤ 20000000000000000000 := by
+  refine (Q_sides (3.141592*9) (3.141593*9) _ (by norm_num) ?_ ?_).trans ?_
+  · linarith only [Real.pi_gt_d6]
+  · linarith only [Real.pi_lt_d6]
+  · norm_num
+
+end ElmGate
+
+#print axioms ElmGate.q1
+#print axioms ElmGate.q2
+#print axioms ElmGate.q3
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ElmGate
+
+theorem head_bound : (∑ n ∈ range 4, term n) ≤ -110000000 := by
+  have h0 : term 0 = 0 := by norm_num [term,Q]
+  have h1 : term 1 ≤ 2000000000 * (1/20)^1 := by
+    unfold term
+    push_cast
+    exact mul_le_mul q1 (pow_le_pow_left₀ q_pos.le q_upper _) (pow_nonneg q_pos.le _) (by norm_num)
+  have h2 : term 2 ≤ -100000000000000 * (1/25)^4 := by
+    unfold term
+    push_cast
+    refine (mul_le_mul_of_nonneg_right q2 (pow_nonneg q_pos.le _)).trans ?_
+    exact mul_le_mul_of_nonpos_left (pow_le_pow_left₀ (by norm_num) q_lower _) (by norm_num)
+  have h3 : term 3 ≤ 20000000000000000000 * (1/20)^9 := by
+    unfold term
+    push_cast
+    exact mul_le_mul q3 (pow_le_pow_left₀ q_pos.le q_upper _) (pow_nonneg q_pos.le _) (by norm_num)
+  norm_num [Finset.sum_range_succ,h0]
+  linarith only [h1,h2,h3]
+
+end ElmGate
+
+#print axioms ElmGate.head_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ElmGate
+
+theorem abs_Q (x : ℝ) (hx : 1 ≤ x) : |Q x| ≤ 200000000000*x^10 := by
+  have h : 0 ≤ x := by linarith only [hx]
+  have b1 := pow_le_pow_right₀ hx (show 1 ≤ (10:ℕ) by decide)
+  have b2 := pow_le_pow_right₀ hx (show 2 ≤ (10:ℕ) by decide)
+  have b3 := pow_le_pow_right₀ hx (show 3 ≤ (10:ℕ) by decide)
+  have b4 := pow_le_pow_right₀ hx (show 4 ≤ (10:ℕ) by decide)
+  have b5 := pow_le_pow_right₀ hx (show 5 ≤ (10:ℕ) by decide)
+  have b6 := pow_le_pow_right₀ hx (show 6 ≤ (10:ℕ) by decide)
+  have b7 := pow_le_pow_right₀ hx (show 7 ≤ (10:ℕ) by decide)
+  have b8 := pow_le_pow_right₀ hx (show 8 ≤ (10:ℕ) by decide)
+  have b9 := pow_le_pow_right₀ hx (show 9 ≤ (10:ℕ) by decide)
+  have c1 := pow_nonneg h (1:ℕ)
+  have c2 := pow_nonneg h (2:ℕ)
+  have c3 := pow_nonneg h (3:ℕ)
+  have c4 := pow_nonneg h (4:ℕ)
+  have c5 := pow_nonneg h (5:ℕ)
+  have c6 := pow_nonneg h (6:ℕ)
+  have c7 := pow_nonneg h (7:ℕ)
+  have c8 := pow_nonneg h (8:ℕ)
+  have c9 := pow_nonneg h (9:ℕ)
+  have c10 := pow_nonneg h (10:ℕ)
+  unfold Q
+  rw [abs_le]
+  constructor <;> linarith
+
+def mass (n : ℕ) : ℝ :=
+  200000000000 * ((16/5)*(n:ℝ)^2)^10 * (1/20)^(n^2)
+
+theorem mass_pos (n : ℕ) : 0 ≤ mass n := by unfold mass; positivity
+
+theorem term_bound {n : ℕ} (hn : 4 ≤ n) : ‖term n‖ ≤ mass n := by
+  have hn' : (4:ℝ) ≤ n := by exact_mod_cast hn
+  have hp : 1 ≤ Real.pi * (n:ℝ)^2 := by
+    calc
+      _ ≤ 3 * (4:ℝ)^2 := by norm_num
+      _ ≤ _ := by gcongr; exact Real.pi_gt_three.le
+  rw [Real.norm_eq_abs,term,abs_mul,abs_of_nonneg (pow_nonneg q_pos.le _)]
+  refine (mul_le_mul_of_nonneg_right (abs_Q _ hp) (pow_nonneg q_pos.le _)).trans ?_
+  unfold mass
+  have hq := q_pos.le
+  gcongr
+  · exact pi_top
+  · exact q_upper
+
+end ElmGate
+
+#print axioms ElmGate.abs_Q
+#print axioms ElmGate.mass_pos
+#print axioms ElmGate.term_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ElmGate
+
+theorem mass_step {n : ℕ} (hn : 4 ≤ n) : mass (n+1) ≤ mass n * (1/2) := by
+  have hc : (4:ℝ) ≤ n := by exact_mod_cast hn
+  have hx : ((n+1:ℕ):ℝ) ≤ 5/4*(n:ℝ) := by push_cast; linarith only [hc]
+  have hz : (n+1)^2 = n^2+(2*n+1) := by ring
+  unfold mass
+  rw [hz,pow_add]
+  calc
+    _ ≤ 200000000000 * ((16/5)*(5/4*(n:ℝ))^2)^10 *
+        ((1/20)^(n^2) * (1/20)^9) := by
+      refine mul_le_mul ?_ ?_ (by positivity) (by positivity)
+      · gcongr
+      · exact mul_le_mul_of_nonneg_left (pow_le_pow_of_le_one (by norm_num)
+          (by norm_num) (show 9 ≤ 2*n+1 by omega)) (by positivity)
+    _ = 200000000000 * ((16/5)*(n:ℝ)^2)^10 * (1/20)^(n^2) *
+        ((5/4)^20 * (1/20)^9) := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_left (by norm_num) (by positivity)
+
+theorem tail_bound (n : ℕ) : mass (n+4) ≤ 40000000 * (1/2)^n := by
+  induction n with
+  | zero => norm_num [mass]
+  | succ n ih =>
+    rw [show n+1+4 = n+4+1 by omega,pow_succ,← mul_assoc]
+    exact (mass_step (by omega : 4 ≤ n+4)).trans
+      (mul_le_mul_of_nonneg_right ih (by norm_num))
+
+end ElmGate
+
+#print axioms ElmGate.mass_step
+#print axioms ElmGate.tail_bound
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ElmGate
+
+theorem norm_bound (n : ℕ) :
+    ‖term (n+4)‖ ≤ 40000000 * (1/2:ℝ)^n :=
+  (term_bound (by omega : 4 ≤ n+4)).trans (tail_bound n)
+
+theorem comparison :
+    Summable (fun n : ℕ => 40000000 * (1/2:ℝ)^n) :=
+  (summable_geometric_of_lt_one (by norm_num : (0:ℝ) ≤ 1/2)
+    (by norm_num)).mul_left _
+
+theorem summable_term : Summable term := by
+  apply (summable_nat_add_iff 4).mp
+  exact Summable.of_norm_bounded comparison norm_bound
+
+theorem witness : (∑' n : ℕ, term n) ≤ -30000000 := by
+  have h := (summable_nat_add_iff 4).mpr summable_term
+  have ht := h.tsum_le_tsum (fun n =>
+    (le_abs_self (term (n+4))).trans (by simpa only [Real.norm_eq_abs] using norm_bound n))
+    comparison
+  rw [tsum_mul_left,tsum_geometric_of_lt_one (by norm_num : (0:ℝ) ≤ 1/2)
+    (by norm_num)] at ht
+  rw [← summable_term.sum_add_tsum_nat_add 4]
+  linarith only [head_bound,ht]
+
+end ElmGate
+
+#print axioms ElmGate.norm_bound
+#print axioms ElmGate.comparison
+#print axioms ElmGate.summable_term
+#print axioms ElmGate.witness
 end RoundTwo
 end
