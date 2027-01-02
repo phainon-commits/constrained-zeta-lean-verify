@@ -4673,8 +4673,8 @@ theorem attained (n : ℕ) (hn : 0 < n) (S : ℝ) :
       cost n f = S^2 / volume n := by
   have hv := (volume_pos n hn).ne'
   refine ⟨fun i => S / volume n * arch n i, ?_, ?_, ?_, ?_⟩
-  · rw [arch_zero,mul_zero]
-  · rw [arch_end,mul_zero]
+  · simp only [arch_zero,mul_zero]
+  · simp only [arch_end,mul_zero]
   · rw [scale_mass,arch_mass,div_mul_cancel₀ S hv]
   · rw [scale_cost,arch_cost,div_pow,sq (volume n)]
     field_simp
