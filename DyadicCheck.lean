@@ -17992,7 +17992,6 @@ theorem norm_deriv {a : ℕ → ℂ} (ha : ∀ d k, 0 < d → 0 < k → a (d*k) 
   simp only [Pi.pow_apply,Nat.add_sub_cancel,Nat.cast_add,Nat.cast_one,mul_one]
   rw [pow_succ Z (n+1),pow_succ Z n]
   field_simp
-  ring
 
 end IrisGate
 
