@@ -17749,7 +17749,8 @@ theorem outer_term {x y u : ℝ} (hx : 16 ≤ |x|) (hu : 0 ≤ u)
   rw [hz]
   have hb : (y/(x-y))^2 ≤ |y|/8 := by
     rw [← sq_abs, abs_div, div_pow, div_le_div_iff₀ (by positivity) (by norm_num)]
-    nlinarith [mul_le_mul_of_nonneg_left (show 64 ≤ |x-y|^2 by nlinarith) (abs_nonneg y)]
+    have hi : |y| * 8 ≤ |x-y|^2 := by nlinarith
+    linarith only [mul_le_mul_of_nonneg_left hi (abs_nonneg y)]
   linarith [mul_le_mul_of_nonneg_left hb hu, sq_nonneg (y/(x-y))]
 
 end CedarGate
