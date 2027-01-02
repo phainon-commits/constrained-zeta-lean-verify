@@ -17503,7 +17503,7 @@ theorem mono_term {a x : ℝ} (ha : 0 ≤ a) (hx : 0 < x) (q : ℝ) (n : ℕ) :
   rw [one_pow, inv_pow]
   have h := pow_pos hx n
   have hle := mul_nonneg ha (sq_nonneg (q*x^n-1))
-  rw [← div_eq_mul_inv, ← sub_le_iff_le_add, le_div_iff₀ h]
+  rw [← div_eq_mul_inv, add_comm (q^2 * (a * x^n)), ← sub_le_iff_le_add, le_div_iff₀ h]
   linarith only [hle]
 
 theorem samples_of_series {m : ℝ} (hs : Series m) : Samples m := by
