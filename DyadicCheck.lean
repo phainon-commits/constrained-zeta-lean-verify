@@ -4700,3 +4700,128 @@ end BowGate
 #print axioms BowGate.complex_lower
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TiltGate
+
+variable {ι : Type*}
+
+def loss (a y c : ℝ) : ℝ := (a - 1) * |c| - (a + 1 - 2*y) * c
+
+theorem loss_nonneg {a y : ℝ} (h : 1 ≤ y) (h' : y ≤ a) (c : ℝ) :
+    0 ≤ loss a y c := by
+  unfold loss
+  rcases le_total 0 c with hc | hc
+  · rw [abs_of_nonneg hc]
+    nlinarith only [mul_nonneg (sub_nonneg.mpr h) hc]
+  · rw [abs_of_nonpos hc]
+    nlinarith only [mul_nonneg (sub_nonneg.mpr h') (neg_nonneg.mpr hc)]
+
+theorem loss_zero {a y c : ℝ} :
+    loss a y c = 0 ↔ (0 < c → y = 1) ∧ (c < 0 → y = a) := by
+  rcases lt_trichotomy 0 c with hc | hc | hc
+  · have hl : loss a y c = 2 * c * (y - 1) := by
+      rw [loss, abs_of_pos hc]
+      ring
+    rw [hl, mul_eq_zero, sub_eq_zero]
+    simp [hc, hc.ne', not_lt.mpr hc.le]
+  · subst c
+    simp [loss]
+  · have hl : loss a y c = 2 * c * (y - a) := by
+      rw [loss, abs_of_neg hc]
+      ring
+    rw [hl, mul_eq_zero, sub_eq_zero]
+    simp [hc, hc.ne, not_lt.mpr hc.le]
+
+theorem loss_sum (s : Finset ι) (c f : ι → ℝ) (a : ℝ) :
+    ∑ i ∈ s, loss a (f i) (c i) =
+      (a - 1) * (∑ i ∈ s, |c i|) - (a + 1) * (∑ i ∈ s, c i) +
+        2 * ∑ i ∈ s, c i * f i := by
+  simp only [mul_sum, ← sum_sub_distrib, ← sum_add_distrib]
+  refine sum_congr rfl fun i _ => ?_
+  unfold loss
+  ring
+
+theorem variation (s : Finset ι) (c f : ι → ℝ) {a : ℝ}
+    (hf : ∀ i ∈ s, 1 ≤ f i ∧ f i ≤ a) (hc : ∑ i ∈ s, c i = 1) :
+    a + 1 ≤ (a - 1) * (∑ i ∈ s, |c i|) + 2 * ∑ i ∈ s, c i * f i := by
+  have h : 0 ≤ ∑ i ∈ s, loss a (f i) (c i) :=
+    sum_nonneg fun i hi => loss_nonneg (hf i hi).1 (hf i hi).2 _
+  rw [loss_sum, hc] at h
+  linarith only [h]
+
+theorem variation_eq (s : Finset ι) (c f : ι → ℝ) {a : ℝ}
+    (hf : ∀ i ∈ s, 1 ≤ f i ∧ f i ≤ a) (hc : ∑ i ∈ s, c i = 1) :
+    a + 1 = (a - 1) * (∑ i ∈ s, |c i|) + 2 * (∑ i ∈ s, c i * f i) ↔
+      ∀ i ∈ s, (0 < c i → f i = 1) ∧ (c i < 0 → f i = a) := by
+  have he : (∑ i ∈ s, loss a (f i) (c i)) = 0 ↔
+      ∀ i ∈ s, loss a (f i) (c i) = 0 :=
+    sum_eq_zero_iff_of_nonneg (fun i hi => loss_nonneg (hf i hi).1 (hf i hi).2 _)
+  simp only [loss_zero] at he
+  rw [← he, loss_sum, hc]
+  constructor <;> intro h <;> linarith only [h]
+
+theorem complex_variation (s : Finset ι) (c : ι → ℝ) (z : ι → ℂ) {a b : ℝ}
+    (hf : ∀ i ∈ s, 1 ≤ (z i).re + b * (z i).im ∧ (z i).re + b * (z i).im ≤ a)
+    (hc : ∑ i ∈ s, c i = 1) :
+    a + 1 ≤ (a - 1) * (∑ i ∈ s, |c i|) + 2 * ((∑ i ∈ s, (c i : ℂ) * z i).re +
+      b * (∑ i ∈ s, (c i : ℂ) * z i).im) := by
+  have he : (∑ i ∈ s, c i * ((z i).re + b * (z i).im)) =
+      (∑ i ∈ s, (c i : ℂ) * z i).re + b * (∑ i ∈ s, (c i : ℂ) * z i).im := by
+    simp only [Complex.re_sum, Complex.im_sum, Complex.mul_re, Complex.mul_im,
+      Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero, add_zero,
+      mul_sum, ← sum_add_distrib]
+    refine sum_congr rfl fun i _ => ?_
+    ring
+  rw [← he]
+  exact variation s c (fun i => (z i).re + b * (z i).im) hf hc
+
+end TiltGate
+
+#print axioms TiltGate.loss_nonneg
+#print axioms TiltGate.loss_zero
+#print axioms TiltGate.loss_sum
+#print axioms TiltGate.variation
+#print axioms TiltGate.variation_eq
+#print axioms TiltGate.complex_variation
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TiltGate
+
+theorem price_lower (a w t : ℝ) (ha : 1 < a)
+    (hb : a + 1 ≤ (a - 1) * w + 2*t) :
+    (a + 1 - 2*t)/(a - 1) ≤ w := by
+  apply (div_le_iff₀ (sub_pos.mpr ha)).mpr
+  linarith only [hb]
+
+theorem three_nodes {a d e : ℝ} (ha : 1 < a) (he : 0 < e)
+    (hd : 0 < d) (hu : d < a * e) :
+    ∃ x y z : ℝ, 0 < x ∧ y < 0 ∧ 0 < z ∧ x + y + z = 1 ∧
+      x + a*y + z = 0 ∧ d*y + e*z = 0 ∧
+      |x| + |y| + |z| = (a+1)/(a-1) := by
+  have hp := sub_pos.mpr ha
+  refine ⟨(a*e-d)/((a-1)*e), -(1/(a-1)), d/((a-1)*e), ?_⟩
+  have hx : 0 < (a*e-d)/((a-1)*e) :=
+    div_pos (sub_pos.mpr hu) (mul_pos hp he)
+  have hy : -(1/(a-1)) < 0 := by have ho := one_div_pos.mpr hp; linarith
+  have hz : 0 < d/((a-1)*e) := div_pos hd (mul_pos hp he)
+  refine ⟨hx,hy,hz,?_,?_,?_,?_⟩
+  rotate_left 3
+  rw [abs_of_pos hx, abs_of_neg hy, abs_of_pos hz]
+  all_goals field_simp
+  all_goals ring
+
+end TiltGate
+
+#print axioms TiltGate.price_lower
+#print axioms TiltGate.three_nodes
+end RoundTwo
+end
