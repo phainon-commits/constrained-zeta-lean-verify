@@ -42,7 +42,6 @@ import Mathlib.Analysis.Complex.Harmonic.Analytic
 import Mathlib.Analysis.Complex.BorelCaratheodory
 import Mathlib.Analysis.MellinInversion
 import Mathlib.Analysis.Complex.CauchyIntegral
-import Mathlib.Analysis.Complex.Trigonometric
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4156,71 +4155,256 @@ noncomputable section
 namespace RoundTwo
 open Finset
 
-namespace HeatGate
+namespace MetroGate
 
-theorem phase_mass {ι : Type*} (s : Finset ι) (p z : ι → ℝ) {M : ℝ}
-    (ha : HasSum (fun j => |p j|) M) (hz : HasSum (fun j => p j * z j) 0)
-    (hb : ∀ j, |z j| ≤ 1) (hc : ∀ j ∈ s, 1 / 2 ≤ z j)
-    (ht : 7 * M ≤ 8 * ∑ j ∈ s, |p j|) :
-    5 * M ≤ 24 * ∑ j ∈ s, max (-p j) 0 := by
-  have h := ha.add hz
-  have hp : ∀ j : ι, 0 ≤ |p j| + p j * z j := by
-    intro j
-    have hl : |p j * z j| ≤ |p j| := by
-      rw [abs_mul]
-      exact mul_le_of_le_one_right (abs_nonneg _) (hb j)
-    linarith [neg_le_abs (p j * z j)]
-  have hs : (∑ j ∈ s, (|p j| + p j * z j)) ≤ M := by
-    simpa only [h.tsum_eq, add_zero] using h.summable.sum_le_tsum s (fun i _ => hp i)
-  have haux : (∑ j ∈ s, (3 * |p j| - 3 * max (-p j) 0)) ≤
-      ∑ j ∈ s, 2 * (|p j| + p j * z j) := by
-    refine sum_le_sum fun j hj => ?_
-    rcases le_total 0 (p j) with hpos | hneg
-    · rw [abs_of_nonneg hpos, max_eq_right (neg_nonpos.mpr hpos)]
-      linarith [mul_le_mul_of_nonneg_left (hc j hj) hpos]
-    · rw [abs_of_nonpos hneg, max_eq_left (neg_nonneg.mpr hneg)]
-      linarith [hp j, abs_of_nonpos hneg]
-  rw [sum_sub_distrib, ← mul_sum, ← mul_sum, ← mul_sum] at haux
+def low (x : ℝ) := min (3 / (2-3*x)) (399 / (100*(2-x)))
+
+def rate (x : ℝ) := if x ≤ 67/233 then low x else 3/(1+x)
+
+def countExp (x : ℝ) := x * rate x
+
+def gain (x : ℝ) := (1 - countExp x)/2
+
+def spare (d b q : ℝ) :=
+  gain (d-b) * (1 - b / (2*(1/2-(d-b))) - max (b-q) 0)
+    - b*d*countExp (d-b)/2 - q
+
+theorem low_mono {x y : ℝ} (h : x ≤ y) (hy : y ≤ 67/233) :
+    low x ≤ low y := by
+  unfold low
+  exact min_le_min
+    (div_le_div_of_nonneg_left (by norm_num) (by linarith) (by linarith))
+    (div_le_div_of_nonneg_left (by norm_num) (by linarith) (by linarith))
+
+theorem first_part {x : ℝ} (hx : x ≤ 66/299) :
+    rate x = 3/(2-3*x) := by
+  rw [rate, if_pos (show x ≤ 67/233 by linarith), low, min_eq_left]
+  rw [div_le_div_iff₀ (by linarith : 0 < 2-3*x) (by linarith : 0 < 100*(2-x))]
   linarith
 
-theorem phase_both {ι : Type*} (s : Finset ι) (p z : ι → ℝ) {M : ℝ}
-    (ha : HasSum (fun j => |p j|) M) (hz : HasSum (fun j => p j * z j) 0)
-    (hb : ∀ j, |z j| ≤ 1) (hc : ∀ j ∈ s, 1 / 2 ≤ z j)
-    (ht : 7 * M ≤ 8 * ∑ j ∈ s, |p j|) :
-    5 * M ≤ 24 * ∑ j ∈ s, max (-p j) 0 ∧
-    5 * M ≤ 24 * ∑ j ∈ s, max (p j) 0 := by
-  refine ⟨phase_mass s p z ha hz hb hc ht, ?_⟩
-  have hn : HasSum (fun j => -p j * z j) 0 := by
-    simpa only [neg_mul, neg_zero] using hz.neg
-  have hm : HasSum (fun j => |-p j|) M := by simpa only [abs_neg] using ha
-  have he : 7 * M ≤ 8 * ∑ j ∈ s, |-p j| := by simpa only [abs_neg] using ht
-  simpa only [neg_neg] using phase_mass s (fun j => -p j) z hm hn hb hc he
+theorem second_part {x : ℝ} (hx : 66/299 ≤ x) (hy : x ≤ 67/233) :
+    rate x = 399/(100*(2-x)) := by
+  rw [rate, if_pos hy, low, min_eq_right]
+  rw [div_le_div_iff₀ (by linarith : 0 < 100*(2-x)) (by linarith : 0 < 2-3*x)]
+  linarith
 
-theorem phase_signs {ι : Type*} (s : Finset ι) (p t : ι → ℝ) {M : ℝ}
-    (hM : 0 < M) (ha : HasSum (fun j => |p j|) M)
-    (hz : HasSum (fun j => (p j : ℂ) * Complex.exp ((t j : ℂ) * Complex.I)) 0)
-    (hc : ∀ j ∈ s, 1 / 2 ≤ Real.cos (t j))
-    (ht : 7 * M ≤ 8 * ∑ j ∈ s, |p j|) :
-    (∃ j ∈ s, p j < 0) ∧ (∃ j ∈ s, 0 < p j) := by
-  have hr : HasSum (fun j => p j * Real.cos (t j)) 0 := by
-    simpa only [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero, Complex.exp_ofReal_mul_I_re, Complex.zero_re] using
-      Complex.hasSum_re hz
-  obtain ⟨hn,hp⟩ := phase_both s p (fun i => Real.cos (t i)) ha hr
-    (fun i => Real.abs_cos_le_one _) hc ht
-  constructor
-  · by_contra! hh
-    have he : (∑ j ∈ s, max (-p j) 0) = 0 :=
-      sum_eq_zero fun j hj => max_eq_right (neg_nonpos.mpr (hh j hj))
+theorem rate_mono {x y : ℝ} (h : x ≤ y) (hy : y ≤ 67/233) :
+    rate x ≤ rate y := by
+  rw [rate, if_pos (h.trans hy), rate, if_pos hy]
+  exact low_mono h hy
+
+theorem rate_bounds {x : ℝ} (h : 0 ≤ x) (hx : x ≤ 67/233) :
+    3/2 ≤ rate x ∧ rate x ≤ 233/100 := by
+  have h0 : rate 0 = 3/2 := by norm_num [rate,low]
+  have h1 : rate (67/233) = 233/100 := by norm_num [rate,low]
+  rw [← h0, ← h1]
+  exact ⟨rate_mono h hx, rate_mono hx le_rfl⟩
+
+theorem rate_middle {x : ℝ} (h : 66/299 ≤ x) (hx : x ≤ 67/233) :
+    11/5 ≤ rate x := by
+  have h0 : 11/5 ≤ rate (66/299) := by norm_num [rate,low]
+  exact h0.trans (rate_mono h hx)
+
+theorem count_small {x : ℝ} (h : 0 ≤ x) (hx : x ≤ 67/233) :
+    0 ≤ countExp x ∧ countExp x ≤ 67/100 := by
+  obtain ⟨ha,hb⟩ := rate_bounds h hx
+  unfold countExp
+  exact ⟨mul_nonneg h (by linarith), by
+    linarith [mul_le_mul_of_nonneg_left hb h]⟩
+
+theorem count_below {x : ℝ} (h : 0 ≤ x) :
+    countExp x ≤ 3*x/(1+x) := by
+  rw [countExp, mul_comm (3:ℝ) x, mul_div_assoc]
+  apply mul_le_mul_of_nonneg_left _ h
+  by_cases hx : x ≤ 67/233
+  · refine (rate_bounds h hx).2.trans ?_
+    rw [le_div_iff₀ (by linarith : 0 < 1+x)]
     linarith
-  · by_contra! hh
-    have he : (∑ j ∈ s, max (p j) 0) = 0 :=
-      sum_eq_zero fun j hj => max_eq_right (hh j hj)
+  · rw [rate, if_neg hx]
+
+theorem gain_big {x : ℝ} (h : 67/233 < x) :
+    gain x = (1/2-x)/(1+x) := by
+  rw [gain, countExp, rate, if_neg (not_le.mpr h)]
+  have hp : 0 < 1+x := by linarith
+  field_simp
+  ring
+
+theorem gain_bounds {x : ℝ} (h : 0 ≤ x) (hx : x < 1/2) :
+    0 < gain x ∧ gain x ≤ 1/2 := by
+  by_cases hy : x ≤ 67/233
+  · obtain ⟨ha,hb⟩ := count_small h hy
+    unfold gain
+    constructor <;> linarith
+  · rw [gain_big (lt_of_not_ge hy)]
+    have hh : 0 < 1+x := by linarith
+    exact ⟨div_pos (by linarith) hh, (div_le_iff₀ hh).mpr (by linarith)⟩
+
+end MetroGate
+
+#print axioms MetroGate.low_mono
+#print axioms MetroGate.first_part
+#print axioms MetroGate.second_part
+#print axioms MetroGate.rate_mono
+#print axioms MetroGate.rate_bounds
+#print axioms MetroGate.rate_middle
+#print axioms MetroGate.count_small
+#print axioms MetroGate.count_below
+#print axioms MetroGate.gain_big
+#print axioms MetroGate.gain_bounds
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace MetroGate
+
+theorem gain_shift {d b : ℝ} (hb : 0 ≤ b) (hm : b ≤ d) (hd : d ≤ 67/233) :
+    b * rate d / 2 ≤ gain (d-b) - gain d := by
+  have h := rate_mono (show d-b ≤ d by linarith) hd
+  unfold gain countExp
+  linarith [mul_le_mul_of_nonneg_left h (sub_nonneg.mpr hm)]
+
+theorem curvature_small {x : ℝ} (h : 0 ≤ x) (hx : x ≤ 67/233) :
+    gain x ≤ (5/4)*(1/2-x) := by
+  unfold gain countExp
+  rcases le_total x (66/299) with hy | hy
+  · linarith [mul_le_mul_of_nonneg_left (rate_bounds h hx).1 h]
+  · linarith [mul_le_mul_of_nonneg_left (rate_middle hy hx) h]
+
+theorem short_spare {d b : ℝ} (hb : 0 ≤ b) (hm : b ≤ d) (hd : d ≤ 67/233) :
+    0 ≤ spare d b (gain d) := by
+  have hx := sub_nonneg.mpr hm
+  have hy : d-b ≤ 67/233 := by linarith
+  have hp : 0 < 1/2-(d-b) := by linarith
+  have hd0 := hb.trans hm
+  have hk := rate_bounds hd0 hd
+  have ha := gain_shift hb hm hd
+  have hc := count_small hx hy
+  have hw := count_small hd0 hd
+  have hcur : gain (d-b) * (b / (2*(1/2-(d-b)))) ≤ 5/8*b := by
+    rw [← mul_div_assoc, div_le_iff₀ (by linarith : 0 < 2*(1/2-(d-b)))]
+    linarith [mul_le_mul_of_nonneg_right (curvature_small hx hy) hb]
+  have hpay : b*d*countExp (d-b)/2 ≤ b/10 := by
+    have hh := mul_le_mul hd hc.2 hc.1 (by norm_num)
+    linarith [mul_le_mul_of_nonneg_left hh hb]
+  unfold spare
+  rcases le_total d (66/299) with hs | hs
+  · have hf : b ≤ gain d := by
+      unfold gain countExp
+      linarith [mul_le_mul_of_nonneg_left hk.2 hd0]
+    rw [max_eq_right (sub_nonpos.mpr hf)]
+    linarith [mul_le_mul_of_nonneg_left hk.1 hb]
+  · have hf : b/2 ≤ gain d := by
+      unfold gain
+      linarith [hw.2]
+    have hm1 : max (b-gain d) 0 ≤ b/2 := max_le (by linarith) (by linarith)
+    obtain ⟨hg,hg'⟩ := gain_bounds hx (show d-b < 1/2 by linarith)
+    have hmul := mul_le_mul hg' hm1 (le_max_right _ _) (by norm_num)
+    linarith [mul_le_mul_of_nonneg_left (rate_middle hs hd) hb]
+
+end MetroGate
+
+#print axioms MetroGate.gain_shift
+#print axioms MetroGate.curvature_small
+#print axioms MetroGate.short_spare
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace MetroGate
+
+theorem budget_mono {d b r s P : ℝ}
+    (hb : 0 ≤ b) (hd : 0 ≤ d) (hrs : r ≤ s) (hp : 0 ≤ P) :
+    (1-s)/2 * P - b*d*s/2 ≤ (1-r)/2 * P - b*d*r/2 := by
+  linarith [mul_le_mul_of_nonneg_right hrs hp,
+    mul_le_mul_of_nonneg_left hrs (mul_nonneg hb hd)]
+
+theorem long_model {m d b : ℝ} (hb : 0 ≤ b) (hm : 0 ≤ m) (hd : d < 1/2)
+    (he : m = d-b) :
+    (1/2-d)/(1+m) ≤ (1-3*m/(1+m))/2 * (1-b/(2*(1/2-m))-b) -
+                     b*d*(3*m/(1+m))/2 := by
+  have hp : 0 < 1+m := by linarith
+  have hp' : 0 < 1/2-m := by linarith
+  have hh : 0 ≤ m*b*(1-3*d/2) :=
+    mul_nonneg (mul_nonneg hm hb) (by linarith)
+  have hid :
+      (1-3*m/(1+m))/2 * (1-b/(2*(1/2-m))-b) - b*d*(3*m/(1+m))/2 =
+        (1/2-d)/(1+m) + m*b*(1-3*d/2)/(1+m) := by
+    have hsub : d = m+b := by linarith
+    rw [hsub]
+    field_simp
+    ring
+  rw [hid]
+  exact le_add_of_nonneg_right (div_nonneg hh hp.le)
+
+theorem long_spare {d b : ℝ} (hb : 0 ≤ b) (hm : b ≤ d) (hd : d < 1/2)
+    (hd' : 67/233 < d) : 0 ≤ spare d b (gain d) := by
+  have hx := sub_nonneg.mpr hm
+  have hd0 := hb.trans hm
+  have hp : 0 < 1/2-(d-b) := by linarith
+  have hg := gain_bounds hx (show d-b < 1/2 by linarith)
+  have hq := (gain_bounds hd0 hd).1
+  have hl : gain d ≤ (1/2-d)/(1+(d-b)) := by
+    rw [gain_big hd']
+    exact div_le_div_of_nonneg_left (by linarith) (by linarith) (by linarith)
+  have hv : 0 ≤ 1-b/(2*(1/2-(d-b)))-b := by
+    have hr : b/(2*(1/2-(d-b))) ≤ 1/2 := by
+      rw [div_le_iff₀ (by linarith : 0 < 2*(1/2-(d-b)))]
+      linarith
     linarith
+  have hz := (hl.trans (long_model hb hx hd rfl)).trans
+    (budget_mono hb hd0 (count_below hx) hv)
+  change gain d ≤ gain (d-b) * (1-b/(2*(1/2-(d-b)))-b) -
+      b*d*countExp (d-b)/2 at hz
+  have hu : max (b-gain d) 0 ≤ b := max_le (by linarith) hb
+  unfold spare
+  linarith [mul_le_mul_of_nonneg_left hu hg.1.le]
 
-end HeatGate
+end MetroGate
 
-#print axioms HeatGate.phase_mass
-#print axioms HeatGate.phase_both
-#print axioms HeatGate.phase_signs
+#print axioms MetroGate.budget_mono
+#print axioms MetroGate.long_model
+#print axioms MetroGate.long_spare
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace MetroGate
+
+theorem full_spare {d b : ℝ} (hb : 0 ≤ b) (hm : b ≤ d) (hd : d < 1/2) :
+    0 ≤ spare d b (gain d) := by
+  rcases le_or_gt d (67/233) with hs | hs
+  · exact short_spare hb hm hs
+  · exact long_spare hb hm hd hs
+
+theorem strict_gain {d b q : ℝ} (hb : 0 ≤ b) (hm : b ≤ d) (hd : d < 1/2)
+    (hq : q ≤ gain d) : (gain d-q)/2 ≤ spare d b q := by
+  have ha := full_spare hb hm hd
+  obtain ⟨hg,hg'⟩ := gain_bounds (sub_nonneg.mpr hm) (by linarith)
+  have h : max (b-q) 0 - max (b-gain d) 0 ≤ gain d-q := by
+    rw [sub_le_iff_le_add]
+    exact max_le (by linarith [le_max_left (b-gain d) 0])
+      (by linarith [le_max_right (b-gain d) 0])
+  have h1 := mul_le_mul_of_nonneg_left h hg.le
+  have h2 := mul_le_mul_of_nonneg_right hg' (sub_nonneg.mpr hq)
+  unfold spare at ha ⊢
+  linarith
+
+theorem three_fourths : 3/4 + gain (1-3/4) = 193/200 := by
+  norm_num [gain,countExp,rate,low]
+
+end MetroGate
+
+#print axioms MetroGate.full_spare
+#print axioms MetroGate.strict_gain
+#print axioms MetroGate.three_fourths
 end RoundTwo
 end
