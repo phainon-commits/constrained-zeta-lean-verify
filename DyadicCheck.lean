@@ -16780,8 +16780,8 @@ def floorProd (N : ℕ) := ∏ i ∈ range N, primorial i
 
 theorem roof_pos (N : ℕ) : 0 < roof N := by
   apply Nat.pos_of_ne_zero
-  rw [roof,lcm_ne_zero_iff]
-  exact fun _ h => pow_ne_zero _ (Nat.ne_of_gt (mem_Icc.mp h).1)
+  rw [roof,Finset.lcm_ne_zero_iff]
+  exact fun _ h => pow_ne_zero _ (Nat.ne_of_gt (show 0 < _ from (mem_Icc.mp h).1))
 
 theorem floor_pos (N : ℕ) : 0 < floorProd N :=
   prod_pos fun _ _ => primorial_pos _
@@ -16830,7 +16830,7 @@ theorem pool_row {i N : ℕ} (hi : i < N) :
 theorem floor_eq (N : ℕ) : floorProd N = ∏ p ∈ pool N, p^(N-p) := by
   trans ∏ i ∈ range N, ∏ p ∈ pool N, if p ≤ i then p else 1
   · exact prod_congr rfl fun _ hi => pool_row (mem_range.mp hi)
-  rw [prod_comm]
+  rw [Finset.prod_comm]
   refine prod_congr rfl fun p _ => ?_
   have he : (range N).filter (fun i => p ≤ i) = Ico p N := by
     ext i
