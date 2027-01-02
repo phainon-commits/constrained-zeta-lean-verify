@@ -4336,7 +4336,9 @@ theorem long_model {m d b : ℝ} (hb : 0 ≤ b) (hm : 0 ≤ m) (hd : d < 1/2)
       (1-3*m/(1+m))/2 * (1-b/(2*(1/2-m))-b) - b*d*(3*m/(1+m))/2 =
         (1/2-d)/(1+m) + m*b*(1-3*d/2)/(1+m) := by
     have hsub : d = m+b := by linarith
-    rw [hsub]
+    have hden : 2*(1/2-m) = 1-2*m := by ring
+    have hn : 0 < 1-2*m := by linarith
+    rw [hsub, hden]
     field_simp
     ring
   rw [hid]
