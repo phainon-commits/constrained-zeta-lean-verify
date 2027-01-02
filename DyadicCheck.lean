@@ -58,6 +58,8 @@ import Mathlib.Analysis.SpecialFunctions.Stirling
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.Complex.Trigonometric
 import Mathlib.Topology.Order.IntermediateValue
+import Mathlib.Algebra.Order.Floor.Semiring
+import Mathlib.Data.Real.Archimedean
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5588,5 +5590,168 @@ end TouchGate
 #print axioms TouchGate.ray_error
 #print axioms TouchGate.negative_onRay
 #print axioms TouchGate.roots
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ScopeGate
+
+theorem deficit {θ r κ : ℝ} (hθ : 1/5 ≤ θ) (hr : 8/5 - 4*θ ≤ r)
+    (hκ : min (min ((8*θ+r-6/5)/3) ((16*θ+5*r-24/5)/3))
+                 (4*θ+2*r-2) ≤ κ) :
+    6/5 - 4*θ ≤ κ := by
+  refine le_trans (le_min (le_min ?_ ?_) ?_) hκ <;> linarith
+
+theorem trace_bound {θ r κ : ℝ} (hθ : 1/5 ≤ θ) (hθ' : θ ≤ 3/10)
+    (hκ : min (min ((8*θ+r-6/5)/3) ((16*θ+5*r-24/5)/3))
+                 (4*θ+2*r-2) ≤ κ)
+    (ht : 1 < r + 2*θ → 3*r + 6*θ ≤
+         max (max (12/5 + 3*r/2) (11/5 + 2*r - κ/2))
+              (2 + 2*r + (6/5-r-κ)/4)) :
+    r ≤ 8/5 - 4*θ := by
+  by_contra! h
+  have hk := deficit hθ h.le hκ
+  have hu := ht (by linarith)
+  apply (not_lt_of_ge hu)
+  rw [max_lt_iff, max_lt_iff]
+  exact ⟨⟨by linarith, by linarith⟩, by linarith⟩
+
+def rate (d : ℝ) := 15 * d / (8 - 5 * d)
+def cut (d : ℝ) := 1 / (8/5 - d)
+def win (d y : ℝ) := min (max 1 y - (1-2*d)*y)
+  (max (1-6*y/5) 0 + (4*d-2/5)*y)
+
+theorem cut_lo {d : ℝ} (hd : 1/5 ≤ d) (hd' : d ≤ 3/10) :
+    2/3 < cut d := by
+  unfold cut
+  rw [lt_div_iff₀ (by linarith : 0 < (8:ℝ)/5-d)]
+  linarith
+
+theorem cut_mul {d : ℝ} (hd : d ≤ 3/10) :
+    (8/5-d) * cut d = 1 := by
+  unfold cut
+  exact mul_one_div_cancel (by linarith)
+
+theorem rate_cut {d : ℝ} (hd : d ≤ 3/10) :
+    rate d = 3*d*cut d := by
+  unfold rate cut
+  have ha : 0 < 8-5*d := by linarith
+  have hb : 0 < 8/5-d := by linarith
+  field_simp
+  ring
+
+end ScopeGate
+
+#print axioms ScopeGate.deficit
+#print axioms ScopeGate.trace_bound
+#print axioms ScopeGate.cut_lo
+#print axioms ScopeGate.cut_mul
+#print axioms ScopeGate.rate_cut
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ScopeGate
+
+theorem crossover {d : ℝ} (hd : d ≤ 3/10) :
+    4*d-2/5 < (3/5+2*d) * rate d := by
+  unfold rate
+  rw [← mul_div_assoc, lt_div_iff₀ (by linarith : 0 < 8-5*d)]
+  nlinarith [sq_nonneg (d-1/4)]
+
+theorem middle {d y : ℝ} (hd : 1/5 ≤ d) (hd' : d ≤ 3/10) :
+    min (1-(1-2*d)*y) ((4*d-2/5)*y) ≤ rate d := by
+  by_contra hh
+  have h := lt_min_iff.mp (lt_of_not_ge hh)
+  have h1 := mul_lt_mul_of_pos_left h.1 (show 0 < 4*d-2/5 by linarith)
+  have h2 := mul_lt_mul_of_pos_left h.2 (show 0 < 1-2*d by linarith)
+  linarith only [h1,h2,crossover hd']
+
+theorem win_bound {d y : ℝ} (hd : 1/5 ≤ d) (hd' : d ≤ 3/10)
+    (hy : cut d ≤ y) (hy' : y ≤ 3*cut d/2) :
+    win d y ≤ rate d := by
+  unfold win
+  by_cases h : y ≤ 5/6
+  · apply le_trans (min_le_right _ _)
+    rw [max_eq_left (by linarith : 0 ≤ 1-6*y/5), rate_cut hd']
+    linarith only [cut_mul hd', mul_nonneg
+      (show 0 ≤ 8/5-4*d by linarith) (sub_nonneg.mpr hy)]
+  by_cases h' : y ≤ 1
+  · rw [max_eq_left h', max_eq_right (by linarith : 1-6*y/5 ≤ 0), zero_add]
+    exact middle hd hd'
+  · apply le_trans (min_le_left _ _)
+    rw [max_eq_right (le_of_not_ge h'), rate_cut hd']
+    linarith only [mul_le_mul_of_nonneg_left hy' (show 0 ≤ d by linarith)]
+
+theorem choose_power {d c : ℝ} (hd : 1/5 ≤ d) (hd' : d ≤ 3/10)
+    (hc : 0 < c) (hc' : c ≤ 1/2) :
+    ∃ k : ℕ, 0 < k ∧ cut d ≤ k*c ∧ k*c ≤ 3*cut d/2 ∧ win d (k*c) ≤ rate d := by
+  let k := ⌈cut d/c⌉₊
+  have hp := cut_lo hd hd'
+  have h1 : cut d ≤ (k:ℝ)*c := (div_le_iff₀ hc).mp (Nat.le_ceil _)
+  have h2 : (k:ℝ)*c ≤ 3*cut d/2 := by
+    rcases le_total c (cut d/2) with h | h
+    · have hu : (k:ℝ) < cut d/c+1 := Nat.ceil_lt_add_one
+        (div_nonneg (by linarith) hc.le)
+      have hv := mul_lt_mul_of_pos_right hu hc
+      rw [add_mul, div_mul_cancel₀ _ hc.ne'] at hv
+      linarith
+    · have hk : k ≤ 2 := Nat.ceil_le.mpr ((div_le_iff₀ hc).mpr (by push_cast; linarith))
+      have ha : (k:ℝ) ≤ 2 := by exact_mod_cast hk
+      linarith [mul_le_mul_of_nonneg_right ha hc.le]
+  have hk : k ≠ 0 := by
+    intro e
+    rw [e, Nat.cast_zero, zero_mul] at h1
+    linarith
+  exact ⟨k, Nat.pos_of_ne_zero hk, h1, h2, win_bound hd hd' h1 h2⟩
+
+end ScopeGate
+
+#print axioms ScopeGate.crossover
+#print axioms ScopeGate.middle
+#print axioms ScopeGate.win_bound
+#print axioms ScopeGate.choose_power
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ScopeGate
+
+def density (d : ℝ) := if d ≤ 1/5 then 3*d/(2-3*d)
+  else if d ≤ 3/10 then rate d else 3*d/(1+d)
+
+theorem uniform {d : ℝ} (hd : 0 ≤ d) :
+    density d ≤ 30/13 * d := by
+  unfold density
+  split_ifs with h k
+  · rw [div_le_iff₀ (by linarith : 0 < 2-3*d)]
+    nlinarith [mul_nonneg hd (sub_nonneg.mpr h)]
+  · unfold rate
+    rw [div_le_iff₀ (by linarith : 0 < 8-5*d)]
+    nlinarith [mul_nonneg hd (sub_nonneg.mpr k)]
+  · rw [div_le_iff₀ (by linarith : 0 < 1+d)]
+    nlinarith [mul_nonneg hd (sub_nonneg.mpr (le_of_not_ge k))]
+
+theorem peak : density (3/10) = (30/13) * (3/10) := by
+  norm_num [density, rate]
+
+theorem quarter : density (1/4) = 5/9 ∧ 1-density (1/4) = 4/9 ∧
+    3/4 + (1-density (1/4))/2 = 35/36 := by
+  norm_num [density, rate]
+
+end ScopeGate
+
+#print axioms ScopeGate.uniform
+#print axioms ScopeGate.peak
+#print axioms ScopeGate.quarter
 end RoundTwo
 end
