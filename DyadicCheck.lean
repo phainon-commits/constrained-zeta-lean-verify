@@ -17696,3 +17696,122 @@ end BeamGate
 #print axioms BeamGate.W_iff_clear
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace CedarGate
+
+variable {ι : Type*}
+
+theorem high_sign (s : Finset ι) (x : ι → ℝ) {a d : ℝ}
+    (hx : (∑ i ∈ s, x i) = -a) (hd : (s.card:ℝ) * d^2 < a^2) :
+    d^2 - (∑ i ∈ s, (x i)^2) < 0 := by
+  have h := sum_mul_sq_le_sq_mul_sq s (fun _ => (1:ℝ)) x
+  simp only [one_mul, one_pow, sum_const, nsmul_eq_mul, mul_one, hx, neg_sq] at h
+  by_contra! hh
+  linarith only [hd,h, mul_le_mul_of_nonneg_left (sub_nonneg.mp hh)
+    (Nat.cast_nonneg s.card (α := ℝ))]
+
+theorem gap_identity (s : Finset ι) (z : ι → ℝ)
+    (hz : (∑ i ∈ s, z i) = 0) :
+    (∑ i ∈ s, (z i - 1)^2) = (∑ i ∈ s, (z i)^2) + s.card := by
+  simp_rw [sub_sq, mul_one, one_pow]
+  rw [sum_add_distrib, sum_sub_distrib, ← mul_sum, hz, sum_const, nsmul_eq_mul]
+  ring
+
+theorem low_sign (s : Finset ι) (z u : ι → ℝ) {L : ℝ}
+    (hz : (∑ i ∈ s, z i) = 0) (hu : ∀ i ∈ s, u i ≤ 1)
+    (hL : (s.card:ℝ) < L) :
+    0 < L + (∑ i ∈ s, (z i)^2) - (∑ i ∈ s, u i * (z i - 1)^2) := by
+  have h : (∑ i ∈ s, u i * (z i - 1)^2) ≤ ∑ i ∈ s, (z i - 1)^2 :=
+    sum_le_sum fun i hi => mul_le_of_le_one_left (sq_nonneg _) (hu i hi)
+  linarith only [h, gap_identity s z hz, hL]
+
+theorem low_sum (s : Finset ι) (z u : ι → ℝ) {L : ℝ}
+    (hz : (∑ i ∈ s, z i) = 0) (hu : ∀ i ∈ s, 0 ≤ u i)
+    (hk : (∑ i ∈ s, u i) ≤ 1) (hL : (s.card:ℝ) < L) :
+    0 < L + (∑ i ∈ s, (z i)^2) - (∑ i ∈ s, u i * (z i - 1)^2) :=
+  low_sign s z u hz (fun _ hi => (single_le_sum hu hi).trans hk) hL
+
+theorem outer_term {x y u : ℝ} (hx : 16 ≤ |x|) (hu : 0 ≤ u)
+    (hm : |y| * u ≤ 2) :
+    u * (x / (x-y) - 1)^2 ≤ |y| * u / 8 + (x / (x-y) - 1)^2 / 4 := by
+  by_cases h : 8 ≤ |y|
+  · have h' : u ≤ 1/4 := by linarith [mul_le_mul_of_nonneg_right h hu]
+    linarith [mul_le_mul_of_nonneg_right h' (sq_nonneg (x/(x-y)-1)),
+      mul_nonneg (abs_nonneg y) hu]
+  have he : 8 ≤ |x-y| := by
+    linarith [abs_sub_abs_le_abs_sub x y]
+  have hn : x-y ≠ 0 := abs_pos.mp (by linarith : 0 < |x-y|)
+  have hz : x/(x-y)-1 = y/(x-y) := by field_simp; ring
+  rw [hz]
+  have hb : (y/(x-y))^2 ≤ |y|/8 := by
+    rw [← sq_abs, abs_div, div_pow, div_le_div_iff₀ (by positivity) (by norm_num)]
+    nlinarith [mul_le_mul_of_nonneg_left (show 64 ≤ |x-y|^2 by nlinarith) (abs_nonneg y)]
+  linarith [mul_le_mul_of_nonneg_left hb hu, sq_nonneg (y/(x-y))]
+
+end CedarGate
+
+#print axioms CedarGate.high_sign
+#print axioms CedarGate.gap_identity
+#print axioms CedarGate.low_sign
+#print axioms CedarGate.low_sum
+#print axioms CedarGate.outer_term
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace CedarGate
+
+variable {ι : Type*}
+
+theorem outer_sign (s : Finset ι) (y u : ι → ℝ) {x L : ℝ}
+    (hx : 16 ≤ |x|) (hu : ∀ i ∈ s, 0 ≤ u i)
+    (hm : (∑ i ∈ s, |y i| * u i) ≤ 2)
+    (hz : (∑ i ∈ s, x/(x-y i)) = 0) (hL : (s.card:ℝ) ≤ L) (hp : 1 ≤ L) :
+    0 < L + (∑ i ∈ s, (x / (x-y i))^2) -
+      (∑ i ∈ s, u i * (x / (x-y i) - 1)^2) := by
+  have he := gap_identity s (fun i => x / (x-y i)) hz
+  have hk := sum_le_sum (s := s) (fun i hi =>
+    outer_term hx (hu i hi)
+      ((single_le_sum (f := fun j => |y j| * u j)
+        (fun j hj => mul_nonneg (abs_nonneg _) (hu j hj)) hi).trans hm))
+  rw [sum_add_distrib, ← sum_div, ← sum_div, he] at hk
+  have hn : 0 ≤ ∑ i ∈ s, (x/(x-y i))^2 := sum_nonneg fun _ _ => sq_nonneg _
+  linarith only [hk,hL,hp,hm,hn]
+
+theorem local_bound (s : Finset ι) (a t : ι → ℝ)
+    {M B R S : ℝ} (hm : 0 < M) (ha : (∑ i ∈ s, (a i)^2) ≤ B)
+    (ht : (∑ i ∈ s, (t i)^2) ≤ M)
+    (hs : |S - ∑ i ∈ s, a i * t i| ≤ R) :
+    S^2 / M ≤ 2*B + 2*R^2/M := by
+  have ht0 : 0 ≤ ∑ i ∈ s, (t i)^2 := sum_nonneg fun _ _ => sq_nonneg _
+  have hb : 0 ≤ B :=
+    (show 0 ≤ ∑ i ∈ s, (a i)^2 from sum_nonneg fun _ _ => sq_nonneg _).trans ha
+  have hc := (sum_mul_sq_le_sq_mul_sq s a t).trans (mul_le_mul ha ht ht0 hb)
+  have hsq := pow_le_pow_left₀ (abs_nonneg _) hs 2
+  rw [sq_abs] at hsq
+  rw [div_le_iff₀ hm, add_mul, div_mul_cancel₀ _ hm.ne']
+  linarith only [hc,hsq,sq_nonneg (S-2*∑ i ∈ s, a i * t i)]
+
+theorem fraction_sign (s : Finset ι) (a t : ι → ℝ)
+    {M B R S d L V : ℝ} (hm : 0 < M) (ha : (∑ i ∈ s, (a i)^2) ≤ B)
+    (ht : (∑ i ∈ s, (t i)^2) ≤ M)
+    (hs : |S - ∑ i ∈ s, a i * t i| ≤ R)
+    (hd : d^2 * (2*B + 2*R^2/M) < L) (hv : 0 ≤ V) :
+    0 < L + V - d^2 * (S^2/M) := by
+  have h := mul_le_mul_of_nonneg_left (local_bound s a t hm ha ht hs) (sq_nonneg d)
+  linarith only [hd,hv,h]
+
+end CedarGate
+
+#print axioms CedarGate.outer_sign
+#print axioms CedarGate.local_bound
+#print axioms CedarGate.fraction_sign
+end RoundTwo
+end
