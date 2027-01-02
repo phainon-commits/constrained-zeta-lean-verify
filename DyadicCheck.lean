@@ -5822,6 +5822,7 @@ theorem swap (m : ι → ℝ) (P : ι → κ → ℝ) (f : κ → ℝ) :
   simp only [avg, push, sum_mul, mul_sum, mul_assoc]
   rw [sum_comm]
 
+omit [Fintype κ] in
 theorem positive {m : ι → ℝ} {P : ι → κ → ℝ}
     (hm : ∀ i, 0 ≤ m i) (hp : ∀ i x, 0 ≤ P i x) (x : κ) :
     0 ≤ push m P x := sum_nonneg fun i _ => mul_nonneg (hm i) (hp i x)
