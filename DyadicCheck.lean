@@ -17816,3 +17816,189 @@ end CedarGate
 #print axioms CedarGate.fraction_sign
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction
+
+namespace IrisGate
+
+theorem split_pairs (N : ℕ) (F : ℕ → ℕ → ℂ) :
+    (∑ k ∈ Icc 1 N, ∑ p ∈ k.divisorsAntidiagonal, F p.1 p.2) =
+      ∑ a ∈ Icc 1 N, ∑ b ∈ Icc 1 (N/a), F a b := by
+  let P := (Icc 1 N) ×ˢ (Icc 1 N)
+  let M := fun p : ℕ × ℕ => p.1*p.2
+  let S := P.filter fun p => M p ≤ N
+  have hs (p : ℕ × ℕ) (hp : p ∈ S) : M p ∈ Icc 1 N := by
+    obtain ⟨hp,hb⟩ := mem_filter.mp hp
+    obtain ⟨ha,hc⟩ := mem_product.mp hp
+    exact mem_Icc.mpr ⟨Nat.mul_pos (mem_Icc.mp ha).1 (mem_Icc.mp hc).1,hb⟩
+  have he (k : ℕ) (hk : k ∈ Icc 1 N) :
+      (S.filter fun p => M p = k) = k.divisorsAntidiagonal := by
+    obtain ⟨h1,h2⟩ := mem_Icc.mp hk
+    ext p
+    rw [mem_filter,Nat.mem_divisorsAntidiagonal]
+    refine ⟨fun h => ⟨h.2,by omega⟩,fun h => ⟨?_,h.1⟩⟩
+    have hp : 0 < p.1*p.2 := h.1.symm ▸ (show 0 < k from h1)
+    have ha : 0 < p.1 := Nat.pos_of_ne_zero (left_ne_zero_of_mul hp.ne')
+    have hb : 0 < p.2 := Nat.pos_of_ne_zero (right_ne_zero_of_mul hp.ne')
+    have hl : p.1 ≤ k := Nat.le_of_dvd h1 ⟨p.2,h.1.symm⟩
+    have hr : p.2 ≤ k := Nat.le_of_dvd h1 ⟨p.1,by rw [mul_comm,h.1]⟩
+    exact mem_filter.mpr ⟨mem_product.mpr
+      ⟨mem_Icc.mpr ⟨ha,hl.trans h2⟩,mem_Icc.mpr ⟨hb,hr.trans h2⟩⟩,h.1.le.trans h2⟩
+  let H := fun p : ℕ × ℕ => F p.1 p.2
+  calc
+    _ = ∑ k ∈ Icc 1 N, ∑ p ∈ S with M p = k, H p := by
+      refine sum_congr rfl fun k hk => ?_
+      rw [he k hk]
+    _ = ∑ p ∈ S, H p := sum_fiberwise_of_maps_to hs H
+    _ = _ := by
+      unfold S P
+      rw [sum_filter,sum_product]
+      refine sum_congr rfl fun a ha => ?_
+      have ha' : 1 ≤ a := (mem_Icc.mp ha).1
+      have ht : (Icc 1 N).filter (fun b => M (a,b) ≤ N) = Icc 1 (N/a) := by
+        ext b
+        change (b ∈ (Icc 1 N).filter fun b => a*b ≤ N) ↔ _
+        rw [mem_filter,mem_Icc,mem_Icc,Nat.le_div_iff_mul_le ha',Nat.mul_comm b]
+        exact ⟨fun h => ⟨h.1.1,h.2⟩,
+          fun h => ⟨⟨h.1,(Nat.le_mul_of_pos_left _ ha').trans h.2⟩,h.2⟩⟩
+      rw [← ht,sum_filter]
+
+def L (k : ℕ) : ℂ := (Real.log k : ℂ)
+
+theorem split_log (N : ℕ) (f : ℕ → ℂ) :
+    (∑ k ∈ Icc 1 N, L k * f k) =
+      ∑ a ∈ Icc 1 N, ∑ b ∈ Icc 1 (N/a), (vonMangoldt a : ℂ) * f (a*b) := by
+  rw [← split_pairs N (fun a b => (vonMangoldt a : ℂ) * f (a*b))]
+  refine sum_congr rfl fun k _ => ?_
+  calc
+    _ = ∑ p ∈ k.divisorsAntidiagonal, (vonMangoldt p.1 : ℂ) * f k := by
+      rw [Nat.sum_divisorsAntidiagonal (fun a _ => (vonMangoldt a : ℂ) * f k),
+        ← sum_mul,L,← vonMangoldt_sum,Complex.ofReal_sum]
+    _ = _ := by
+      refine sum_congr rfl fun p hp => ?_
+      rw [(Nat.mem_divisorsAntidiagonal.mp hp).1]
+
+theorem L_mul {a b : ℕ} (ha : 0 < a) (hb : 0 < b) :
+    L (a*b) = L a + L b := by
+  simp only [L,Nat.cast_mul, Real.log_mul (Nat.cast_ne_zero.mpr ha.ne')
+    (Nat.cast_ne_zero.mpr hb.ne'),Complex.ofReal_add]
+
+end IrisGate
+
+#print axioms IrisGate.split_pairs
+#print axioms IrisGate.split_log
+#print axioms IrisGate.L_mul
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction
+
+namespace IrisGate
+
+def row (a : ℕ → ℂ) (N n : ℕ) (Z : ℂ) : ℂ :=
+  ∑ k ∈ Icc 1 N, a k * (Z-L k)^n
+
+theorem row_split {a : ℕ → ℂ} (ha : ∀ d k, 0 < d → 0 < k → a (d*k) = a d * a k)
+    (N n : ℕ) (Z : ℂ) :
+    Z * row a N n Z - row a N (n+1) Z =
+      ∑ d ∈ Icc 1 N, (vonMangoldt d : ℂ) * a d * row a (N/d) n (Z-L d) := by
+  calc
+    _ = ∑ k ∈ Icc 1 N, L k * (a k * (Z-L k)^n) := by
+      rw [row,row,mul_sum,← sum_sub_distrib]
+      refine sum_congr rfl fun k _ => ?_
+      rw [pow_succ]
+      ring
+    _ = _ := by
+      rw [split_log N (fun k => a k * (Z-L k)^n)]
+      refine sum_congr rfl fun d hd => ?_
+      rw [row,mul_sum]
+      refine sum_congr rfl fun k hk => ?_
+      have hd' : 0 < d := (mem_Icc.mp hd).1
+      have hk' : 0 < k := (mem_Icc.mp hk).1
+      rw [ha _ _ hd' hk',L_mul hd' hk',← sub_sub]
+      ring
+
+theorem row_deriv (a : ℕ → ℂ) (N n : ℕ) (Z : ℂ) :
+    HasDerivAt (row a N (n+1)) ((n+1:ℂ)*row a N n Z) Z := by
+  unfold row
+  rw [mul_sum]
+  apply HasDerivAt.fun_sum
+  intro k _
+  have h := (((hasDerivAt_id' Z).sub_const (L k)).pow (n+1)).const_mul (a k)
+  apply h.congr_deriv
+  simp only [Nat.add_sub_cancel,Nat.cast_add,Nat.cast_one]
+  ring
+
+theorem row_equation {a : ℕ → ℂ} (ha : ∀ d k, 0 < d → 0 < k → a (d*k) = a d * a k)
+    (N n : ℕ) (Z : ℂ) :
+    Z * deriv (row a N (n+1)) Z - (n+1:ℂ) * row a N (n+1) Z =
+      ∑ d ∈ Icc 1 N, (vonMangoldt d : ℂ) * a d *
+        deriv (row a (N/d) (n+1)) (Z-L d) := by
+  rw [(row_deriv a N n Z).deriv,
+    show Z * ((n+1:ℂ) * row a N n Z) = (n+1:ℂ) * (Z * row a N n Z) by ring,
+    ← mul_sub,row_split ha,mul_sum]
+  refine sum_congr rfl fun d _ => ?_
+  rw [(row_deriv a _ n _).deriv]
+  ring
+
+end IrisGate
+
+#print axioms IrisGate.row_split
+#print axioms IrisGate.row_deriv
+#print axioms IrisGate.row_equation
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction
+
+namespace IrisGate
+
+def normRow (a : ℕ → ℂ) (N n : ℕ) (Z : ℂ) : ℂ :=
+  row a N n Z / Z^n
+
+def weight (s : ℂ) (k : ℕ) : ℂ := Complex.exp (-s * L k)
+def signed (s : ℂ) (k : ℕ) : ℂ := (liouville k : ℂ) * weight s k
+
+theorem weight_mul (s : ℂ) (d k : ℕ) (hd : 0 < d) (hk : 0 < k) :
+    weight s (d*k) = weight s d * weight s k := by
+  rw [weight,weight,weight,L_mul hd hk,mul_add,Complex.exp_add]
+
+theorem signed_mul (s : ℂ) (d k : ℕ) (hd : 0 < d) (hk : 0 < k) :
+    signed s (d*k) = signed s d * signed s k := by
+  simp only [signed,liouville_apply_mul,Int.cast_mul,weight_mul s d k hd hk]
+  ring
+
+theorem norm_row_eq (a : ℕ → ℂ) (N n : ℕ) {Z : ℂ} (hZ : Z ≠ 0) :
+    normRow a N n Z = ∑ k ∈ Icc 1 N, a k * (1 - L k / Z)^n := by
+  rw [normRow,row,sum_div]
+  refine sum_congr rfl fun k _ => ?_
+  rw [mul_div_assoc,← div_pow,sub_div,div_self hZ]
+
+theorem norm_deriv {a : ℕ → ℂ} (ha : ∀ d k, 0 < d → 0 < k → a (d*k) = a d * a k)
+    (N n : ℕ) {Z : ℂ} (hZ : Z ≠ 0) :
+    HasDerivAt (normRow a N (n+1))
+      (((n+1:ℂ) * ∑ d ∈ Icc 1 N, (vonMangoldt d : ℂ) * a d * row a (N/d) n (Z-L d))
+        / Z^(n+2)) Z := by
+  rw [← row_split ha]
+  unfold normRow
+  apply ((row_deriv a N n Z).div ((hasDerivAt_id' Z).pow (n+1))
+    (pow_ne_zero _ hZ)).congr_deriv
+  simp only [Nat.add_sub_cancel,Nat.cast_add,Nat.cast_one,mul_one]
+  rw [pow_succ Z (n+1),pow_succ Z n]
+  field_simp
+  ring
+
+end IrisGate
+
+#print axioms IrisGate.weight_mul
+#print axioms IrisGate.signed_mul
+#print axioms IrisGate.norm_row_eq
+#print axioms IrisGate.norm_deriv
+end RoundTwo
+end
