@@ -18001,3 +18001,187 @@ end IrisGate
 #print axioms IrisGate.norm_deriv
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace JadeGate
+
+theorem step {a b : ℕ} (hb : 0 < b) (ha : a ≤ 2*b)
+    (he : a^2 = 2*b^2+1) :
+    0 < 2*a+3*b ∧ 3*a+4*b ≤ 2*(2*a+3*b) ∧
+      (3*a+4*b)^2 = 2*(2*a+3*b)^2+1 ∧
+      2*b^2 < 2*(2*a+3*b)^2 ∧ 2*(2*a+3*b)^2 ≤ 49*(2*b^2) := by
+  have hm : b < 2*a+3*b := by omega
+  have ht : 2*a+3*b ≤ 7*b := by omega
+  refine ⟨by omega, by omega, ?_, ?_, ?_⟩
+  · nlinarith only [he]
+  · have hlt := Nat.mul_lt_mul_of_lt_of_lt hm hm
+    nlinarith only [hlt]
+  · have hle := Nat.mul_le_mul ht ht
+    nlinarith only [hle]
+
+theorem select_scale (X H : ℕ) (hh : 0 < H) :
+    ∃ a b : ℕ, 0 < b ∧ a ≤ 2*b ∧ a^2 = 2*b^2+1 ∧
+      2*X ≤ 2*b^2*H ∧ (2*b^2*H ≤ 98*X ∨ b = 2) := by
+  induction X with
+  | zero => exact ⟨3, 2, by decide, by decide, by decide, Nat.zero_le _, Or.inr rfl⟩
+  | succ X ih =>
+    obtain ⟨a,b,hb,ha,he,hx,hy⟩ := ih
+    by_cases h : 2*(X+1) ≤ 2*b^2*H
+    · exact ⟨a,b,hb,ha,he,h,by omega⟩
+    obtain ⟨hb',ha',he',hlt,hle⟩ := step hb ha he
+    refine ⟨3*a+4*b,2*a+3*b,hb',ha',he',?_,Or.inl ?_⟩
+    · have hl : b^2 + 1 ≤ (2*a+3*b)^2 := by omega
+      have hs := Nat.mul_le_mul_right H hl
+      rw [Nat.add_mul,one_mul] at hs
+      rw [mul_assoc 2 (b^2)] at hx
+      rw [mul_assoc 2 ((2*a+3*b)^2)]
+      omega
+    · have hs := Nat.mul_le_mul_right H hle
+      rw [mul_assoc 49] at hs
+      omega
+
+end JadeGate
+
+#print axioms JadeGate.step
+#print axioms JadeGate.select_scale
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace JadeGate
+
+def mults (X H q : ℕ) := Ioc (X/q) ((X+H)/(q+1))
+
+theorem cover {X H q k : ℕ} (hq : 0 < q) (hk : k ∈ mults X H q) :
+    0 < k ∧ X ≤ q*k ∧ (q+1)*k ≤ X+H := by
+  obtain ⟨hk1,hk2⟩ := mem_Ioc.mp hk
+  have ha : X < q*k :=
+    lt_of_lt_of_le (Nat.lt_mul_div_succ X hq) (Nat.mul_le_mul_left q hk1)
+  rw [Nat.le_div_iff_mul_le (by omega : 0 < q+1),Nat.mul_comm k] at hk2
+  exact ⟨by omega,ha.le,hk2⟩
+
+theorem many_mults {X H q : ℕ} (hq : 0 < q) (hh : H ≤ X)
+    (hlo : 2*X ≤ q*H) (hhi : q*H ≤ 98*X) :
+    H^2 ≤ 198*X*((mults X H q).card+1) := by
+  let r := (mults X H q).card+1
+  have hc : (X+H)/(q+1)+1 ≤ X/q+r := by
+    unfold r mults
+    rw [Nat.card_Ioc]
+    omega
+  have h1 : q*(X/q) ≤ X := Nat.mul_div_le X q
+  have h2 : X+H ≤ (q+1)*(X/q+r) :=
+    (Nat.lt_mul_div_succ (X+H) (by omega : 0 < q+1)).le.trans
+      (Nat.mul_le_mul_left (q+1) hc)
+  have h3 : q*H ≤ X+q*(q+1)*r := by
+    nlinarith only [Nat.mul_le_mul_left q h2, Nat.mul_le_mul_left (q+1) h1]
+  have h4 : H ≤ 2*((q+1)*r) := by
+    apply le_of_mul_le_mul_left _ hq
+    nlinarith only [hlo,h3]
+  have h5 : (q+1)*H ≤ 99*X := by
+    rw [Nat.add_mul,one_mul]
+    omega
+  change H^2 ≤ 198*X*r
+  nlinarith only [Nat.mul_le_mul_right H h4,Nat.mul_le_mul_right r h5]
+
+end JadeGate
+
+#print axioms JadeGate.cover
+#print axioms JadeGate.many_mults
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset ArithmeticFunction
+
+namespace JadeGate
+
+theorem signed_one {n : ℕ} (hn : 0 < n) :
+    liouville n = 1 ∨ liouville n = -1 := by
+  have ha : |liouville n| ≤ (1:ℤ) := by exact_mod_cast liouville_abs n
+  have hb := abs_le.mp ha
+  have hc := liouville_ne_zero hn.ne'
+  omega
+
+theorem square_sign {n : ℕ} (hn : 0 < n) : liouville (n^2) = 1 := by
+  rw [pow_two,liouville_apply_mul]
+  rcases signed_one hn with h|h <;> norm_num [h]
+
+theorem pair_sign {a b : ℕ} (hb : 0 < b) (he : a^2 = 2*b^2+1) (k : ℕ) :
+    liouville (2*b^2*k) = -liouville k ∧
+      liouville ((2*b^2+1)*k) = liouville k := by
+  have ha : 0 < a := Nat.pos_of_ne_zero (by intro e; subst a; simp at he)
+  have ht : liouville 2 = -1 := by
+    have h1 := cardFactors_apply_prime_pow Nat.prime_two 1
+    rw [pow_one] at h1
+    rw [liouville_apply (by decide : (2:ℕ) ≠ 0),h1,pow_one]
+  rw [liouville_apply_mul,liouville_apply_mul 2, ht, square_sign hb,
+    liouville_apply_mul, ← he, square_sign ha]
+  simp
+
+def hits (X H : ℕ) (σ : ℤ) :=
+  (Icc X (X+H)).filter fun n => liouville n = σ
+
+theorem count_pairs {X H q : ℕ} (hq : 0 < q)
+    (he : ∀ k, liouville (q*k) = -liouville k ∧
+      liouville ((q+1)*k) = liouville k)
+    {σ : ℤ} (hs : σ = 1 ∨ σ = -1) :
+    (mults X H q).card ≤ 2*(hits X H σ).card := by
+  let p := fun k => liouville k = σ
+  have hp : ((mults X H q).filter p).card ≤ (hits X H σ).card := by
+    apply card_le_card_of_injOn (fun k => (q+1)*k)
+    · intro k hk
+      obtain ⟨ha,hb⟩ := mem_filter.mp hk
+      obtain ⟨_,h1,h2⟩ := cover hq ha
+      refine mem_filter.mpr ⟨mem_Icc.mpr ⟨?_,h2⟩,(he k).2.trans hb⟩
+      exact h1.trans (Nat.mul_le_mul_right k (Nat.le_succ q))
+    · intro i _ j _ hij
+      exact Nat.eq_of_mul_eq_mul_left (Nat.succ_pos q) hij
+  have hn : ((mults X H q).filter fun k => ¬p k).card ≤ (hits X H σ).card := by
+    apply card_le_card_of_injOn (fun k => q*k)
+    · intro k hk
+      obtain ⟨ha,hb⟩ := mem_filter.mp hk
+      obtain ⟨hk0,h1,h2⟩ := cover hq ha
+      refine mem_filter.mpr ⟨mem_Icc.mpr ⟨h1,?_⟩,?_⟩
+      · exact (Nat.mul_le_mul_right k (Nat.le_succ q)).trans h2
+      · rw [(he k).1]
+        change liouville k ≠ σ at hb
+        have hd := signed_one hk0
+        omega
+    · intro i _ j _ hij
+      exact Nat.eq_of_mul_eq_mul_left hq hij
+  rw [← card_filter_add_card_filter_not p, two_mul]
+  exact Nat.add_le_add hp hn
+
+theorem both_signs {X H : ℕ} (hh : 0 < H) (hx : H ≤ X)
+    {σ : ℤ} (hs : σ = 1 ∨ σ = -1) :
+    H^2 ≤ 396*X*((hits X H σ).card+1) := by
+  obtain ⟨a,b,hb,_,he,hlo,hhi⟩ := select_scale X H hh
+  have hq : 0 < 2*b^2 := by positivity
+  have hu : 2*b^2*H ≤ 98*X := by
+    rcases hhi with h|h
+    · exact h
+    · subst b
+      norm_num
+      omega
+  have hm := many_mults hq hx hlo hu
+  have hc := count_pairs (X := X) (H := H) hq (pair_sign hb he) hs
+  apply hm.trans
+  rw [show 396*X = 198*X*2 by ring, mul_assoc (198*X) 2]
+  exact Nat.mul_le_mul_left _ (by omega)
+
+end JadeGate
+
+#print axioms JadeGate.signed_one
+#print axioms JadeGate.square_sign
+#print axioms JadeGate.pair_sign
+#print axioms JadeGate.count_pairs
+#print axioms JadeGate.both_signs
+end RoundTwo
+end
