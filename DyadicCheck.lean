@@ -44,6 +44,8 @@ import Mathlib.Analysis.MellinInversion
 import Mathlib.Analysis.Complex.CauchyIntegral
 import Mathlib.NumberTheory.ArithmeticFunction.Moebius
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
+import Mathlib.Analysis.Complex.Norm
+import Mathlib.Data.Complex.BigOperators
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4509,5 +4511,192 @@ end EdgeGate
 #print axioms EdgeGate.gram_integral
 #print axioms EdgeGate.endpoint_bound
 #print axioms EdgeGate.endpoint_sharp
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace BowGate
+
+def arch (n i : ℕ) : ℝ := (i:ℝ) * ((n:ℝ) + 1 - i) / 2
+
+def volume (n : ℕ) : ℝ := (n:ℝ) * ((n:ℝ) + 1) * ((n:ℝ) + 2) / 12
+
+def diff (f : ℕ → ℝ) (i : ℕ) : ℝ := f (i+1) - f i
+
+def mass (n : ℕ) (f : ℕ → ℝ) : ℝ := ∑ i ∈ range n, f (i+1)
+
+def cost (n : ℕ) (f : ℕ → ℝ) : ℝ := ∑ i ∈ range (n+1), (diff f i)^2
+
+theorem arch_zero (n : ℕ) : arch n 0 = 0 := by simp [arch]
+
+theorem arch_end (n : ℕ) : arch n (n+1) = 0 := by simp [arch]
+
+theorem slope (n i : ℕ) : diff (arch n) i = (n:ℝ) / 2 - i := by
+  simp only [diff,arch,Nat.cast_add,Nat.cast_one]
+  ring
+
+theorem arch_mass (n : ℕ) : mass n (arch n) = volume n := by
+  let W (i : ℕ) : ℝ := (i:ℝ) * ((i:ℝ)+1) * (3*(n:ℝ)+2-2*(i:ℝ)) / 12
+  have hv : ∀ i, arch n (i+1) = W (i+1) - W i := by
+    intro i
+    simp only [W,arch,Nat.cast_add,Nat.cast_one]
+    ring
+  unfold mass
+  simp only [hv]
+  rw [sum_range_sub W]
+  simp only [W,volume,Nat.cast_zero]
+  ring
+
+theorem paired (n : ℕ) (f : ℕ → ℝ) (h0 : f 0 = 0) (h1 : f (n+1) = 0) :
+    ∑ i ∈ range (n+1), diff (arch n) i * diff f i = mass n f := by
+  let W (i : ℕ) : ℝ := ((n:ℝ) / 2 - i + 1) * f i
+  have hv : ∀ i, diff (arch n) i * diff f i = W (i+1) - W i + f i := by
+    intro i
+    rw [slope]
+    simp only [diff,W,Nat.cast_add,Nat.cast_one]
+    ring
+  simp only [hv,sum_add_distrib]
+  rw [sum_range_sub W, sum_range_succ' f]
+  simp only [W,h1,h0,mul_zero,sub_zero,zero_add,add_zero,mass]
+
+theorem arch_cost (n : ℕ) : cost n (arch n) = volume n := by
+  simpa only [cost,sq] using
+    (paired n (arch n) (arch_zero n) (arch_end n) |>.trans (arch_mass n))
+
+end BowGate
+
+#print axioms BowGate.arch_zero
+#print axioms BowGate.arch_end
+#print axioms BowGate.slope
+#print axioms BowGate.arch_mass
+#print axioms BowGate.paired
+#print axioms BowGate.arch_cost
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace BowGate
+
+def residual (n : ℕ) (f : ℕ → ℝ) (a : ℝ) (i : ℕ) : ℝ :=
+  f i - a * arch n i
+
+theorem expand_cost (n : ℕ) (f : ℕ → ℝ) (h0 : f 0 = 0) (h1 : f (n+1) = 0) (a : ℝ) :
+    cost n (residual n f a) = cost n f - 2*a*mass n f + a^2 * volume n := by
+  rw [← paired n f h0 h1, ← arch_cost n]
+  unfold cost
+  rw [mul_sum, mul_sum, ← sum_sub_distrib, ← sum_add_distrib]
+  refine sum_congr rfl fun i _ => ?_
+  simp only [residual,diff]
+  ring
+
+theorem volume_pos (n : ℕ) (hn : 0 < n) : 0 < volume n := by
+  unfold volume
+  positivity
+
+theorem energy_identity (n : ℕ) (hn : 0 < n) (f : ℕ → ℝ)
+    (h0 : f 0 = 0) (h1 : f (n+1) = 0) :
+    cost n f = (mass n f)^2 / volume n +
+        cost n (residual n f (mass n f / volume n)) := by
+  have hv := (volume_pos n hn).ne'
+  rw [expand_cost n f h0 h1]
+  field_simp
+  ring
+
+theorem cost_nonneg (n : ℕ) (f : ℕ → ℝ) : 0 ≤ cost n f :=
+  sum_nonneg (fun _ _ => sq_nonneg _)
+
+theorem lower (n : ℕ) (hn : 0 < n) (f : ℕ → ℝ)
+    (h0 : f 0 = 0) (h1 : f (n+1) = 0) :
+    (mass n f)^2 / volume n ≤ cost n f := by
+  rw [energy_identity n hn f h0 h1]
+  exact le_add_of_nonneg_right (cost_nonneg _ _)
+
+theorem zero_cost (n : ℕ) (f : ℕ → ℝ) (h0 : f 0 = 0)
+    (h : cost n f = 0) : ∀ i, i ≤ n+1 → f i = 0 := by
+  unfold cost at h
+  have h' : ∀ i ∈ range (n+1), (diff f i)^2 = 0 :=
+    (sum_eq_zero_iff_of_nonneg (fun i _ => sq_nonneg (diff f i))).mp h
+  intro i hi
+  induction i with
+  | zero => exact h0
+  | succ i ih =>
+    have e : f (i+1) - f i = 0 :=
+      sq_eq_zero_iff.mp (h' i (mem_range.mpr (by omega)))
+    exact (sub_eq_zero.mp e).trans (ih (by omega))
+
+theorem unique (n : ℕ) (hn : 0 < n) (f : ℕ → ℝ)
+    (h0 : f 0 = 0) (h1 : f (n+1) = 0)
+    (he : cost n f = (mass n f)^2 / volume n) :
+    ∀ i, i ≤ n+1 → f i = mass n f / volume n * arch n i := by
+  have hr : cost n (residual n f (mass n f / volume n)) = 0 := by
+    linarith only [he, energy_identity n hn f h0 h1]
+  intro i hi
+  exact sub_eq_zero.mp (zero_cost n (residual n f (mass n f / volume n)) (by simp [residual, h0, arch_zero]) hr i hi)
+
+end BowGate
+
+#print axioms BowGate.expand_cost
+#print axioms BowGate.volume_pos
+#print axioms BowGate.energy_identity
+#print axioms BowGate.cost_nonneg
+#print axioms BowGate.lower
+#print axioms BowGate.zero_cost
+#print axioms BowGate.unique
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace BowGate
+
+theorem scale_mass (n : ℕ) (a : ℝ) (f : ℕ → ℝ) :
+    mass n (fun i => a * f i) = a * mass n f := by
+  simp only [mass, mul_sum]
+
+theorem scale_cost (n : ℕ) (a : ℝ) (f : ℕ → ℝ) :
+    cost n (fun i => a * f i) = a^2 * cost n f := by
+  unfold cost
+  rw [mul_sum]
+  refine sum_congr rfl fun i _ => ?_
+  rw [diff,diff, ← mul_sub, mul_pow]
+
+theorem attained (n : ℕ) (hn : 0 < n) (S : ℝ) :
+    ∃ f : ℕ → ℝ, f 0 = 0 ∧ f (n+1) = 0 ∧ mass n f = S ∧
+      cost n f = S^2 / volume n := by
+  have hv := (volume_pos n hn).ne'
+  refine ⟨fun i => S / volume n * arch n i, ?_, ?_, ?_, ?_⟩
+  · rw [arch_zero,mul_zero]
+  · rw [arch_end,mul_zero]
+  · rw [scale_mass,arch_mass,div_mul_cancel₀ S hv]
+  · rw [scale_cost,arch_cost,div_pow,sq (volume n)]
+    field_simp
+
+theorem complex_lower (n : ℕ) (hn : 0 < n) (f : ℕ → ℂ)
+    (h0 : f 0 = 0) (h1 : f (n+1) = 0) :
+    12 * ‖∑ i ∈ range n, f (i+1)‖^2 ≤
+      ((n:ℝ)*((n:ℝ)+1)*((n:ℝ)+2)) * (∑ i ∈ range (n+1), ‖f (i+1) - f i‖^2) := by
+  have a := (div_le_iff₀ (volume_pos n hn)).mp
+    (lower n hn (fun i => (f i).re) (by simp [h0]) (by simp [h1]))
+  have b := (div_le_iff₀ (volume_pos n hn)).mp
+    (lower n hn (fun i => (f i).im) (by simp [h0]) (by simp [h1]))
+  simp only [Complex.sq_norm,Complex.normSq_apply,Complex.re_sum,Complex.im_sum,
+    Complex.sub_re,Complex.sub_im,sum_add_distrib]
+  simp only [volume,mass,cost,diff,sq] at a b
+  linarith only [a,b]
+
+end BowGate
+
+#print axioms BowGate.scale_mass
+#print axioms BowGate.scale_cost
+#print axioms BowGate.attained
+#print axioms BowGate.complex_lower
 end RoundTwo
 end
