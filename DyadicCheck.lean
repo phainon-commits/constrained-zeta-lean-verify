@@ -6068,6 +6068,7 @@ theorem long_steps {z r : ℝ} (hz : 0 ≤ z) (hz' : z ≤ 1/4) (hr : r ≤ band
   · unfold longCap band
     have hh : 0 ≤ 6-26*z+22*z^2 := by nlinarith [sq_nonneg (z-1/4)]
     field_simp
+    rw [le_div_iff₀ (by linarith : 0 < 3-z*2)]
     linarith only [mul_nonneg hz hh]
   · rw [show 3*(1-z)+z = 3-2*z by ring, longCap, mul_div_cancel₀ _ hb.ne']
     rw [mul_comm (band z),show 3-4*z = 3*(1-z)-z by ring]
