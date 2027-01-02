@@ -5249,8 +5249,9 @@ theorem step_right {b t : ℂ} (hb : ‖b‖ < 1) (ht : ‖t‖ = 1) :
   unfold step at *
   apply (div_eq_iff (den_ne hb hu)).mpr
   have hd := den_ne hn ht
-  rw [map_neg]
-  field_simp
+  apply mul_right_cancel₀ hd
+  rw [sub_mul, div_mul_cancel₀ _ hd, mul_assoc t, sub_mul, mul_assoc b,
+    div_mul_cancel₀ _ hd, map_neg]
   ring
 
 theorem polar {b v : ℂ} (hb : ‖b‖ < 1) (hv : ‖v‖ = 1) (a : ℂ) :
@@ -5280,7 +5281,6 @@ theorem align (x y : ℂ) : ∃ t : ℂ, ‖t‖ = 1 ∧ ‖x+y*t‖ = ‖x‖+�
   have h : c*(x+y*(d/c)) = ((‖x‖+‖y‖:ℝ) : ℂ) := by
     rw [Complex.ofReal_add, hx, hy]
     field_simp
-    ring
   have he := congrArg norm h
   rw [norm_mul, hc, one_mul, Complex.norm_real,
     Real.norm_of_nonneg (add_nonneg (norm_nonneg x) (norm_nonneg y))] at he
