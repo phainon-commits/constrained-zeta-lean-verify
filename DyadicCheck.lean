@@ -4325,6 +4325,7 @@ theorem schur (n : ℕ) (f : ℕ → ℝ) :
   have h : (2*(n:ℝ)+1) * (mode n f)^2 =
       ∑ i ∈ range (n+1), (2*(n:ℝ)+1) * (f i / ((i:ℝ)+n+1)) * mode n f := by
     rw [← sum_mul, ← mul_sum, sq, mul_assoc]
+    rfl
   rw [← cut_zero n f,h]
   unfold gram mode
   rw [← sum_add_distrib]
