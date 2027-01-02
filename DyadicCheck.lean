@@ -54,6 +54,10 @@ import Mathlib.Analysis.InnerProductSpace.LinearMap
 import Mathlib.Analysis.Complex.Basic
 import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
 import Mathlib.Tactic.Choose
+import Mathlib.Analysis.SpecialFunctions.Stirling
+import Mathlib.Analysis.Real.Pi.Bounds
+import Mathlib.Analysis.Complex.Trigonometric
+import Mathlib.Topology.Order.IntermediateValue
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5382,5 +5386,207 @@ end ExtremGate
 
 #print axioms ExtremGate.centered
 #print axioms ExtremGate.power_lip
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TouchGate
+
+def rate (c : ℝ) := c * Real.exp (1 + c)
+
+def poly (n : ℕ) (z : ℂ) := ∑ j ∈ range n, z ^ j / (j.factorial : ℂ)
+
+theorem rate_mul (n : ℕ) (c : ℝ) :
+    ((n : ℝ) * c)^n * Real.exp (n * c) =
+      rate c ^ n * ((n : ℝ) / Real.exp 1)^n := by
+  rw [Real.exp_nat_mul, ← mul_pow, ← mul_pow, rate, Real.exp_add]
+  congr 1
+  have hp : Real.exp 1 ≠ 0 := (Real.exp_pos _).ne'
+  field_simp
+
+theorem factorial_strict {n : ℕ} (hn : 0 < n) :
+    2 * ((n : ℝ) / Real.exp 1)^n < (n.factorial : ℝ) := by
+  have h1 : (1 : ℝ) ≤ n := by exact_mod_cast hn
+  have h2 : 2 < Real.sqrt (2 * Real.pi * n) := by
+    apply (Real.lt_sqrt (by norm_num)).2
+    nlinarith [Real.pi_gt_three, mul_le_mul_of_nonneg_left h1 Real.pi_pos.le]
+  exact (mul_lt_mul_of_pos_right h2 (by positivity)).trans_le
+    (Stirling.le_factorial_stirling n)
+
+theorem small_factor {n : ℕ} (hn : 0 < n) {c : ℝ} (hc : 0 ≤ c)
+    (h : rate c ≤ 1) :
+    ((n : ℝ) * c)^n / (n.factorial : ℝ) * 2 < Real.exp (-(n * c)) := by
+  have hpow := pow_le_one₀ (show 0 ≤ rate c by unfold rate; positivity) h (n := n)
+  have he : 2 * (((n : ℝ) * c)^n * Real.exp (n * c)) < (n.factorial : ℝ) := by
+    rw [rate_mul]
+    calc
+      _ ≤ 2 * (1 * ((n : ℝ) / Real.exp 1)^n) := by gcongr
+      _ < _ := by simpa only [one_mul] using factorial_strict hn
+  rw [Real.exp_neg, ← one_div]
+  have hf : 0 < (n.factorial : ℝ) := by positivity
+  rw [div_mul_eq_mul_div, div_lt_div_iff₀ hf (Real.exp_pos _)]
+  linarith
+
+theorem disk {n : ℕ} (hn : 0 < n) {c : ℝ} (hc : 0 ≤ c)
+    (hc' : c ≤ 1/2) (h : rate c ≤ 1) {z : ℂ} (hz : ‖z‖ ≤ n * c) :
+    poly n z ≠ 0 := by
+  have hh : ‖z‖ / (n.succ : ℝ) ≤ 1 / 2 := by
+    rw [div_le_iff₀ (by positivity), Nat.cast_succ]
+    nlinarith [mul_le_mul_of_nonneg_left hc' (Nat.cast_nonneg (α := ℝ) n)]
+  have he := Complex.exp_bound' hh
+  change ‖Complex.exp z - poly n z‖ ≤ _ at he
+  intro heq
+  rw [heq, sub_zero, Complex.norm_exp] at he
+  have hr := (abs_le.mp (Complex.abs_re_le_norm z)).1
+  have hs := (Real.exp_le_exp.mpr (show -(n * c) ≤ z.re by linarith))
+  apply (not_lt_of_ge (hs.trans he))
+  calc
+    _ ≤ ((n : ℝ) * c)^n / (n.factorial : ℝ) * 2 := by gcongr
+    _ < _ := small_factor hn hc h
+
+end TouchGate
+
+#print axioms TouchGate.rate_mul
+#print axioms TouchGate.factorial_strict
+#print axioms TouchGate.small_factor
+#print axioms TouchGate.disk
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TouchGate
+
+open Filter
+open scoped Topology
+
+theorem factorial_upper :
+    ∀ᶠ n : ℕ in atTop, (n.factorial : ℝ) ≤
+      (2 * (Real.sqrt Real.pi + 1) * (n : ℝ)) * ((n : ℝ) / Real.exp 1)^n := by
+  have hv := Stirling.tendsto_stirlingSeq_sqrt_pi.eventually
+    (gt_mem_nhds (show Real.sqrt Real.pi < Real.sqrt Real.pi + 1 by linarith))
+  filter_upwards [hv, eventually_gt_atTop (0 : ℕ)] with n h hn
+  change (n.factorial : ℝ) / (Real.sqrt (2 * n) * ((n : ℝ) / Real.exp 1)^n) <
+      Real.sqrt Real.pi + 1 at h
+  have hs : Real.sqrt (2 * (n : ℝ)) ≤ 2 * n := by
+    have h1 : (1 : ℝ) ≤ n := by exact_mod_cast hn
+    have h2 : 0 ≤ 2 * (n : ℝ) := by positivity
+    nlinarith [Real.sq_sqrt h2, Real.sqrt_nonneg (2 * (n : ℝ))]
+  apply le_trans ((div_lt_iff₀ (by positivity)).mp h).le
+  calc
+    _ ≤ (Real.sqrt Real.pi + 1) * (2 * (n : ℝ) * ((n : ℝ) / Real.exp 1)^n) := by
+      gcongr
+    _ = _ := by ring
+
+theorem large_factor {c : ℝ} (hc : c < 1/2) (h : 1 < rate c) :
+    ∀ᶠ n : ℕ in atTop, Real.exp (-(n * c)) <
+      ((n : ℝ) * c)^n / (n.factorial : ℝ) * (1 - 2*c) := by
+  let C := 2 * (Real.sqrt Real.pi + 1)
+  have hC : 0 < C := by unfold C; positivity
+  have hR : 0 < rate c := by linarith
+  have hcut : 0 < 1 - 2*c := by linarith
+  have hv := (tendsto_pow_const_div_const_pow_of_one_lt 1 h).eventually
+    (gt_mem_nhds (div_pos hcut hC))
+  filter_upwards [factorial_upper, hv, eventually_gt_atTop (0 : ℕ)] with n hfac hval hn
+  change (n : ℝ)^1 / rate c ^ n < (1 - 2*c)/C at hval
+  rw [pow_one, div_lt_div_iff₀ (by positivity) hC, mul_comm (n : ℝ) C] at hval
+  have hmain : (n.factorial : ℝ) <
+      (1 - 2*c) * (((n : ℝ) * c)^n * Real.exp (n*c)) := by
+    rw [rate_mul, ← mul_assoc]
+    exact hfac.trans_lt (mul_lt_mul_of_pos_right hval (by positivity))
+  rw [Real.exp_neg, ← one_div, div_mul_eq_mul_div,
+      div_lt_div_iff₀ (Real.exp_pos _) (by positivity)]
+  linarith
+
+end TouchGate
+
+#print axioms TouchGate.factorial_upper
+#print axioms TouchGate.large_factor
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TouchGate
+
+open Filter
+
+def onRay (n : ℕ) (x : ℝ) := ∑ j ∈ range n, (-x) ^ j / (j.factorial : ℝ)
+
+theorem cast_onRay (n : ℕ) (x : ℝ) :
+    (onRay n x : ℂ) = poly n (-(x : ℂ)) := by
+  simp [onRay, poly]
+
+theorem ray_error (n : ℕ) {x : ℝ} (hx : 0 ≤ x)
+    (hn : x / (n.succ : ℝ) ≤ 1/2) :
+    |Real.exp (-x) - onRay n x| ≤ x^n / (n.factorial : ℝ) * 2 := by
+  have hh : ‖((-x : ℝ) : ℂ)‖ = x := by
+    rw [Complex.norm_real, Real.norm_eq_abs, abs_neg, abs_of_nonneg hx]
+  have he := Complex.exp_bound' (n := n) (x := ((-x : ℝ) : ℂ)) (by rwa [hh])
+  change ‖Complex.exp ((-x : ℝ) : ℂ) - poly n ((-x : ℝ) : ℂ)‖ ≤ _ at he
+  rw [hh, ← Complex.ofReal_exp, Complex.ofReal_neg x, ← cast_onRay,
+      ← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs] at he
+  exact he
+
+theorem negative_onRay {c : ℝ} (hp : 0 < c) (hc : c < 1/2) (h : 1 < rate c) :
+    ∀ᶠ n : ℕ in atTop, Even n → onRay n (n * c) < 0 := by
+  filter_upwards [large_factor hc h] with n hfac hn
+  let x := (n : ℝ) * c
+  have hx : 0 ≤ x := by unfold x; positivity
+  have he := ray_error (n+1) hx (by
+    rw [div_le_iff₀ (by positivity)]
+    push_cast
+    unfold x
+    nlinarith [mul_le_mul_of_nonneg_left hc.le (Nat.cast_nonneg (α := ℝ) n)])
+  have hr : x / ((n : ℝ)+1) ≤ c := by
+    rw [div_le_iff₀ (by positivity)]
+    unfold x
+    linarith
+  have hm : x^(n+1) / ((n+1).factorial : ℝ) ≤ x^n / (n.factorial : ℝ) * c := by
+    rw [pow_succ, Nat.factorial_succ, Nat.cast_mul, Nat.cast_succ,
+      mul_comm ((n : ℝ)+1) _, ← div_mul_div_comm]
+    exact mul_le_mul_of_nonneg_left hr (by positivity)
+  have hray : onRay (n+1) x = onRay n x + x^n / (n.factorial : ℝ) := by
+    unfold onRay
+    rw [sum_range_succ, hn.neg_pow]
+  rw [hray] at he
+  change Real.exp (-x) < x^n / (n.factorial : ℝ) * (1 - 2*c) at hfac
+  change onRay n x < 0
+  linarith [(abs_le.mp he).1]
+
+theorem roots {c : ℝ} (hp : 0 < c) (hc : c < 1/2) (h : 1 < rate c) :
+    ∀ᶠ n : ℕ in atTop, Even n → ∃ z : ℂ, ‖z‖ < n * c ∧ poly n z = 0 := by
+  filter_upwards [negative_onRay hp hc h, eventually_gt_atTop (0 : ℕ)] with n hneg hn hpar
+  have hz : onRay n 0 = 1 := by
+    obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hn.ne'
+    simp [onRay, sum_range_succ', zero_pow]
+  have hg : Continuous (onRay n) := by
+    unfold onRay
+    exact continuous_finsetSum _ fun i _ => by fun_prop
+  have hh := hneg hpar
+  obtain ⟨x, hx, hx0⟩ := intermediate_value_Icc'
+    (show 0 ≤ (n : ℝ)*c by positivity) hg.continuousOn
+    (show (0 : ℝ) ∈ Set.Icc (onRay n (n*c)) (onRay n 0) from ⟨hh.le, by rw [hz]; norm_num⟩)
+  have hlt : x < n * c := hx.2.lt_of_ne (by
+    intro heq
+    rw [heq] at hx0
+    exact hh.ne hx0)
+  refine ⟨-(x : ℂ), ?_, ?_⟩
+  · rwa [norm_neg, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg hx.1]
+  · rw [← cast_onRay, hx0, Complex.ofReal_zero]
+
+end TouchGate
+
+#print axioms TouchGate.cast_onRay
+#print axioms TouchGate.ray_error
+#print axioms TouchGate.negative_onRay
+#print axioms TouchGate.roots
 end RoundTwo
 end
