@@ -43,6 +43,7 @@ import Mathlib.Analysis.Complex.BorelCaratheodory
 import Mathlib.Analysis.MellinInversion
 import Mathlib.Analysis.Complex.CauchyIntegral
 import Mathlib.NumberTheory.ArithmeticFunction.Moebius
+import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4288,5 +4289,224 @@ end NarrowGate
 #print axioms NarrowGate.diff_trace
 #print axioms NarrowGate.lambda_trace
 #print axioms NarrowGate.first_trace
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace EdgeGate
+
+def gram (n : ℕ) (f : ℕ → ℝ) : ℝ :=
+  ∑ i ∈ range n, ∑ j ∈ range n, f i * f j / ((i:ℝ) + j + 1)
+
+def cut (n : ℕ) (f : ℕ → ℝ) (i : ℕ) : ℝ :=
+  ((n:ℝ) - i) * f i / ((i:ℝ) + n + 1)
+
+def mode (n : ℕ) (f : ℕ → ℝ) : ℝ :=
+  ∑ i ∈ range (n+1), f i / ((i:ℝ) + n + 1)
+
+theorem schur_entry (n i j : ℕ) (f : ℕ → ℝ) :
+    f i * f j / ((i:ℝ)+j+1) =
+      cut n f i * cut n f j / ((i:ℝ)+j+1) +
+      (2*(n:ℝ)+1) * (f i / ((i:ℝ)+n+1)) * (f j / ((j:ℝ)+n+1)) := by
+  unfold cut
+  field_simp
+  ring
+
+theorem cut_zero (n : ℕ) (f : ℕ → ℝ) :
+    gram (n+1) (cut n f) = gram n (cut n f) := by
+  have h : cut n f n = 0 := by simp [cut]
+  simp only [gram,sum_range_succ,h,mul_zero,zero_mul,zero_div,sum_const_zero,add_zero]
+
+theorem schur (n : ℕ) (f : ℕ → ℝ) :
+    gram (n+1) f = gram n (cut n f) + (2*(n:ℝ)+1) * (mode n f)^2 := by
+  have h : (2*(n:ℝ)+1) * (mode n f)^2 =
+      ∑ i ∈ range (n+1), (2*(n:ℝ)+1) * (f i / ((i:ℝ)+n+1)) * mode n f := by
+    rw [← sum_mul, ← mul_sum, sq, mul_assoc]
+  rw [← cut_zero n f,h]
+  unfold gram mode
+  rw [← sum_add_distrib]
+  refine sum_congr rfl fun i _ => ?_
+  rw [mul_sum,← sum_add_distrib]
+  exact sum_congr rfl fun j _ => schur_entry n i j f
+
+end EdgeGate
+
+#print axioms EdgeGate.schur_entry
+#print axioms EdgeGate.cut_zero
+#print axioms EdgeGate.schur
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace EdgeGate
+
+theorem gram_one (f : ℕ → ℝ) : gram 1 f = (f 0)^2 := by
+  simp [gram,sq]
+
+theorem lower (n : ℕ) (hn : 0 < n) (f : ℕ → ℝ) :
+    (f 0)^2/(n:ℝ)^2 ≤ gram n f := by
+  induction n generalizing f with
+  | zero => omega
+  | succ n ih =>
+    by_cases h : 0 < n
+    · have p : (0:ℝ) < n := by exact_mod_cast h
+      have e : (f 0)^2/((↑(n+1:ℕ):ℝ))^2 = (cut n f 0)^2/(n:ℝ)^2 := by
+        simp only [cut,Nat.cast_succ,Nat.cast_zero,sub_zero,zero_add]
+        field_simp
+      rw [e,schur]
+      exact (ih h _).trans (le_add_of_nonneg_right (by positivity))
+    · have : n = 0 := by omega
+      subst n
+      norm_num [gram_one]
+
+theorem gram_scale (n : ℕ) (c : ℝ) (f : ℕ → ℝ) :
+    gram n (fun i => c * f i) = c^2 * gram n f := by
+  simp only [gram,mul_sum]
+  refine sum_congr rfl fun i _ => sum_congr rfl fun j _ => ?_
+  ring
+
+theorem gram_congr (n : ℕ) (f g : ℕ → ℝ) (h : ∀ i < n, f i = g i) :
+    gram n f = gram n g := by
+  unfold gram
+  refine sum_congr rfl fun i hi => sum_congr rfl fun j hj => ?_
+  rw [h i (mem_range.mp hi),h j (mem_range.mp hj)]
+
+end EdgeGate
+
+#print axioms EdgeGate.gram_one
+#print axioms EdgeGate.lower
+#print axioms EdgeGate.gram_scale
+#print axioms EdgeGate.gram_congr
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace EdgeGate
+
+theorem lift_one {n : ℕ} (hn : 0 < n) (f : ℕ → ℝ) :
+    ∃ g : ℕ → ℝ, g 0 = ((n:ℝ)+1)*f 0/n ∧ gram (n+1) g = gram n f := by
+  let v (i : ℕ) := ((i:ℝ)+n+1)*f i / ((n:ℝ)-i)
+  let b := ∑ i ∈ range n, v i / ((i:ℝ)+n+1)
+  let g (i : ℕ) := if i = n then -b*((n:ℝ)+n+1) else v i
+  have h (i : ℕ) (hi : i < n) : g i = v i := if_neg hi.ne
+  have hu : gram n (cut n g) = gram n f := by
+    refine gram_congr _ _ _ fun i hi => ?_
+    have hp : (0:ℝ) < (n:ℝ) - i := sub_pos.mpr (by exact_mod_cast hi)
+    rw [cut,h i hi]
+    unfold v
+    field_simp
+  have hz : mode n g = 0 := by
+    have hb : ∑ i ∈ range n, g i / ((i:ℝ)+n+1) = b := by
+      refine sum_congr rfl fun i hi => ?_
+      rw [h i (mem_range.mp hi)]
+    have ht : g n = -b*((n:ℝ)+n+1) := if_pos rfl
+    have hp : ((n:ℝ)+n+1) ≠ 0 := by positivity
+    rw [mode,sum_range_succ,hb,ht,mul_div_cancel_right₀ _ hp,add_neg_cancel]
+  refine ⟨g,?_,?_⟩
+  · rw [h 0 hn]
+    simp [v]
+  · rw [schur,hz,hu]
+    ring
+
+end EdgeGate
+
+#print axioms EdgeGate.lift_one
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace EdgeGate
+
+theorem attained (n : ℕ) (hn : 0 < n) (x : ℝ) :
+    ∃ f : ℕ → ℝ, f 0 = x ∧ gram n f = x^2/(n:ℝ)^2 := by
+  induction n generalizing x with
+  | zero => omega
+  | succ n ih =>
+    by_cases h : 0 < n
+    · have hp : (0:ℝ) < n := by exact_mod_cast h
+      obtain ⟨f,hf,he⟩ := ih h ((n:ℝ)*x/(n+1:ℝ))
+      obtain ⟨g,hg,ht⟩ := lift_one h f
+      refine ⟨g,?_,?_⟩
+      · rw [hg,hf]
+        field_simp
+      · rw [ht,he,Nat.cast_succ]
+        field_simp
+    · have : n = 0 := by omega
+      subst n
+      refine ⟨fun _ => x, rfl, ?_⟩
+      norm_num [gram_one]
+
+end EdgeGate
+
+#print axioms EdgeGate.attained
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace EdgeGate
+
+open MeasureTheory
+
+def value (n : ℕ) (f : ℕ → ℝ) (x : ℝ) := ∑ i ∈ range n, f i * x^i
+
+theorem gram_integral (n : ℕ) (f : ℕ → ℝ) :
+    (∫ x in (0:ℝ)..1, (value n f x)^2) = gram n f := by
+  let g (i j : ℕ) (x : ℝ) := f i * f j * x^(i+j)
+  have h (x : ℝ) : (value n f x)^2 =
+      ∑ i ∈ range n, ∑ j ∈ range n, g i j x := by
+    rw [sq,value,sum_mul]
+    refine sum_congr rfl fun i _ => ?_
+    rw [mul_sum]
+    refine sum_congr rfl fun j _ => ?_
+    unfold g
+    rw [pow_add]
+    ring
+  have hc (i j : ℕ) : Continuous (g i j) :=
+      continuous_const.mul (continuous_id.pow _)
+  have hi : ∀ i ∈ range n,
+      IntervalIntegrable (fun x => ∑ j ∈ range n, g i j x) volume 0 1 := by
+    intro i _
+    exact (continuous_finsetSum _ (fun j _ => hc i j)).intervalIntegrable _ _
+  simp_rw [h]
+  rw [intervalIntegral.integral_finsetSum hi,gram]
+  refine sum_congr rfl fun i _ => ?_
+  have hj : ∀ j ∈ range n, IntervalIntegrable (g i j) volume 0 1 :=
+    fun j _ => (hc i j).intervalIntegrable _ _
+  rw [intervalIntegral.integral_finsetSum hj]
+  refine sum_congr rfl fun j _ => ?_
+  unfold g
+  rw [intervalIntegral.integral_const_mul,integral_pow]
+  simp [div_eq_mul_inv]
+
+theorem endpoint_bound {n : ℕ} (h : 0 < n) (f : ℕ → ℝ) :
+    (f 0)^2/(n:ℝ)^2 ≤ ∫ x in (0:ℝ)..1, (value n f x)^2 := by
+  rw [gram_integral]
+  exact lower n h f
+
+theorem endpoint_sharp {n : ℕ} (h : 0 < n) (a : ℝ) :
+    ∃ f : ℕ → ℝ, f 0 = a ∧ (∫ x in (0:ℝ)..1, (value n f x)^2) = a^2/(n:ℝ)^2 := by
+  simp_rw [gram_integral]
+  exact attained n h a
+
+end EdgeGate
+
+#print axioms EdgeGate.gram_integral
+#print axioms EdgeGate.endpoint_bound
+#print axioms EdgeGate.endpoint_sharp
 end RoundTwo
 end
