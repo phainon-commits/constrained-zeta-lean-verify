@@ -18185,3 +18185,157 @@ end JadeGate
 #print axioms JadeGate.both_signs
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace LarkGate
+
+open Real MeasureTheory
+open scoped ComplexConjugate
+
+def tone (i : ℤ) (x : ℝ) := Complex.exp (↑((i:ℝ)*x) * Complex.I)
+
+theorem tone_add (i : ℤ) (x y : ℝ) :
+    tone i (x+y) = tone i x * tone i y := by
+  unfold tone
+  rw [← Complex.exp_add]
+  push_cast
+  ring_nf
+
+theorem tone_mul (i j : ℤ) (x : ℝ) :
+    tone (i+j) x = tone i x * tone j x := by
+  unfold tone
+  rw [← Complex.exp_add]
+  push_cast
+  ring_nf
+
+theorem tone_conj (i : ℤ) (x : ℝ) :
+    conj (tone i x) = tone i (-x) := by
+  unfold tone
+  rw [← Complex.exp_conj]
+  simp
+
+theorem tone_shift (i j : ℤ) (x a b : ℝ) :
+    tone i (x+a) * conj (tone j (x+b)) =
+      tone i a * tone j (-b) * tone (i-j) x := by
+  rw [tone_conj]
+  unfold tone
+  simp only [← Complex.exp_add]
+  push_cast
+  ring_nf
+
+theorem int_tone (i : ℤ) :
+    (∫ x in (0:ℝ)..(2*π), tone i x) =
+      if i = 0 then ((2*π:ℝ):ℂ) else 0 := by
+  by_cases hi : i = 0
+  · simp [hi,tone,intervalIntegral.integral_const]
+  let c := (i:ℂ)*Complex.I
+  have hn : c ≠ 0 := mul_ne_zero (by exact_mod_cast hi) Complex.I_ne_zero
+  have he (x : ℝ) : tone i x = Complex.exp (c*x) := by
+    unfold tone c
+    push_cast
+    ring_nf
+  simp_rw [he]
+  rw [integral_exp_mul_complex hn, if_neg hi]
+  rw [show c * ((2*π:ℝ):ℂ) = (i:ℂ)*(2*π*Complex.I) by
+    unfold c
+    push_cast
+    ring, Complex.exp_int_mul_two_pi_mul_I]
+  simp
+
+def pair (c : ℤ → ℂ) (i j : ℤ) (a b x : ℝ) :=
+  c i * tone i (x+a) * conj (c j * tone j (x+b))
+
+theorem int_pair (c : ℤ → ℂ) (i j : ℤ) (a b : ℝ) :
+    (∫ x in (0:ℝ)..(2*π), pair c i j a b x) =
+      if i = j then ((2*π*‖c i‖^2:ℝ):ℂ) * tone i (a-b) else 0 := by
+  have hh (x : ℝ) : pair c i j a b x =
+      (c i * conj (c j) * (tone i a * tone j (-b))) * tone (i-j) x := by
+    rw [pair,map_mul, mul_assoc _ (tone i a * _), ← tone_shift]
+    ring
+  simp_rw [hh]
+  rw [intervalIntegral.integral_const_mul, int_tone]
+  by_cases h : i = j
+  · subst j
+    rw [if_pos (sub_self i), if_pos rfl, ← tone_add, sub_eq_add_neg a,
+      Complex.mul_conj, Complex.normSq_eq_norm_sq]
+    push_cast
+    ring
+  · rw [if_neg h, if_neg (sub_ne_zero.mpr h), mul_zero]
+
+end LarkGate
+
+#print axioms LarkGate.tone_add
+#print axioms LarkGate.tone_mul
+#print axioms LarkGate.tone_conj
+#print axioms LarkGate.tone_shift
+#print axioms LarkGate.int_tone
+#print axioms LarkGate.int_pair
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace LarkGate
+
+open Real MeasureTheory
+open scoped ComplexConjugate
+
+def band (n : ℕ) (f : ℝ → ℂ) :=
+  ∃ (s : Finset ℤ) (c : ℤ → ℂ), (∀ i ∈ s, |i| ≤ (n:ℤ)) ∧
+    ∀ x, f x = ∑ i ∈ s, c i * tone i x
+
+theorem cross {f : ℝ → ℝ} {s : Finset ℤ} {c : ℤ → ℂ}
+    (he : ∀ x, (f x : ℂ) = ∑ i ∈ s, c i * tone i x) (a b : ℝ) :
+    (∫ x in (0:ℝ)..(2*π), f (x+a)*f (x+b)) =
+      ∑ i ∈ s, 2*π*‖c i‖^2 * cos (i*(a-b)) := by
+  have h (x : ℝ) : ((f (x+a)*f (x+b):ℝ):ℂ) =
+      ∑ i ∈ s, ∑ j ∈ s, pair c i j a b x := by
+    rw [Complex.ofReal_mul, ← Complex.conj_ofReal (f (x+b)),he,he,map_sum,sum_mul]
+    simp only [mul_sum,pair]
+  have hc (i j : ℤ) : Continuous (pair c i j a b) := by
+    unfold pair tone
+    fun_prop
+  have hi : ∀ i ∈ s, IntervalIntegrable (fun x => ∑ j ∈ s, pair c i j a b x)
+      volume 0 (2*π) :=
+    fun i _ => (continuous_finsetSum _ (fun j _ => hc i j)).intervalIntegrable _ _
+  have ht : ((∫ x in (0:ℝ)..(2*π), f (x+a)*f (x+b) : ℝ):ℂ) =
+      ∑ i ∈ s, ((2*π*‖c i‖^2:ℝ):ℂ)*tone i (a-b) := by
+    rw [← intervalIntegral.integral_ofReal]
+    simp_rw [h]
+    rw [intervalIntegral.integral_finsetSum hi]
+    refine sum_congr rfl fun i hii => ?_
+    have hj : ∀ j ∈ s, IntervalIntegrable (pair c i j a b) volume 0 (2*π) :=
+      fun j _ => (hc i j).intervalIntegrable _ _
+    rw [intervalIntegral.integral_finsetSum hj]
+    simp [int_pair,hii]
+  have hr := congrArg Complex.re ht
+  simpa only [Complex.ofReal_re,Complex.re_sum,Complex.re_ofReal_mul,
+    tone,Complex.exp_ofReal_mul_I_re] using hr
+
+theorem shift_cost {n : ℕ} {f : ℝ → ℝ}
+    (hf : band n fun x => (f x:ℂ)) {a : ℝ} (ha : 0 ≤ a)
+    (hh : (n:ℝ)*a ≤ π/2) (b : ℝ) :
+    cos (n*a) * (∫ x in (0:ℝ)..(2*π), f (x+b)*f (x+b)) ≤
+      ∫ x in (0:ℝ)..(2*π), f (x+(a/2))*f (x+(-a/2)) := by
+  obtain ⟨s,c,hs,he⟩ := hf
+  rw [cross he,cross he,sub_self,show a/2 - -a/2 = a by ring, mul_sum]
+  refine sum_le_sum fun i hi => ?_
+  have hil : |(i:ℝ)| ≤ (n:ℝ) := by exact_mod_cast hs i hi
+  have hl := mul_le_mul_of_nonneg_right hil ha
+  have hu := cos_le_cos_of_nonneg_of_le_pi
+    (mul_nonneg (abs_nonneg _) ha) (by linarith [Real.pi_pos] : (n:ℝ)*a ≤ π) hl
+  rw [show |(i:ℝ)|*a = |(i:ℝ)*a| by rw [abs_mul,abs_of_nonneg ha], cos_abs] at hu
+  rw [mul_zero,cos_zero,mul_one,mul_comm]
+  exact mul_le_mul_of_nonneg_left hu (by positivity)
+
+end LarkGate
+
+#print axioms LarkGate.cross
+#print axioms LarkGate.shift_cost
+end RoundTwo
+end
