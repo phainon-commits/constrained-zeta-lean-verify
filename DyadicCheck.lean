@@ -42,6 +42,7 @@ import Mathlib.Analysis.Complex.Harmonic.Analytic
 import Mathlib.Analysis.Complex.BorelCaratheodory
 import Mathlib.Analysis.MellinInversion
 import Mathlib.Analysis.Complex.CauchyIntegral
+import Mathlib.NumberTheory.ArithmeticFunction.Moebius
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4300,7 +4301,6 @@ theorem corr_cyc {N m n : ℕ} (hm : m ∣ N) (hn : n ∣ N) :
     unfold corr
     rw [← cycleSum h m]
     refine sum_congr rfl fun j _ => ?_
-    change tooth m j * tooth n (j+(k+m)) = tooth m (j+m) * tooth n (j+m+k)
     rw [tooth_cyc m j, Nat.add_right_comm j m k,Nat.add_assoc]
   · intro k
     unfold corr
@@ -4404,5 +4404,82 @@ theorem quadratic {N : ℕ} {S : Finset ℕ} (hd : ∀ m ∈ S, m ∣ N) (hp : �
 end SawGate
 
 #print axioms SawGate.quadratic
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace SawGate
+
+open ArithmeticFunction
+open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
+
+def baseJ : ArithmeticFunction ℝ :=
+  ⟨fun n => if n = 0 then 0 else (n:ℝ)^2-1, by simp⟩
+
+def reducedJ : ArithmeticFunction ℝ := baseJ * (μ : ArithmeticFunction ℝ)
+
+theorem reducedJ_one : reducedJ 1 = 0 := by
+  have h : baseJ 1 = 0 := by
+    change (if (1:ℕ) = 0 then (0:ℝ) else (↑(1:ℕ):ℝ)^2-1) = 0
+    norm_num
+  rw [reducedJ, mul_apply_one,h,zero_mul]
+
+theorem sum_reducedJ {m : ℕ} (h : 0 < m) :
+    (∑ d ∈ m.divisors, reducedJ d) = (m:ℝ)^2-1 := by
+  rw [← coe_mul_zeta_apply, reducedJ, mul_assoc, coe_moebius_mul_coe_zeta, mul_one]
+  change (if m = 0 then (0:ℝ) else (m:ℝ)^2-1) = _
+  rw [if_neg h.ne']
+
+theorem common_filter {m n K : ℕ} (hm : 0 < m) (hk : m ≤ K) :
+    ((Icc 1 K).filter fun d => d ∣ m ∧ d ∣ n) = (m.gcd n).divisors := by
+  have hg := Nat.gcd_pos_of_pos_left n hm
+  ext d
+  rw [mem_filter,mem_Icc,Nat.mem_divisors,Nat.dvd_gcd_iff]
+  exact ⟨fun h => ⟨h.2,hg.ne'⟩,fun h =>
+    ⟨⟨Nat.pos_of_dvd_of_pos h.1.1 hm, (Nat.le_of_dvd hm h.1.1).trans hk⟩,h.1⟩⟩
+
+end SawGate
+
+#print axioms SawGate.reducedJ_one
+#print axioms SawGate.sum_reducedJ
+#print axioms SawGate.common_filter
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace SawGate
+
+theorem jordan_square {N K : ℕ} {S : Finset ℕ} (hd : ∀ m ∈ S, m ∣ N)
+    (hp : ∀ m ∈ S, 0 < m) (hk : ∀ m ∈ S, m ≤ K) (f : ℕ → ℝ) :
+    (∑ k ∈ range N, (∑ m ∈ S, f m * tooth m k)^2) =
+      (N:ℝ)/3 * ∑ d ∈ Icc 1 K, reducedJ d * (∑ m ∈ S, if d ∣ m then f m else 0)^2 := by
+  rw [quadratic hd hp]
+  congr 1
+  conv_rhs => simp only [sq, sum_mul, mul_sum]
+  rw [sum_comm (s := Icc 1 K)]
+  refine sum_congr rfl fun m hm => ?_
+  rw [sum_comm (s := Icc 1 K)]
+  refine sum_congr rfl fun n _ => ?_
+  rw [← sum_reducedJ (Nat.gcd_pos_of_pos_left n (hp m hm)),
+    ← common_filter (n := n) (hp m hm) (hk m hm), sum_filter, mul_sum]
+  refine sum_congr rfl fun d _ => ?_
+  by_cases ha : d ∣ m
+  · by_cases hb : d ∣ n
+    · simp only [ha,hb,if_true,true_and]
+      ring
+    · simp [ha,hb]
+  · simp [ha]
+
+#check jordan_square
+
+end SawGate
+
+#print axioms SawGate.jordan_square
 end RoundTwo
 end
