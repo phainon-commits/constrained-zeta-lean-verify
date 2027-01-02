@@ -4845,7 +4845,7 @@ theorem mark_at (f : Ar) (n : ℕ) : mark f n = Real.log n * f n := rfl
 theorem mark_add (f g : Ar) : mark (f + g) = mark f + mark g := by
   apply ArithmeticFunction.ext
   intro n
-  simp only [add_apply, mark_at, mul_add]
+  simp only [ArithmeticFunction.add_apply, mark_at, mul_add]
 
 theorem mark_smul (u : ℝ) (f : Ar) : mark (u • f) = u • mark f := by
   apply ArithmeticFunction.ext
@@ -4864,7 +4864,7 @@ theorem mark_mul (f g : Ar) :
     mark (f * g) = mark f * g + f * mark g := by
   apply ArithmeticFunction.ext
   intro n
-  rw [mark_at, mul_apply, add_apply, mul_apply, mul_apply, mul_sum, ← sum_add_distrib]
+  rw [mark_at, mul_apply, ArithmeticFunction.add_apply, mul_apply, mul_apply, mul_sum, ← sum_add_distrib]
   refine sum_congr rfl fun d hd => ?_
   obtain ⟨ha,hb⟩ := Nat.ne_zero_of_mem_divisorsAntidiagonal hd
   rw [mark_at, mark_at, ← (Nat.mem_divisorsAntidiagonal.mp hd).1,
@@ -4896,7 +4896,8 @@ theorem mark_series (f : Ar) (k : ℕ) :
     mark (series f (k+1)) = mark f * series f k := by
   induction k with
   | zero =>
-    rw [series, series, mark_add, mark_one, zero_add, mark_piece]
+    change mark (1 + piece f (0+1)) = mark f * 1
+    rw [mark_add, mark_one, zero_add, mark_piece]
     simp [piece]
   | succ k ih =>
     rw [series, mark_add, ih, mark_piece, series, mul_add]
@@ -4924,12 +4925,12 @@ open ArithmeticFunction
 open scoped ArithmeticFunction.vonMangoldt
 
 def primeLog (N : ℕ) : Ar :=
-  ⟨fun n => if n ≤ N then Λ n / Real.log n else 0, by simp⟩
+  ⟨fun n => if n ≤ N then ArithmeticFunction.vonMangoldt n / Real.log n else 0, by simp⟩
 
 theorem marked_prime (N n : ℕ) :
-    mark (primeLog N) n = if n ≤ N then Λ n else 0 := by
+    mark (primeLog N) n = if n ≤ N then ArithmeticFunction.vonMangoldt n else 0 := by
   rw [mark_at]
-  change Real.log (n:ℝ) * (if n ≤ N then Λ n / Real.log n else 0) = _
+  change Real.log (n:ℝ) * (if n ≤ N then ArithmeticFunction.vonMangoldt n / Real.log n else 0) = _
   by_cases h : n ≤ N
   · rw [if_pos h, if_pos h]
     by_cases he : n = 0
@@ -4948,12 +4949,12 @@ theorem series_one (N k : ℕ) : series (primeLog N) k 1 = 1 := by
   induction k with
   | zero => simp [series]
   | succ k ih =>
-    rw [series, add_apply, ih, piece, smul_map, pow_succ, mul_apply_one,
+    rw [series, ArithmeticFunction.add_apply, ih, piece, smul_map, pow_succ, mul_apply_one,
       prime_at_one, mul_zero, smul_zero, add_zero]
 
 theorem recursion (N k n : ℕ) :
     Real.log (n:ℝ) * series (primeLog N) (k+1) n =
-      ∑ d ∈ n.divisors, (if d ≤ N then Λ d else 0) * series (primeLog N) k (n/d) := by
+      ∑ d ∈ n.divisors, (if d ≤ N then ArithmeticFunction.vonMangoldt d else 0) * series (primeLog N) k (n/d) := by
   rw [← mark_at, mark_series, mul_apply]
   rw [Nat.sum_divisorsAntidiagonal
     (fun i j => mark (primeLog N) i * series (primeLog N) k j)]
