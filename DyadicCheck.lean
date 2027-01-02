@@ -59,7 +59,7 @@ import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.Complex.Trigonometric
 import Mathlib.Topology.Order.IntermediateValue
 import Mathlib.Algebra.Order.Floor.Semiring
-import Mathlib.Data.Real.Archimedean
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
