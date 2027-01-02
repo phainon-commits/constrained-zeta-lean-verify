@@ -17552,3 +17552,147 @@ end BeamGate
 #print axioms BeamGate.W_of_series
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set
+
+namespace BeamGate
+
+def mesh (q : ℕ) (z : ℂ) : Prop :=
+  ∃ i j : ℤ, z.re * q = i ∧ z.im * q = j
+
+def rect (d : ℚ) (T : ℕ) : Set ℂ :=
+  Icc (d:ℝ) (1:ℝ) ×ℂ Icc (-(T:ℝ)) (T:ℝ)
+
+def Clear (b : ℝ) : Prop :=
+  ∀ d : ℚ, b < (d:ℝ) → (d:ℝ) < 1 → ∀ T A : ℕ, ∃ q : ℕ, A < q ∧
+    ∀ z : ℂ, z ∈ rect d T → mesh q z →
+      ∃ w : ℂ, mesh (q^2) w ∧ ‖w-z‖ * q ≤ 1 ∧ (A:ℝ) < ‖X w‖ * q
+
+theorem mesh_refine {q : ℕ} {z : ℂ} (h : mesh q z) : mesh (q^2) z := by
+  obtain ⟨i,j,hi,hj⟩ := h
+  refine ⟨i*q,j*q,?_,?_⟩
+  · push_cast
+    rw [sq, ← mul_assoc, hi]
+  · push_cast
+    rw [sq, ← mul_assoc, hj]
+
+theorem mesh_approx (s : ℂ) {q : ℕ} (hq : 0 < (q:ℝ)) :
+    ∃ z : ℂ, mesh q z ∧ ‖z-s‖ * q ≤ 2 := by
+  let i : ℤ := ⌊s.re * q⌋
+  let j : ℤ := ⌊s.im * q⌋
+  let z : ℂ := ⟨(i:ℝ)/q,(j:ℝ)/q⟩
+  have hr : z.re * q = (i:ℝ) := div_mul_cancel₀ _ hq.ne'
+  have hi : z.im * q = (j:ℝ) := div_mul_cancel₀ _ hq.ne'
+  refine ⟨z,⟨i,j,hr,hi⟩,?_⟩
+  refine (mul_le_mul_of_nonneg_right (norm_le_abs_re_add_abs_im _) hq.le).trans ?_
+  rw [add_mul, sub_re, sub_im, ← abs_of_pos hq, ← abs_mul, ← abs_mul,
+    sub_mul, sub_mul, hr, hi]
+  have h : ∀ x : ℝ, |(⌊x⌋:ℝ) - x| ≤ 1 := by
+    intro x
+    rw [abs_le]
+    constructor <;> linarith [Int.floor_le x,Int.lt_floor_add_one x]
+  exact (add_le_add (h (s.re*q)) (h (s.im*q))).trans (by norm_num)
+
+theorem clear_of_right {b : ℝ} (hb : 0 ≤ b) (hr : RightFree b) : Clear b := by
+  intro d hd hd' T A
+  have hc : IsCompact (rect d T) := isCompact_Icc.reProdIm isCompact_Icc
+  have hm : (1 : ℂ) ∈ rect d T := by
+    exact ⟨⟨by simpa using hd'.le,by simp⟩,⟨by simp,by simp⟩⟩
+  obtain ⟨w,hw,hmin⟩ := hc.exists_isMinOn ⟨_,hm⟩
+    (continuous_X.norm.continuousOn)
+  have hw' : b < w.re := hd.trans_le hw.1.1
+  have hx : X w ≠ 0 := by
+    by_cases he : w = 1
+    · simp [he,X]
+    exact mt (X_zero_iff (hb.trans_lt hw') he).mp (hr w hw')
+  have hp := norm_pos_iff.mpr hx
+  obtain ⟨q,hq⟩ := exists_nat_gt (max (A:ℝ) (A/‖X w‖))
+  obtain ⟨h1,h2⟩ := max_lt_iff.mp hq
+  refine ⟨q,by exact_mod_cast h1,?_⟩
+  intro z hz hmz
+  refine ⟨z,mesh_refine hmz,by simp,?_⟩
+  rw [div_lt_iff₀ hp,mul_comm] at h2
+  exact h2.trans_le (mul_le_mul_of_nonneg_right (hmin hz) (by positivity))
+
+end BeamGate
+
+#print axioms BeamGate.mesh_refine
+#print axioms BeamGate.mesh_approx
+#print axioms BeamGate.clear_of_right
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex Set Filter
+open scoped Topology
+
+namespace BeamGate
+
+theorem open_box {b : ℝ} {s : ℂ} (hl : b < s.re) (hr : s.re < 1) :
+    ∃ (d : ℚ) (T : ℕ), b < (d:ℝ) ∧ (d:ℝ) < 1 ∧ ∀ᶠ z in 𝓝 s, z ∈ rect d T := by
+  obtain ⟨d,hd,hds⟩ := exists_rat_btwn hl
+  obtain ⟨T,hT⟩ := exists_nat_gt |s.im|
+  refine ⟨d,T,hd,hds.trans hr,?_⟩
+  have h1 := continuous_re.continuousAt (x := s)
+  have h2 := continuous_im.continuousAt (x := s)
+  obtain ⟨hi,hj⟩ := abs_lt.mp hT
+  filter_upwards [h1.eventually (lt_mem_nhds hds), h1.eventually (gt_mem_nhds hr),
+    h2.eventually (lt_mem_nhds hi), h2.eventually (gt_mem_nhds hj)] with z h3 h4 h5 h6
+  exact ⟨⟨le_of_lt h3,le_of_lt h4⟩,⟨le_of_lt h5,le_of_lt h6⟩⟩
+
+theorem near_root {s : ℂ} (hs : X s = 0) :
+    ∃ C : ℝ, 0 < C ∧ ∀ᶠ z in 𝓝 s, ‖X z‖ ≤ C * ‖z-s‖ := by
+  have hd : DifferentiableAt ℂ X s := by
+    have h : DifferentiableAt ℂ completedRiemannZeta₀ s := differentiable_completedZeta₀ s
+    unfold X
+    fun_prop
+  obtain ⟨C,hC,h⟩ := hd.isBigO_sub.exists_pos
+  exact ⟨C,hC,by simpa only [hs,sub_zero] using h.bound⟩
+
+theorem right_of_clear {b : ℝ} (hb : 0 ≤ b) (hc : Clear b) : RightFree b := by
+  intro s hs hz
+  have ht : s.re < 1 :=
+    lt_of_not_ge fun h => riemannZeta_ne_zero_of_one_le_re h hz
+  have h1 : s ≠ 1 := by rintro rfl; norm_num at ht
+  obtain ⟨d,T,hb',hd,hr⟩ := open_box hs ht
+  obtain ⟨C,hC,he⟩ := near_root ((X_zero_iff (hb.trans_lt hs) h1).mpr hz)
+  obtain ⟨r,hp,h⟩ := Metric.eventually_nhds_iff.mp (hr.and he)
+  obtain ⟨A,hA⟩ := exists_nat_gt (max (3/r) (C*3))
+  obtain ⟨ha,ha'⟩ := max_lt_iff.mp hA
+  obtain ⟨q,hq,hv⟩ := hc d hb' hd T A
+  have haq : (A:ℝ) < q := by exact_mod_cast hq
+  have hq0 := (Nat.cast_nonneg A (α := ℝ)).trans_lt haq
+  have hq' := (div_lt_iff₀ hp).mp (ha.trans haq)
+  have hh : ∀ z : ℂ, ‖z-s‖ * q ≤ 3 → dist z s < r := by
+    intro z ht'
+    rw [dist_eq_norm]
+    by_contra! hh'
+    linarith only [ht',hq',mul_le_mul_of_nonneg_right hh' hq0.le]
+  obtain ⟨z,hm,hdz⟩ := mesh_approx s hq0
+  obtain ⟨w,_,hw,hbig⟩ := hv z (h (hh z (by linarith))).1 hm
+  have hw' : ‖w-s‖ * q ≤ 3 := by
+    have htr : ‖w-s‖ ≤ ‖w-z‖ + ‖z-s‖ := by
+      simpa only [dist_eq_norm] using dist_triangle w z s
+    linarith only [hw,hdz,mul_le_mul_of_nonneg_right htr hq0.le]
+  have hh' := mul_le_mul_of_nonneg_right (h (hh w hw')).2 hq0.le
+  linarith only [mul_le_mul_of_nonneg_left hw' hC.le,ha',hbig,hh']
+
+theorem right_iff_clear {b : ℝ} (hb : 0 ≤ b) : RightFree b ↔ Clear b :=
+  ⟨clear_of_right hb,right_of_clear hb⟩
+
+theorem W_iff_clear : W ↔ Clear (1/2) :=
+  W_iff_RH.trans ((show RiemannHypothesis ↔ RightFree (1/2) from
+    ⟨right_of_RH,RH_of_right⟩).trans (right_iff_clear (by norm_num)))
+
+end BeamGate
+
+#print axioms BeamGate.open_box
+#print axioms BeamGate.near_root
+#print axioms BeamGate.right_of_clear
+#print axioms BeamGate.right_iff_clear
+#print axioms BeamGate.W_iff_clear
+end RoundTwo
+end
