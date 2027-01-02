@@ -66,6 +66,7 @@ import Mathlib.NumberTheory.Chebyshev
 import Mathlib.RingTheory.Coprime.Lemmas
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.Topology.Instances.Real.Lemmas
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -17408,5 +17409,146 @@ end ElmGate
 #print axioms ElmGate.comparison
 #print axioms ElmGate.summable_term
 #print axioms ElmGate.witness
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Complex
+
+namespace BeamGate
+
+def X (s : ℂ) := s * (s-1) * completedRiemannZeta₀ s + 1
+
+def line (t x : ℝ) : ℂ := (1/2 : ℂ) + x + t * I
+
+def V (m t x : ℝ) : ℝ := Real.exp (m*x) * ‖X (line t x)‖^2
+
+theorem re_line (t x : ℝ) : (line t x).re = 1/2 + x := by
+  simp [line]
+
+theorem continuous_X : Continuous X := by
+  have h : Continuous completedRiemannZeta₀ := differentiable_completedZeta₀.continuous
+  unfold X
+  fun_prop
+
+theorem continuous_V (m : ℝ) : Continuous (fun p : ℝ × ℝ => V m p.1 p.2) := by
+  have h := continuous_X
+  unfold V line
+  fun_prop
+
+theorem X_eq {s : ℂ} (h0 : s ≠ 0) (h1 : s ≠ 1) :
+    X s = s * (s-1) * completedRiemannZeta s := by
+  have hn := sub_ne_zero.mpr h1.symm
+  rw [X, completedRiemannZeta_eq]
+  field_simp
+  ring
+
+theorem X_zero_iff {s : ℂ} (hs : 0 < s.re) (h1 : s ≠ 1) :
+    X s = 0 ↔ riemannZeta s = 0 := by
+  have h0 : s ≠ 0 := by rintro rfl; norm_num at hs
+  rw [X_eq h0 h1, riemannZeta_def_of_ne_zero h0]
+  simp [h0, sub_ne_zero.mpr h1, Gammaℝ_ne_zero_of_re_pos hs]
+
+theorem V_one (m t : ℝ) : 0 < V m t 1 := by
+  have h : 1 < (line t 1).re := by rw [re_line]; norm_num
+  have h1 : line t 1 ≠ 1 := by
+    intro he
+    rw [he, one_re] at h
+    exact lt_irrefl _ h
+  have hn : X (line t 1) ≠ 0 :=
+    mt (X_zero_iff (zero_lt_one.trans h) h1).mp (riemannZeta_ne_zero_of_one_le_re h.le)
+  exact mul_pos (Real.exp_pos _) (pow_pos (norm_pos_iff.mpr hn) _)
+
+theorem V_root {s : ℂ} (h : 1/2 < s.re) (hz : riemannZeta s = 0) (m : ℝ) :
+    V m s.im (s.re - 1/2) = 0 := by
+  have h1 : s ≠ 1 := by
+    rintro rfl
+    exact riemannZeta_ne_zero_of_one_le_re (by simp : 1 ≤ (1:ℂ).re) hz
+  have hs : line s.im (s.re - 1/2) = s := by
+    calc
+      _ = (s.re : ℂ) + s.im * I := by unfold line; push_cast; ring
+      _ = s := re_add_im s
+  rw [V, hs, (X_zero_iff (by linarith) h1).mpr hz, norm_zero]
+  ring
+
+end BeamGate
+
+#print axioms BeamGate.re_line
+#print axioms BeamGate.continuous_X
+#print axioms BeamGate.continuous_V
+#print axioms BeamGate.X_eq
+#print axioms BeamGate.X_zero_iff
+#print axioms BeamGate.V_one
+#print axioms BeamGate.V_root
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter
+
+namespace BeamGate
+
+def Samples (m : ℝ) : Prop :=
+  ∀ (t x : ℚ), 0 < (x:ℝ) → ∀ q : ℕ,
+    2 * (q:ℝ) * V m t 1 ≤ (q:ℝ)^2 * V m t x + V m t (x:ℝ)⁻¹
+
+def Series (m : ℝ) : Prop :=
+  ∀ t : ℚ, ∃ a : ℕ → ℝ, (∀ n, 0 ≤ a n) ∧
+    ∀ x : ℚ, 0 < (x:ℝ) → HasSum (fun n => a n * (x:ℝ)^n) (V m t x)
+
+theorem mono_term {a x : ℝ} (ha : 0 ≤ a) (hx : 0 < x) (q : ℝ) (n : ℕ) :
+    2 * q * (a * 1^n) ≤ q^2 * (a * x^n) + a * x⁻¹^n := by
+  rw [one_pow, inv_pow]
+  have h := pow_pos hx n
+  have hle := mul_nonneg ha (sq_nonneg (q*x^n-1))
+  rw [← div_eq_mul_inv, ← sub_le_iff_le_add, le_div_iff₀ h]
+  linarith only [hle]
+
+theorem samples_of_series {m : ℝ} (hs : Series m) : Samples m := by
+  intro t x hx q
+  obtain ⟨a,ha,h⟩ := hs t
+  have h1 : HasSum (fun n => a n * (1:ℝ)^n) (V m t 1) := by
+    simpa only [Rat.cast_one] using h 1 (by simp)
+  have hi : HasSum (fun n => a n * (x:ℝ)⁻¹^n) (V m t (x:ℝ)⁻¹) := by
+    simpa only [Rat.cast_inv] using h x⁻¹ (by rw [Rat.cast_inv]; exact inv_pos.mpr hx)
+  exact hasSum_le (fun n => mono_term (ha n) hx q n)
+    (h1.mul_left (2*(q:ℝ))) (((h x hx).mul_left ((q:ℝ)^2)).add hi)
+
+theorem samples_real {m : ℝ} (hs : Samples m) (t x : ℝ) (hx : 0 < x) (q : ℕ) :
+    2 * (q:ℝ) * V m t 1 ≤ (q:ℝ)^2 * V m t x + V m t x⁻¹ := by
+  obtain ⟨u,_,_,hu⟩ := Real.exists_seq_rat_strictAnti_tendsto t
+  obtain ⟨v,_,hv,hv'⟩ := Real.exists_seq_rat_strictAnti_tendsto x
+  have hvv := continuous_V m
+  have h1 := (hvv.tendsto (t,1)).comp
+    (hu.prodMk_nhds (tendsto_const_nhds (x := (1:ℝ))))
+  have h2 := (hvv.tendsto (t,x)).comp (hu.prodMk_nhds hv')
+  have h3 := (hvv.tendsto (t,x⁻¹)).comp (hu.prodMk_nhds (hv'.inv₀ hx.ne'))
+  exact le_of_tendsto_of_tendsto' (h1.const_mul (2*(q:ℝ)))
+    ((h2.const_mul ((q:ℝ)^2)).add h3) (fun n => hs (u n) (v n) (hx.trans (hv n)) q)
+
+theorem W_of_samples {m : ℝ} (hs : Samples m) : W := by
+  apply W_iff_RH.mpr
+  apply RH_of_right
+  intro s hh hz
+  obtain ⟨q,hq⟩ := exists_nat_gt
+    (V m s.im (s.re - 1/2)⁻¹ / (2 * V m s.im 1))
+  have h := samples_real hs s.im _ (sub_pos.mpr hh) q
+  rw [V_root hh hz m, mul_zero, zero_add] at h
+  have hp := V_one m s.im
+  rw [div_lt_iff₀ (by positivity)] at hq
+  linarith only [hq,h]
+
+theorem W_of_series {m : ℝ} (hs : Series m) : W :=
+  W_of_samples (samples_of_series hs)
+
+end BeamGate
+
+#print axioms BeamGate.mono_term
+#print axioms BeamGate.samples_of_series
+#print axioms BeamGate.samples_real
+#print axioms BeamGate.W_of_samples
+#print axioms BeamGate.W_of_series
 end RoundTwo
 end
