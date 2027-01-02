@@ -46,6 +46,7 @@ import Mathlib.NumberTheory.ArithmeticFunction.Moebius
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Analysis.Complex.Norm
 import Mathlib.Data.Complex.BigOperators
+import Mathlib.NumberTheory.ArithmeticFunction.VonMangoldt
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4823,5 +4824,208 @@ end TiltGate
 
 #print axioms TiltGate.price_lower
 #print axioms TiltGate.three_nodes
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace CapGate
+
+open ArithmeticFunction
+open scoped ArithmeticFunction.vonMangoldt
+
+abbrev Ar := ArithmeticFunction ℝ
+
+def mark (f : Ar) : Ar := ⟨fun n => Real.log n * f n, by simp⟩
+
+theorem mark_at (f : Ar) (n : ℕ) : mark f n = Real.log n * f n := rfl
+
+theorem mark_add (f g : Ar) : mark (f + g) = mark f + mark g := by
+  apply ArithmeticFunction.ext
+  intro n
+  simp only [add_apply, mark_at, mul_add]
+
+theorem mark_smul (u : ℝ) (f : Ar) : mark (u • f) = u • mark f := by
+  apply ArithmeticFunction.ext
+  intro n
+  simp only [smul_map, smul_eq_mul, mark_at]
+  ring
+
+theorem mark_one : mark 1 = 0 := by
+  apply ArithmeticFunction.ext
+  intro n
+  by_cases h : n = 1
+  · simp [h, mark_at]
+  · simp [mark_at, one_apply_ne h]
+
+theorem mark_mul (f g : Ar) :
+    mark (f * g) = mark f * g + f * mark g := by
+  apply ArithmeticFunction.ext
+  intro n
+  rw [mark_at, mul_apply, add_apply, mul_apply, mul_apply, mul_sum, ← sum_add_distrib]
+  refine sum_congr rfl fun d hd => ?_
+  obtain ⟨ha,hb⟩ := Nat.ne_zero_of_mem_divisorsAntidiagonal hd
+  rw [mark_at, mark_at, ← (Nat.mem_divisorsAntidiagonal.mp hd).1,
+    Nat.cast_mul, Real.log_mul (Nat.cast_ne_zero.mpr ha) (Nat.cast_ne_zero.mpr hb)]
+  ring
+
+theorem mark_pow (f : Ar) (k : ℕ) :
+    mark (f^(k+1)) = ((k:ℝ)+1) • (mark f * f^k) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [pow_succ f (k + 1), mark_mul, ih, smul_mul_assoc, mul_assoc,
+      ← pow_succ, mul_comm _ (mark f), Nat.cast_succ, add_smul ((k:ℝ)+1) 1, one_smul]
+
+def piece (f : Ar) (k : ℕ) : Ar := (k.factorial : ℝ)⁻¹ • (f^k)
+
+theorem mark_piece (f : Ar) (k : ℕ) :
+    mark (piece f (k+1)) = mark f * piece f k := by
+  have hx : (↑((k+1).factorial) : ℝ)⁻¹ * ((k:ℝ)+1) = (k.factorial : ℝ)⁻¹ := by
+    rw [Nat.factorial_succ, Nat.cast_mul, Nat.cast_succ, mul_inv_rev, mul_assoc,
+      inv_mul_cancel₀ (by positivity), mul_one]
+  rw [piece, mark_smul, mark_pow, smul_smul, hx, piece, mul_smul_comm]
+
+def series (f : Ar) : ℕ → Ar
+  | 0 => 1
+  | k+1 => series f k + piece f (k+1)
+
+theorem mark_series (f : Ar) (k : ℕ) :
+    mark (series f (k+1)) = mark f * series f k := by
+  induction k with
+  | zero =>
+    rw [series, series, mark_add, mark_one, zero_add, mark_piece]
+    simp [piece]
+  | succ k ih =>
+    rw [series, mark_add, ih, mark_piece, series, mul_add]
+
+end CapGate
+
+#print axioms CapGate.mark_at
+#print axioms CapGate.mark_add
+#print axioms CapGate.mark_smul
+#print axioms CapGate.mark_one
+#print axioms CapGate.mark_mul
+#print axioms CapGate.mark_pow
+#print axioms CapGate.mark_piece
+#print axioms CapGate.mark_series
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace CapGate
+
+open ArithmeticFunction
+open scoped ArithmeticFunction.vonMangoldt
+
+def primeLog (N : ℕ) : Ar :=
+  ⟨fun n => if n ≤ N then Λ n / Real.log n else 0, by simp⟩
+
+theorem marked_prime (N n : ℕ) :
+    mark (primeLog N) n = if n ≤ N then Λ n else 0 := by
+  rw [mark_at]
+  change Real.log (n:ℝ) * (if n ≤ N then Λ n / Real.log n else 0) = _
+  by_cases h : n ≤ N
+  · rw [if_pos h, if_pos h]
+    by_cases he : n = 0
+    · simp [he]
+    by_cases ho : n = 1
+    · simp [ho]
+    have hh : 1 < n := by omega
+    have hn : Real.log (n:ℝ) ≠ 0 := (Real.log_pos (by exact_mod_cast hh)).ne'
+    rw [mul_div_cancel₀ _ hn]
+  · rw [if_neg h, if_neg h, mul_zero]
+
+theorem prime_at_one (N : ℕ) : primeLog N 1 = 0 := by
+  simp [primeLog]
+
+theorem series_one (N k : ℕ) : series (primeLog N) k 1 = 1 := by
+  induction k with
+  | zero => simp [series]
+  | succ k ih =>
+    rw [series, add_apply, ih, piece, smul_map, pow_succ, mul_apply_one,
+      prime_at_one, mul_zero, smul_zero, add_zero]
+
+theorem recursion (N k n : ℕ) :
+    Real.log (n:ℝ) * series (primeLog N) (k+1) n =
+      ∑ d ∈ n.divisors, (if d ≤ N then Λ d else 0) * series (primeLog N) k (n/d) := by
+  rw [← mark_at, mark_series, mul_apply]
+  rw [Nat.sum_divisorsAntidiagonal
+    (fun i j => mark (primeLog N) i * series (primeLog N) k j)]
+  simp only [marked_prime]
+
+theorem interval (N k n : ℕ) : 0 ≤ series (primeLog N) k n ∧
+    series (primeLog N) k n ≤ 1 := by
+  induction k generalizing n with
+  | zero =>
+    rw [series, one_apply]
+    split <;> simp
+  | succ k ih =>
+    by_cases h : 1 < n
+    · have hp : 0 < Real.log (n:ℝ) := Real.log_pos (by exact_mod_cast h)
+      constructor
+      · apply (mul_le_mul_iff_right₀ hp).mp
+        rw [mul_zero, recursion]
+        apply sum_nonneg
+        intro d _
+        apply mul_nonneg _ (ih (n/d)).1
+        split
+        · exact vonMangoldt_nonneg
+        · exact le_rfl
+      · apply (mul_le_mul_iff_right₀ hp).mp
+        rw [mul_one, recursion, ← vonMangoldt_sum]
+        apply sum_le_sum
+        intro d _
+        split
+        · exact mul_le_of_le_one_right vonMangoldt_nonneg (ih (n/d)).2
+        · rw [zero_mul]
+          exact vonMangoldt_nonneg
+    · have hc : n = 0 ∨ n = 1 := by omega
+      rcases hc with rfl | rfl
+      · simp
+      · rw [series_one]
+        simp
+
+theorem initial_segment (N k n : ℕ) (hn : 0 < n) (ha : n ≤ N) (hb : n < 2^(k+1)) :
+    series (primeLog N) k n = 1 := by
+  induction k generalizing n with
+  | zero =>
+    norm_num at hb
+    have : n = 1 := by omega
+    rw [this, series_one]
+  | succ k ih =>
+    by_cases ho : n = 1
+    · rw [ho, series_one]
+    have hh : 1 < n := by omega
+    have hp : 0 < Real.log (n:ℝ) := Real.log_pos (by exact_mod_cast hh)
+    apply mul_left_cancel₀ hp.ne'
+    rw [mul_one, recursion, ← vonMangoldt_sum]
+    refine sum_congr rfl fun d hd => ?_
+    have hd' := Nat.divisor_le hd
+    have hd0 := Nat.pos_of_mem_divisors hd
+    rw [if_pos (hd'.trans ha)]
+    by_cases he : d = 1
+    · simp [he]
+    have hdn := Nat.div_pos hd' hd0
+    have divlt : n/d < 2^(k+1) := by
+      have hu := Nat.mul_le_mul_left (n/d) (show 2 ≤ d by omega)
+      have hl := Nat.div_mul_le_self n d
+      rw [pow_succ] at hb
+      omega
+    rw [ih (n/d) hdn ((Nat.div_le_self n d).trans ha) divlt, mul_one]
+
+end CapGate
+
+#print axioms CapGate.marked_prime
+#print axioms CapGate.prime_at_one
+#print axioms CapGate.series_one
+#print axioms CapGate.recursion
+#print axioms CapGate.interval
+#print axioms CapGate.initial_segment
 end RoundTwo
 end
