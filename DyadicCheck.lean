@@ -42,7 +42,7 @@ import Mathlib.Analysis.Complex.Harmonic.Analytic
 import Mathlib.Analysis.Complex.BorelCaratheodory
 import Mathlib.Analysis.MellinInversion
 import Mathlib.Analysis.Complex.CauchyIntegral
-import Mathlib.NumberTheory.ArithmeticFunction.Moebius
+import Mathlib.Analysis.Complex.Trigonometric
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -4156,330 +4156,71 @@ noncomputable section
 namespace RoundTwo
 open Finset
 
-namespace SawGate
+namespace HeatGate
 
-def cyc (f : ℕ → ℝ) (m : ℕ) := ∀ k, f (k + m) = f k
+theorem phase_mass {ι : Type*} (s : Finset ι) (p z : ι → ℝ) {M : ℝ}
+    (ha : HasSum (fun j => |p j|) M) (hz : HasSum (fun j => p j * z j) 0)
+    (hb : ∀ j, |z j| ≤ 1) (hc : ∀ j ∈ s, 1 / 2 ≤ z j)
+    (ht : 7 * M ≤ 8 * ∑ j ∈ s, |p j|) :
+    5 * M ≤ 24 * ∑ j ∈ s, max (-p j) 0 := by
+  have h := ha.add hz
+  have hp : ∀ j : ι, 0 ≤ |p j| + p j * z j := by
+    intro j
+    have hl : |p j * z j| ≤ |p j| := by
+      rw [abs_mul]
+      exact mul_le_of_le_one_right (abs_nonneg _) (hb j)
+    linarith [neg_le_abs (p j * z j)]
+  have hs : (∑ j ∈ s, (|p j| + p j * z j)) ≤ M := by
+    simpa only [h.tsum_eq, add_zero] using h.summable.sum_le_tsum s (fun i _ => hp i)
+  have haux : (∑ j ∈ s, (3 * |p j| - 3 * max (-p j) 0)) ≤
+      ∑ j ∈ s, 2 * (|p j| + p j * z j) := by
+    refine sum_le_sum fun j hj => ?_
+    rcases le_total 0 (p j) with hpos | hneg
+    · rw [abs_of_nonneg hpos, max_eq_right (neg_nonpos.mpr hpos)]
+      linarith [mul_le_mul_of_nonneg_left (hc j hj) hpos]
+    · rw [abs_of_nonpos hneg, max_eq_left (neg_nonneg.mpr hneg)]
+      linarith [hp j, abs_of_nonpos hneg]
+  rw [sum_sub_distrib, ← mul_sum, ← mul_sum, ← mul_sum] at haux
+  linarith
 
-theorem cyc_mul {f : ℕ → ℝ} {m : ℕ} (h : cyc f m) (d : ℕ) :
-    cyc f (m*d) := by
-  intro k
-  induction d with
-  | zero => simp
-  | succ d ih => rw [Nat.mul_succ, ← Nat.add_assoc, h _, ih]
+theorem phase_both {ι : Type*} (s : Finset ι) (p z : ι → ℝ) {M : ℝ}
+    (ha : HasSum (fun j => |p j|) M) (hz : HasSum (fun j => p j * z j) 0)
+    (hb : ∀ j, |z j| ≤ 1) (hc : ∀ j ∈ s, 1 / 2 ≤ z j)
+    (ht : 7 * M ≤ 8 * ∑ j ∈ s, |p j|) :
+    5 * M ≤ 24 * ∑ j ∈ s, max (-p j) 0 ∧
+    5 * M ≤ 24 * ∑ j ∈ s, max (p j) 0 := by
+  refine ⟨phase_mass s p z ha hz hb hc ht, ?_⟩
+  have hn : HasSum (fun j => -p j * z j) 0 := by
+    simpa only [neg_mul, neg_zero] using hz.neg
+  have hm : HasSum (fun j => |-p j|) M := by simpa only [abs_neg] using ha
+  have he : 7 * M ≤ 8 * ∑ j ∈ s, |-p j| := by simpa only [abs_neg] using ht
+  simpa only [neg_neg] using phase_mass s (fun j => -p j) z hm hn hb hc he
 
-theorem cyc_dvd {f : ℕ → ℝ} {m n : ℕ} (h : cyc f m) (hd : m ∣ n) :
-    cyc f n := by
-  obtain ⟨d,rfl⟩ := hd
-  exact cyc_mul h d
+theorem phase_signs {ι : Type*} (s : Finset ι) (p t : ι → ℝ) {M : ℝ}
+    (hM : 0 < M) (ha : HasSum (fun j => |p j|) M)
+    (hz : HasSum (fun j => (p j : ℂ) * Complex.exp ((t j : ℂ) * Complex.I)) 0)
+    (hc : ∀ j ∈ s, 1 / 2 ≤ Real.cos (t j))
+    (ht : 7 * M ≤ 8 * ∑ j ∈ s, |p j|) :
+    (∃ j ∈ s, p j < 0) ∧ (∃ j ∈ s, 0 < p j) := by
+  have hr : HasSum (fun j => p j * Real.cos (t j)) 0 := by
+    simpa only [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero, Complex.exp_ofReal_mul_I_re, Complex.zero_re] using
+      Complex.hasSum_re hz
+  obtain ⟨hn,hp⟩ := phase_both s p (fun i => Real.cos (t i)) ha hr
+    (fun i => Real.abs_cos_le_one _) hc ht
+  constructor
+  · by_contra! hh
+    have he : (∑ j ∈ s, max (-p j) 0) = 0 :=
+      sum_eq_zero fun j hj => max_eq_right (neg_nonpos.mpr (hh j hj))
+    linarith
+  · by_contra! hh
+    have he : (∑ j ∈ s, max (p j) 0) = 0 :=
+      sum_eq_zero fun j hj => max_eq_right (hh j hj)
+    linarith
 
-theorem cyc_gcd {f : ℕ → ℝ} {m n : ℕ} (hm : cyc f m) (hn : cyc f n) :
-    cyc f (m.gcd n) := by
-  induction m, n using Nat.gcd.induction with
-  | H0 n => rwa [Nat.gcd_zero_left]
-  | H1 m n _ ih =>
-    rw [Nat.gcd_rec]
-    refine ih ?_ hm
-    intro k
-    rw [← cyc_mul hm (n/m) (k + n%m), Nat.add_assoc, Nat.mod_add_div, hn k]
+end HeatGate
 
-theorem cycleSum {f : ℕ → ℝ} {N : ℕ} (h : cyc f N) (t : ℕ) :
-    (∑ j ∈ range N, f (j+t)) = ∑ j ∈ range N, f j := by
-  induction t with
-  | zero => simp
-  | succ t ih =>
-    have H := sum_range_sub (fun k => f (k+t)) N
-    rw [sum_sub_distrib,Nat.add_comm N t,h t,zero_add,sub_self,sub_eq_zero] at H
-    conv_lhs => arg 2; ext k; rw [← Nat.add_assoc, Nat.add_right_comm]
-    exact H.trans ih
-
-end SawGate
-
-#print axioms SawGate.cyc_mul
-#print axioms SawGate.cyc_dvd
-#print axioms SawGate.cyc_gcd
-#print axioms SawGate.cycleSum
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset
-
-namespace SawGate
-
-def tooth (m j : ℕ) : ℝ := (m:ℝ) - 1 - 2*(↑(j%m) : ℝ)
-
-theorem tooth_cyc (m : ℕ) : cyc (tooth m) m := by
-  intro k
-  simp [tooth]
-
-theorem line (u v : ℝ) (b : ℕ) :
-    ∑ i ∈ range b, (u - 2*v*(i:ℝ)) = b*(u - v*((b:ℝ)-1)) := by
-  induction b with
-  | zero => simp
-  | succ b ih => rw [sum_range_succ,ih,Nat.cast_succ]; ring
-
-theorem line_sq (u : ℝ) (b : ℕ) :
-    ∑ i ∈ range b, (u - 2*(i:ℝ))^2 =
-      b*(u^2-2*u*((b:ℝ)-1)+2*((b:ℝ)-1)*(2*(b:ℝ)-1)/3) := by
-  induction b with
-  | zero => simp
-  | succ b ih => rw [sum_range_succ,ih,Nat.cast_succ]; ring
-
-theorem block_sq (b : ℕ) :
-    ∑ i ∈ range b, tooth b i ^ 2 = b*((b:ℝ)^2-1)/3 := by
-  calc
-    _ = ∑ i ∈ range b, ((b:ℝ)-1-2*(i:ℝ))^2 := by
-      refine sum_congr rfl fun i hi => ?_
-      rw [tooth,Nat.mod_eq_of_lt (mem_range.mp hi)]
-    _ = _ := by rw [line_sq]; ring
-
-theorem repetitions {f : ℕ → ℝ} {m : ℕ} (h : cyc f m) (d : ℕ) :
-    (∑ j ∈ range (m*d), f j) = d*(∑ j ∈ range m, f j) := by
-  induction d with
-  | zero => simp
-  | succ d ih =>
-    rw [Nat.mul_succ,sum_range_add,ih,Nat.cast_succ,add_mul,one_mul]
-    congr 1
-    refine sum_congr rfl fun j _ => ?_
-    rw [Nat.add_comm,cyc_mul h d j]
-
-end SawGate
-
-#print axioms SawGate.tooth_cyc
-#print axioms SawGate.line
-#print axioms SawGate.line_sq
-#print axioms SawGate.block_sq
-#print axioms SawGate.repetitions
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset
-
-namespace SawGate
-
-theorem orbit {g : ℕ} (hg : 0 < g) (b j : ℕ) :
-    ∑ k ∈ range b, tooth (g*b) (j + g*k) = (b:ℝ) * tooth g j := by
-  let f := fun k => tooth (g*b) (j%g + g*k)
-  have hf : cyc f b := by
-    intro k
-    unfold f
-    rw [Nat.mul_add, ← Nat.add_assoc, tooth_cyc (g*b) _]
-  have hx : ∑ k ∈ range b, tooth (g*b) (j + g*k) = ∑ k ∈ range b, f k := by
-    rw [← cycleSum hf (j/g)]
-    refine sum_congr rfl fun k _ => ?_
-    dsimp [f]
-    rw [Nat.mul_add,Nat.add_comm (g*k),← Nat.add_assoc,Nat.mod_add_div]
-  rw [hx]
-  calc
-    _ = ∑ k ∈ range b, (((↑(g*b):ℝ) - 1 - 2*(↑(j%g):ℝ)) - 2*g*(k:ℝ)) := by
-      refine sum_congr rfl fun k hk => ?_
-      have h : j%g + g*k < g*b := by
-        have ht := Nat.mul_le_mul_left g (Nat.succ_le_of_lt (mem_range.mp hk))
-        rw [Nat.mul_succ] at ht
-        have hz := Nat.mod_lt j hg
-        omega
-      dsimp [f,tooth]
-      rw [Nat.mod_eq_of_lt h,Nat.cast_add,Nat.cast_mul g k]
-      ring
-    _ = _ := by rw [line,tooth,Nat.cast_mul]; ring
-
-def corr (N m n k : ℕ) : ℝ :=
-  ∑ j ∈ range N, tooth m j * tooth n (j+k)
-
-theorem corr_cyc {N m n : ℕ} (hm : m ∣ N) (hn : n ∣ N) :
-    cyc (corr N m n) (m.gcd n) := by
-  apply cyc_gcd
-  · intro k
-    have h : cyc (fun j => tooth m j * tooth n (j+k)) N := by
-      intro j
-      dsimp only
-      rw [cyc_dvd (tooth_cyc m) hm j,Nat.add_right_comm j N k,
-        cyc_dvd (tooth_cyc n) hn (j+k)]
-    unfold corr
-    rw [← cycleSum h m]
-    refine sum_congr rfl fun j _ => ?_
-    rw [tooth_cyc m j, Nat.add_right_comm j m k,Nat.add_assoc]
-  · intro k
-    unfold corr
-    refine sum_congr rfl fun j _ => ?_
-    rw [← Nat.add_assoc, tooth_cyc n _]
-
-end SawGate
-
-#print axioms SawGate.orbit
-#print axioms SawGate.corr_cyc
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset
-
-namespace SawGate
-
-theorem reduce_second {N m n : ℕ} (hm : m ∣ N) (hn : n ∣ N) (hn' : 0 < n) :
-    (∑ j ∈ range N, tooth m j * tooth n j) =
-      ∑ j ∈ range N, tooth m j * tooth (m.gcd n) j := by
-  let g := m.gcd n
-  let b := n/g
-  have hg : 0 < g := Nat.gcd_pos_of_pos_right m hn'
-  have hb : g*b = n := Nat.mul_div_cancel' (Nat.gcd_dvd_right m n)
-  have hp : 0 < b := Nat.div_gcd_pos_of_pos_right m hn'
-  apply mul_left_cancel₀ (show (b:ℝ) ≠ 0 from by positivity)
-  calc
-    _ = ∑ k ∈ range b, corr N m n (g*k) := by
-      have h : ∀ k : ℕ, corr N m n (g*k) = corr N m n 0 := by
-        intro k
-        simpa only [zero_add] using cyc_mul (corr_cyc hm hn) k 0
-      simp only [h, sum_const, card_range, nsmul_eq_mul]
-      simp only [corr, add_zero]
-    _ = _ := by
-      unfold corr
-      rw [sum_comm, mul_sum]
-      refine sum_congr rfl fun j _ => ?_
-      rw [← mul_sum]
-      have he := orbit hg b j
-      rw [hb] at he
-      rw [he]
-      change tooth m j * ((b:ℝ)*tooth g j) = b*(tooth m j * tooth g j)
-      ring
-
-theorem total_sq {N m : ℕ} (hm : m ∣ N) :
-    (∑ j ∈ range N, tooth m j ^ 2) = (N:ℝ)*((m:ℝ)^2-1)/3 := by
-  obtain ⟨d,rfl⟩ := hm
-  have h : cyc (fun k => tooth m k ^ 2) m := by
-    intro k
-    dsimp only
-    rw [tooth_cyc m k]
-  rw [repetitions h, block_sq, Nat.cast_mul]
-  ring
-
-theorem covariance {N m n : ℕ} (hm : m ∣ N) (hn : n ∣ N) (hm' : 0 < m) (hn' : 0 < n) :
-    (∑ j ∈ range N, tooth m j * tooth n j) =
-      (N:ℝ)*((↑(m.gcd n):ℝ)^2-1)/3 := by
-  have hd := Nat.gcd_dvd_left m n
-  have hg := dvd_trans hd hm
-  rw [reduce_second hm hn hn']
-  calc
-    _ = ∑ j ∈ range N, tooth (m.gcd n) j * tooth m j :=
-      sum_congr rfl fun _ _ => mul_comm _ _
-    _ = _ := by
-      rw [reduce_second hg hm hm', Nat.gcd_eq_left_iff_dvd.mpr hd]
-      simp only [← sq, total_sq hg]
-
-end SawGate
-
-#print axioms SawGate.reduce_second
-#print axioms SawGate.total_sq
-#print axioms SawGate.covariance
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset
-
-namespace SawGate
-
-theorem quadratic {N : ℕ} {S : Finset ℕ} (hd : ∀ m ∈ S, m ∣ N) (hp : ∀ m ∈ S, 0 < m)
-    (f : ℕ → ℝ) :
-    (∑ k ∈ range N, (∑ m ∈ S, f m * tooth m k)^2) =
-      (N:ℝ)/3 * ∑ m ∈ S, ∑ n ∈ S, f m * f n * ((↑(m.gcd n):ℝ)^2 - 1) := by
-  simp only [sq, sum_mul, mul_sum]
-  rw [sum_comm (s := range N)]
-  refine sum_congr rfl fun m hm => ?_
-  rw [sum_comm (s := range N)]
-  refine sum_congr rfl fun n hn => ?_
-  calc
-    _ = f m*f n*∑ k ∈ range N, tooth m k * tooth n k := by
-      rw [mul_sum]
-      exact sum_congr rfl fun _ _ => by ring
-    _ = _ := by rw [covariance (hd m hm) (hd n hn) (hp m hm) (hp n hn)]; ring
-
-#check quadratic
-
-end SawGate
-
-#print axioms SawGate.quadratic
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset
-
-namespace SawGate
-
-open ArithmeticFunction
-open scoped ArithmeticFunction.Moebius ArithmeticFunction.zeta
-
-def baseJ : ArithmeticFunction ℝ :=
-  ⟨fun n => if n = 0 then 0 else (n:ℝ)^2-1, by simp⟩
-
-def reducedJ : ArithmeticFunction ℝ := baseJ * (μ : ArithmeticFunction ℝ)
-
-theorem reducedJ_one : reducedJ 1 = 0 := by
-  have h : baseJ 1 = 0 := by
-    change (if (1:ℕ) = 0 then (0:ℝ) else (↑(1:ℕ):ℝ)^2-1) = 0
-    norm_num
-  rw [reducedJ, mul_apply_one,h,zero_mul]
-
-theorem sum_reducedJ {m : ℕ} (h : 0 < m) :
-    (∑ d ∈ m.divisors, reducedJ d) = (m:ℝ)^2-1 := by
-  rw [← coe_mul_zeta_apply, reducedJ, mul_assoc, coe_moebius_mul_coe_zeta, mul_one]
-  change (if m = 0 then (0:ℝ) else (m:ℝ)^2-1) = _
-  rw [if_neg h.ne']
-
-theorem common_filter {m n K : ℕ} (hm : 0 < m) (hk : m ≤ K) :
-    ((Icc 1 K).filter fun d => d ∣ m ∧ d ∣ n) = (m.gcd n).divisors := by
-  have hg := Nat.gcd_pos_of_pos_left n hm
-  ext d
-  rw [mem_filter,mem_Icc,Nat.mem_divisors,Nat.dvd_gcd_iff]
-  exact ⟨fun h => ⟨h.2,hg.ne'⟩,fun h =>
-    ⟨⟨Nat.pos_of_dvd_of_pos h.1.1 hm, (Nat.le_of_dvd hm h.1.1).trans hk⟩,h.1⟩⟩
-
-end SawGate
-
-#print axioms SawGate.reducedJ_one
-#print axioms SawGate.sum_reducedJ
-#print axioms SawGate.common_filter
-end RoundTwo
-end
-
-noncomputable section
-namespace RoundTwo
-open Finset
-
-namespace SawGate
-
-theorem jordan_square {N K : ℕ} {S : Finset ℕ} (hd : ∀ m ∈ S, m ∣ N)
-    (hp : ∀ m ∈ S, 0 < m) (hk : ∀ m ∈ S, m ≤ K) (f : ℕ → ℝ) :
-    (∑ k ∈ range N, (∑ m ∈ S, f m * tooth m k)^2) =
-      (N:ℝ)/3 * ∑ d ∈ Icc 1 K, reducedJ d * (∑ m ∈ S, if d ∣ m then f m else 0)^2 := by
-  rw [quadratic hd hp]
-  congr 1
-  conv_rhs => simp only [sq, sum_mul, mul_sum]
-  rw [sum_comm (s := Icc 1 K)]
-  refine sum_congr rfl fun m hm => ?_
-  rw [sum_comm (s := Icc 1 K)]
-  refine sum_congr rfl fun n _ => ?_
-  rw [← sum_reducedJ (Nat.gcd_pos_of_pos_left n (hp m hm)),
-    ← common_filter (n := n) (hp m hm) (hk m hm), sum_filter, mul_sum]
-  refine sum_congr rfl fun d _ => ?_
-  by_cases ha : d ∣ m
-  · by_cases hb : d ∣ n
-    · simp only [ha,hb,if_true,true_and]
-      ring
-    · simp [ha,hb]
-  · simp [ha]
-
-#check jordan_square
-
-end SawGate
-
-#print axioms SawGate.jordan_square
+#print axioms HeatGate.phase_mass
+#print axioms HeatGate.phase_both
+#print axioms HeatGate.phase_signs
 end RoundTwo
 end
