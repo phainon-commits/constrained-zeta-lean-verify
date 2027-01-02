@@ -63,6 +63,7 @@ import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
 import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.Analysis.Normed.Ring.InfiniteSum
 import Mathlib.NumberTheory.Chebyshev
+import Mathlib.RingTheory.Coprime.Lemmas
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -16764,5 +16765,379 @@ end LatchGate
 #print axioms LatchGate.right_iff_soft
 #print axioms LatchGate.W_iff_soft
 #print axioms LatchGate.RH_iff_soft
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate TwinGate LatchGate
+open scoped Topology
+
+namespace KeelGate
+
+def roof (N : ℕ) := (Icc 1 N).lcm fun d => d^(N-d)
+def floorProd (N : ℕ) := ∏ i ∈ range N, primorial i
+
+theorem roof_pos (N : ℕ) : 0 < roof N := by
+  apply Nat.pos_of_ne_zero
+  rw [roof,lcm_ne_zero_iff]
+  exact fun _ h => pow_ne_zero _ (Nat.ne_of_gt (mem_Icc.mp h).1)
+
+theorem floor_pos (N : ℕ) : 0 < floorProd N :=
+  prod_pos fun _ _ => primorial_pos _
+
+theorem roof_upper (N : ℕ) : roof N ∣ stack N := by
+  apply Finset.lcm_dvd
+  intro d hd
+  obtain ⟨hd1,hd2⟩ := mem_Icc.mp hd
+  have hf : ∏ _i ∈ Ico d N, d = d^(N-d) := by rw [prod_const,Nat.card_Ico]
+  rw [← hf]
+  refine dvd_trans (b := ∏ i ∈ Ico d N, Nat.lcmUpto i) ?_ ?_
+  · refine prod_dvd_prod_of_dvd _ _ fun i hi => ?_
+    exact Finset.dvd_lcm (f := id) (mem_Icc.mpr ⟨hd1,(mem_Ico.mp hi).1⟩)
+  · exact prod_dvd_prod_of_subset _ _ _ fun i hi => mem_range.mpr (mem_Ico.mp hi).2
+
+end KeelGate
+
+#print axioms KeelGate.roof_pos
+#print axioms KeelGate.floor_pos
+#print axioms KeelGate.roof_upper
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate TwinGate LatchGate
+open scoped Topology
+
+namespace KeelGate
+
+def pool (N : ℕ) := (range (N+1)).filter Nat.Prime
+
+theorem pool_row {i N : ℕ} (hi : i < N) :
+    primorial i = ∏ p ∈ pool N, if p ≤ i then p else 1 := by
+  have h : (pool N).filter (fun p => p ≤ i) = pool i := by
+    ext p
+    simp only [pool,mem_filter,mem_range]
+    constructor
+    · rintro ⟨⟨_,hp⟩,hpi⟩
+      exact ⟨by omega,hp⟩
+    · rintro ⟨hpi,hp⟩
+      exact ⟨⟨by omega,hp⟩,by omega⟩
+  rw [← prod_filter,h]
+  rfl
+
+theorem floor_eq (N : ℕ) : floorProd N = ∏ p ∈ pool N, p^(N-p) := by
+  trans ∏ i ∈ range N, ∏ p ∈ pool N, if p ≤ i then p else 1
+  · exact prod_congr rfl fun _ hi => pool_row (mem_range.mp hi)
+  rw [prod_comm]
+  refine prod_congr rfl fun p _ => ?_
+  have he : (range N).filter (fun i => p ≤ i) = Ico p N := by
+    ext i
+    rw [mem_filter,mem_range,mem_Ico,and_comm]
+  rw [← prod_filter,he,prod_const,Nat.card_Ico]
+
+theorem roof_lower (N : ℕ) : floorProd N ∣ roof N := by
+  rw [floor_eq]
+  apply Finset.prod_dvd_of_isRelPrime
+  · intro p hp q hq hne
+    exact Nat.coprime_iff_isRelPrime.mp
+      (Nat.coprime_pow_primes _ _ (mem_filter.mp hp).2 (mem_filter.mp hq).2 hne)
+  · intro p hp
+    obtain ⟨hu,hp'⟩ := mem_filter.mp hp
+    exact Finset.dvd_lcm (f := fun d => d^(N-d))
+      (mem_Icc.mpr ⟨hp'.pos,Nat.le_of_lt_succ (mem_range.mp hu)⟩)
+
+end KeelGate
+
+#print axioms KeelGate.pool_row
+#print axioms KeelGate.floor_eq
+#print axioms KeelGate.roof_lower
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate TwinGate LatchGate
+open scoped Topology
+
+namespace KeelGate
+
+theorem roof_top (N : ℕ) : Real.log (roof N) ≤ bill N := by
+  rw [← stack_log]
+  exact Real.log_le_log (Nat.cast_pos.mpr (roof_pos _))
+    (Nat.cast_le.mpr (Nat.le_of_dvd (stack_pos N) (roof_upper N)))
+
+theorem floor_log (n : ℕ) : Real.log (primorial n) = Chebyshev.theta n := by
+  rw [Chebyshev.theta_eq_log_primorial,Nat.floor_natCast]
+
+theorem gross_cost :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℕ,
+      bill N - Real.log (floorProd N) ≤ C*N*(N:ℝ)^(1/2:ℝ) := by
+  obtain ⟨C,hC⟩ := Chebyshev.psi_sub_theta_le_mul_sqrt
+  refine ⟨|C|,abs_nonneg _,fun N => ?_⟩
+  rw [← stack_log,stack,floorProd,Nat.cast_prod,Nat.cast_prod,Real.log_prod
+    (fun i _ => (Nat.cast_pos.mpr (Nat.lcmUpto_pos i) : (0:ℝ)<Nat.lcmUpto i).ne'),
+    Real.log_prod (fun i _ => (Nat.cast_pos.mpr (primorial_pos i) : (0:ℝ)<primorial i).ne'),
+    ← sum_sub_distrib]
+  calc
+    _ ≤ ∑ _i ∈ range N, |C| * Real.sqrt N := by
+      refine sum_le_sum fun i hi => ?_
+      rw [← Chebyshev.psi_eq_log_lcmUpto,floor_log]
+      exact (hC i).trans (mul_le_mul (le_abs_self C)
+        (Real.sqrt_le_sqrt (Nat.cast_le.mpr (mem_range.mp hi).le))
+        (Real.sqrt_nonneg _) (abs_nonneg _))
+    _ = _ := by rw [sum_const,card_range,nsmul_eq_mul,Real.sqrt_eq_rpow]; ring
+
+theorem roof_cost :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℕ,
+      bill N - Real.log (roof N) ≤ C*N*(N:ℝ)^(1/2:ℝ) := by
+  obtain ⟨C,hC,h⟩ := gross_cost
+  refine ⟨C,hC,fun N => ?_⟩
+  have hd : Real.log (floorProd N) ≤ Real.log (roof N) :=
+    Real.log_le_log (Nat.cast_pos.mpr (floor_pos _))
+      (Nat.cast_le.mpr (Nat.le_of_dvd (roof_pos N) (roof_lower N)))
+  linarith [h N]
+
+end KeelGate
+
+#print axioms KeelGate.roof_top
+#print axioms KeelGate.floor_log
+#print axioms KeelGate.gross_cost
+#print axioms KeelGate.roof_cost
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate TwinGate LatchGate
+open scoped Topology
+
+namespace KeelGate
+
+def height (n : ℕ) := Real.log (roof n)/(n:ℝ)^2
+def Rise : Prop :=
+  ∀ᶠ n : ℕ in atTop, ∃ m : ℕ, n < m ∧ roof n ^ (m^2) ≤ roof m ^ (n^2)
+def Triple : Prop :=
+  ∀ᶠ n : ℕ in atTop, roof n ^ 9 ≤ roof (3*n)
+
+theorem height_limit : Tendsto height atTop (𝓝 (1/2)) := by
+  obtain ⟨C,_,h⟩ := roof_cost
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le'
+    (level_limit (by norm_num : (1/2:ℝ) < 1) C) bill_limit ?_ ?_
+  · filter_upwards [eventually_gt_atTop (0:ℕ)] with n hn
+    have hn' : 0 < (n:ℝ) := Nat.cast_pos.mpr hn
+    unfold height level
+    field_simp
+    linarith [h n]
+  · exact Eventually.of_forall fun n =>
+      div_le_div_of_nonneg_right (roof_top n) (sq_nonneg _)
+
+theorem compare_height {n m : ℕ} (hn : 0 < n) (hm : 0 < m) :
+    roof n ^ (m^2) ≤ roof m ^ (n^2) ↔ height n ≤ height m := by
+  have hn' : 0 < (n:ℝ) := Nat.cast_pos.mpr hn
+  have hm' : 0 < (m:ℝ) := Nat.cast_pos.mpr hm
+  have hp : 0 < (roof n:ℝ) := Nat.cast_pos.mpr (roof_pos n)
+  have hq : 0 < (roof m:ℝ) := Nat.cast_pos.mpr (roof_pos m)
+  rw [← Nat.cast_le (α := ℝ),Nat.cast_pow,Nat.cast_pow,
+    ← Real.log_le_log_iff (by positivity) (by positivity),Real.log_pow,Real.log_pow,
+    Nat.cast_pow,Nat.cast_pow,height,height,div_le_div_iff₀ (by positivity) (by positivity)]
+  rw [mul_comm ((m:ℝ)^2),mul_comm ((n:ℝ)^2)]
+
+theorem rise_of_triple (h : Triple) : Rise := by
+  filter_upwards [h,eventually_gt_atTop 0] with n hn hp
+  refine ⟨3*n,by omega,?_⟩
+  rw [mul_pow,show (3:ℕ)^2=9 by norm_num,pow_mul]
+  exact Nat.pow_le_pow_left hn _
+
+end KeelGate
+
+#print axioms KeelGate.height_limit
+#print axioms KeelGate.compare_height
+#print axioms KeelGate.rise_of_triple
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate TwinGate LatchGate
+open scoped Topology
+
+namespace KeelGate
+
+theorem low_of_rise (h : Rise) :
+    ∀ᶠ n : ℕ in atTop, Real.log (roof n) ≤ (n:ℝ)^2/2 := by
+  have hi : ∀ᶠ n : ℕ in atTop, ∃ m, n < m ∧ height n ≤ height m := by
+    filter_upwards [h,eventually_gt_atTop 0] with n hn hp
+    obtain ⟨m,hm,he⟩ := hn
+    exact ⟨m,hm,(compare_height hp (hp.trans hm)).mp he⟩
+  filter_upwards [no_last_peak height height_limit hi,eventually_gt_atTop 0] with n hn hp
+  have hp' : (0:ℝ) < n := Nat.cast_pos.mpr hp
+  rw [height,div_le_iff₀ (by positivity)] at hn
+  linarith
+
+theorem bills_of_rise (h : Rise) : Bills (1/2) := by
+  obtain ⟨L,hL⟩ := eventually_atTop.mp (low_of_rise h)
+  let K : ℝ := ∑ n ∈ range L, |bill n|
+  have hk : 0 ≤ K := sum_nonneg fun n _ => abs_nonneg _
+  obtain ⟨J,hj,hcost⟩ := roof_cost
+  intro b hb _
+  refine ⟨K+J,by positivity,?_⟩
+  intro n hn
+  have hp : (1:ℝ) ≤ n := by exact_mod_cast (show 1 ≤ n by omega)
+  have hr := Real.one_le_rpow hp (by linarith : 0 ≤ b)
+  rw [add_mul,add_mul]
+  rcases lt_or_ge n L with hl|hl
+  · have hh : |bill n| ≤ K :=
+      single_le_sum (f := fun i => |bill i|) (fun i _ => abs_nonneg _) (mem_range.mpr hl)
+    have h0 := (le_abs_self _).trans hh
+    have h1 := le_mul_of_one_le_right hk hp
+    have h2 := le_mul_of_one_le_right (by positivity : 0 ≤ K*(n:ℝ)) hr
+    linarith [sq_nonneg (n:ℝ),show 0 ≤ J*n*(n:ℝ)^b by positivity]
+  · have h1 : bill n - Real.log (roof n) ≤ J * n * (n:ℝ)^b :=
+      (hcost n).trans (mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow_of_exponent_le hp hb.le) (by positivity))
+    linarith [hL n hl,show 0 ≤ K*n*(n:ℝ)^b by positivity]
+
+theorem RH_of_rise (h : Rise) : RiemannHypothesis := RH_of_bill (bills_of_rise h)
+theorem W_of_rise (h : Rise) : W := W_of_RH (RH_of_rise h)
+theorem RH_of_triple (h : Triple) : RiemannHypothesis := RH_of_rise (rise_of_triple h)
+theorem W_of_triple (h : Triple) : W := W_of_rise (rise_of_triple h)
+
+#check Triple
+#check RH_of_triple
+#check W_of_triple
+
+end KeelGate
+
+#print axioms KeelGate.low_of_rise
+#print axioms KeelGate.bills_of_rise
+#print axioms KeelGate.RH_of_rise
+#print axioms KeelGate.W_of_rise
+#print axioms KeelGate.RH_of_triple
+#print axioms KeelGate.W_of_triple
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate TwinGate LatchGate
+open scoped Topology
+
+namespace KeelGate
+
+def gap (n : ℕ) := 4*Real.log (roof n) - Real.log (roof (2*n))
+
+theorem gap_iff (n k : ℕ) :
+    roof n ^ 4 ≤ roof (2*n) * 2^k ↔ gap n ≤ k * Real.log 2 := by
+  have ha : 0 < (roof n:ℝ) := Nat.cast_pos.mpr (roof_pos _)
+  have hb : 0 < (roof (2*n):ℝ) := Nat.cast_pos.mpr (roof_pos _)
+  rw [← Nat.cast_le (α := ℝ),Nat.cast_pow,Nat.cast_mul,Nat.cast_pow,Nat.cast_ofNat,
+    ← Real.log_le_log_iff (by positivity) (by positivity),Real.log_pow,
+    Real.log_mul hb.ne' (by positivity),Real.log_pow,gap]
+  push_cast
+  constructor <;> intro h <;> linarith
+
+def Slack (u : ℝ) : Prop :=
+  ∀ b : ℝ, u < b → b < 1 → ∀ᶠ n : ℕ in atTop,
+    roof n ^ 4 ≤ roof (2*n) * 2^⌈(n:ℝ)*(n:ℝ)^b⌉₊
+
+def GapsBound (u : ℝ) : Prop :=
+  ∀ b : ℝ, u < b → b < 1 → ∃ C : ℝ, 0 ≤ C ∧
+    ∀ᶠ n : ℕ in atTop, gap n ≤ C*n*(n:ℝ)^b
+
+
+theorem gaps_of_slack {u : ℝ} (hu : 1/2 ≤ u) (hp : Slack u) : GapsBound u := by
+  intro b hb hb'
+  have hl := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  refine ⟨2*Real.log 2,by positivity,?_⟩
+  filter_upwards [hp b hb hb',eventually_ge_atTop 1] with n hn hn'
+  refine ((gap_iff _ _).mp hn).trans ?_
+  have h1 : (1:ℝ) ≤ n := by exact_mod_cast hn'
+  have h2 := one_le_mul_of_one_le_of_one_le h1 (Real.one_le_rpow h1 (by linarith : 0 ≤ b))
+  have h3 := Nat.ceil_lt_add_one (by positivity : 0 ≤ (n:ℝ)*(n:ℝ)^b)
+  refine (mul_le_mul_of_nonneg_right (h3.le.trans (by linarith : (n:ℝ)*(n:ℝ)^b+1 ≤
+    2*((n:ℝ)*(n:ℝ)^b))) hl.le).trans_eq (by ring)
+
+theorem slack_of_gaps {u : ℝ} (hp : GapsBound u) : Slack u := by
+  intro b hb hb'
+  obtain ⟨a,ha,ha'⟩ := exists_between hb
+  obtain ⟨C,_,he⟩ := hp a ha (ha'.trans hb')
+  have hl := Real.log_pos (by norm_num : (1:ℝ) < 2)
+  have ht := (tendsto_rpow_atTop (sub_pos.mpr ha')).comp (tendsto_natCast_atTop_atTop (R := ℝ))
+  filter_upwards [he,ht.eventually (eventually_ge_atTop (C/Real.log 2)),
+    eventually_gt_atTop (0:ℕ)] with n hn hc hn'
+  have h0 : (0:ℝ) < n := Nat.cast_pos.mpr hn'
+  have h1 : C ≤ (n:ℝ)^(b-a)*Real.log 2 := (div_le_iff₀ hl).mp hc
+  rw [gap_iff]
+  calc
+    _ ≤ C*n*(n:ℝ)^a := hn
+    _ ≤ ((n:ℝ)^(b-a)*Real.log 2)*n*(n:ℝ)^a := by gcongr
+    _ = (n:ℝ)*(n:ℝ)^b * Real.log 2 := by rw [Real.rpow_sub h0]; field_simp
+    _ ≤ _ := mul_le_mul_of_nonneg_right (Nat.le_ceil _) hl.le
+
+end KeelGate
+
+#print axioms KeelGate.gap_iff
+#print axioms KeelGate.gaps_of_slack
+#print axioms KeelGate.slack_of_gaps
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Filter Finset ArithmeticFunction PrimeGate PsiGate TwinGate LatchGate
+open scoped Topology
+
+namespace KeelGate
+
+theorem gaps_iff_costs {u : ℝ} (hu : 1/2 ≤ u) : GapsBound u ↔ Costs u := by
+  obtain ⟨D,hD,hd⟩ := roof_cost
+  constructor
+  · intro h b hb hb'
+    obtain ⟨C,hC,hk⟩ := h b hb hb'
+    refine ⟨C+4*D,by positivity,?_⟩
+    filter_upwards [hk,eventually_ge_atTop 1] with n hn hn'
+    have h1 : (1:ℝ) ≤ n := by exact_mod_cast hn'
+    have he := (hd n).trans (mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow_of_exponent_le h1 (hu.trans hb.le)) (by positivity))
+    unfold gap at hn
+    unfold drop
+    linarith [roof_top (2*n)]
+  · intro h b hb hb'
+    obtain ⟨C,hC,hk⟩ := h b hb hb'
+    refine ⟨C+2*D*(2:ℝ)^(1/2:ℝ),by positivity,?_⟩
+    filter_upwards [hk,eventually_ge_atTop 1] with n hn hn'
+    have h1 : (1:ℝ) ≤ n := by exact_mod_cast hn'
+    have he := hd (2*n)
+    rw [Nat.cast_mul,Nat.cast_ofNat,Real.mul_rpow (by norm_num)
+      (by positivity : (0:ℝ) ≤ n)] at he
+    have h2 : D*(2*(n:ℝ))*((2:ℝ)^(1/2:ℝ)*(n:ℝ)^(1/2:ℝ)) ≤
+        D*(2*(n:ℝ))*((2:ℝ)^(1/2:ℝ)*(n:ℝ)^b) :=
+      mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow_of_exponent_le h1 (hu.trans hb.le)) (by positivity))
+          (by positivity)
+    unfold drop at hn
+    unfold gap
+    linarith [roof_top n,he.trans h2]
+
+theorem soft_iff_slack {u : ℝ} (hu : 1/2 ≤ u) : Soft u ↔ Slack u :=
+  ⟨fun h => slack_of_gaps ((gaps_iff_costs hu).mpr (costs_of_soft hu h)),
+    fun h => soft_of_costs ((gaps_iff_costs hu).mp (gaps_of_slack hu h))⟩
+
+theorem W_iff_slack : W ↔ Slack (1/2) := W_iff_soft.trans (soft_iff_slack le_rfl)
+theorem RH_iff_slack : RiemannHypothesis ↔ Slack (1/2) :=
+  RH_iff_soft.trans (soft_iff_slack le_rfl)
+
+#check Slack
+#check W_iff_slack
+#check RH_iff_slack
+
+end KeelGate
+
+#print axioms KeelGate.gaps_iff_costs
+#print axioms KeelGate.soft_iff_slack
+#print axioms KeelGate.W_iff_slack
+#print axioms KeelGate.RH_iff_slack
 end RoundTwo
 end
