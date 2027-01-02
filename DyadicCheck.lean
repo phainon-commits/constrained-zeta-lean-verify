@@ -4294,11 +4294,13 @@ theorem corr_cyc {N m n : ℕ} (hm : m ∣ N) (hn : n ∣ N) :
   · intro k
     have h : cyc (fun j => tooth m j * tooth n (j+k)) N := by
       intro j
+      dsimp only
       rw [cyc_dvd (tooth_cyc m) hm j,Nat.add_right_comm j N k,
         cyc_dvd (tooth_cyc n) hn (j+k)]
     unfold corr
     rw [← cycleSum h m]
     refine sum_congr rfl fun j _ => ?_
+    change tooth m j * tooth n (j+(k+m)) = tooth m (j+m) * tooth n (j+m+k)
     rw [tooth_cyc m j, Nat.add_right_comm j m k,Nat.add_assoc]
   · intro k
     unfold corr
@@ -4332,7 +4334,8 @@ theorem reduce_second {N m n : ℕ} (hm : m ∣ N) (hn : n ∣ N) (hn' : 0 < n) 
       have h : ∀ k : ℕ, corr N m n (g*k) = corr N m n 0 := by
         intro k
         simpa only [zero_add] using cyc_mul (corr_cyc hm hn) k 0
-      simp only [h, sum_const, card_range, nsmul_eq_mul, corr, add_zero]
+      simp only [h, sum_const, card_range, nsmul_eq_mul]
+      simp only [corr, add_zero]
     _ = _ := by
       unfold corr
       rw [sum_comm, mul_sum]
@@ -4349,6 +4352,7 @@ theorem total_sq {N m : ℕ} (hm : m ∣ N) :
   obtain ⟨d,rfl⟩ := hm
   have h : cyc (fun k => tooth m k ^ 2) m := by
     intro k
+    dsimp only
     rw [tooth_cyc m k]
   rw [repetitions h, block_sq, Nat.cast_mul]
   ring
