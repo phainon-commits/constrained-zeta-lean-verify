@@ -18064,7 +18064,7 @@ theorem cover {X H q k : ℕ} (hq : 0 < q) (hk : k ∈ mults X H q) :
   have ha : X < q*k :=
     lt_of_lt_of_le (Nat.lt_mul_div_succ X hq) (Nat.mul_le_mul_left q hk1)
   rw [Nat.le_div_iff_mul_le (by omega : 0 < q+1),Nat.mul_comm k] at hk2
-  exact ⟨by omega,ha.le,hk2⟩
+  exact ⟨lt_of_le_of_lt (Nat.zero_le _) hk1,ha.le,hk2⟩
 
 theorem many_mults {X H q : ℕ} (hq : 0 < q) (hh : H ≤ X)
     (hlo : 2*X ≤ q*H) (hhi : q*H ≤ 98*X) :
@@ -18118,7 +18118,7 @@ theorem pair_sign {a b : ℕ} (hb : 0 < b) (he : a^2 = 2*b^2+1) (k : ℕ) :
       liouville ((2*b^2+1)*k) = liouville k := by
   have ha : 0 < a := Nat.pos_of_ne_zero (by intro e; subst a; simp at he)
   have ht : liouville 2 = -1 := by
-    have h1 := cardFactors_apply_prime_pow Nat.prime_two 1
+    have h1 : cardFactors ((2:ℕ)^1) = 1 := cardFactors_apply_prime_pow Nat.prime_two
     rw [pow_one] at h1
     rw [liouville_apply (by decide : (2:ℕ) ≠ 0),h1,pow_one]
   rw [liouville_apply_mul,liouville_apply_mul 2, ht, square_sign hb,
