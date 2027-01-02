@@ -5918,3 +5918,263 @@ end FrameGate
 #print axioms FrameGate.pullback
 end RoundTwo
 end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TorchGate
+
+def energyCap (z r y : ℝ) : ℝ :=
+  max (max (max r (r/2+1/3)-z*y) (1-r/2-2*z*y)) (2*(1-z)*y-r)
+
+theorem small_denom {p r v : ℝ} (hp : 2 ≤ p)
+    (hv : 1/(2*(p+1)) ≤ v) :
+    (1-r)/p-v ≤ max 0 (1/3-r/2) := by
+  have h : 0 < p := by linarith
+  have h' : 0 < p+1 := by linarith
+  refine le_trans (sub_le_sub_left hv _) ?_
+  rcases le_total (2/3) r with hr | hr
+  · refine le_trans ?_ (le_max_left _ _)
+    field_simp
+    nlinarith [mul_nonneg (sub_nonneg.mpr hr) h'.le]
+  · refine le_trans ?_ (le_max_right _ _)
+    have ht : 0 ≤ (2/3-r)*(p-2)*(p+1) :=
+      mul_nonneg (mul_nonneg (sub_nonneg.mpr hr) (sub_nonneg.mpr hp)) h'.le
+    field_simp
+    nlinarith [ht]
+
+theorem range_pick {c U : ℝ} (hc : 0 < c) (hu : c ≤ U) :
+    ∃ n : ℕ, 1 ≤ n ∧ (n:ℝ)*c ≤ U ∧ U/2 ≤ (n:ℝ)*c ∧
+      (2*U/3 ≤ (n:ℝ)*c ∨ (n = 1 ∧ U/2 < c)) := by
+  let n := ⌊U/c⌋₊
+  have hu0 : 0 ≤ U := hc.le.trans hu
+  have hn : 1 ≤ n := Nat.le_floor ((le_div_iff₀ hc).mpr (by simpa using hu))
+  have hL : (n:ℝ)*c ≤ U := (le_div_iff₀ hc).mp (Nat.floor_le (div_nonneg hu0 hc.le))
+  have hG : U < ((n:ℝ)+1)*c := (div_lt_iff₀ hc).mp (Nat.lt_floor_add_one _)
+  rcases eq_or_lt_of_le hn with h | h
+  · have hx : (n:ℝ) = 1 := by exact_mod_cast h.symm
+    rw [hx] at hG
+    refine ⟨n, hn, hL, ?_, Or.inr ⟨h.symm, by linarith⟩⟩
+    rw [hx]
+    linarith
+  · have hn' : (2:ℝ) ≤ n := by exact_mod_cast (show 2 ≤ n by omega)
+    have he := mul_le_mul_of_nonneg_right hn' hc.le
+    exact ⟨n, hn, hL, by linarith, Or.inl (by linarith)⟩
+
+theorem half {r y : ℝ} (hl : 2/5 ≤ r) (hu : r ≤ 5/9)
+    (hy : (r+2/5)/2 ≤ y) (hy' : y ≤ r+2/5) :
+    energyCap (1/2) r y ≤ 2/5 := by
+  unfold energyCap
+  rw [max_eq_right (by linarith : r ≤ r/2+1/3)]
+  refine max_le (max_le ?_ ?_) ?_ <;> linarith
+
+end TorchGate
+
+#print axioms TorchGate.small_denom
+#print axioms TorchGate.range_pick
+#print axioms TorchGate.half
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TorchGate
+
+theorem pick_cost {z B U e r y : ℝ}
+    (hz : 0 ≤ z) (hb : 0 < B) (hu : 2*B*U = e+r)
+    (hz' : z ≤ 4*B)
+    (hw : 4*B-z ≤ (4*B+5*z)*e) (ht : (3*B-z)*r ≤ (3*B+z)*e)
+    (hy : U/2 ≤ y) (hp : 2*U/3 ≤ y ∨ r ≤ 1-z*U) :
+    r-z*y ≤ e := by
+  rcases hp with h|h
+  · apply le_of_mul_le_mul_left _ hb
+    linarith only [ht, congrArg (fun x : ℝ => z*x) hu,
+      mul_le_mul_of_nonneg_left h (mul_nonneg hb.le hz)]
+  · have hb' : 0 < 2*B+z := by linarith
+    have hh := mul_le_mul_of_nonneg_left
+      (show (2*B+z)*U ≤ 1+e by linarith) (sub_nonneg.mpr hz')
+    have hx : r-z*(U/2) ≤ e := by
+      rw [show r = 2*B*U-e by linarith]
+      apply le_of_mul_le_mul_left _ hb'
+      linarith only [hw, hh]
+    linarith only [hx, mul_le_mul_of_nonneg_left hy hz]
+
+theorem cost {z U e r y : ℝ}
+    (hz : 0 ≤ z) (hz' : z ≤ 1/3) (hr : e ≤ r)
+    (hu : 2*(1-z)*U = e+r)
+    (hw : 4*(1-z)-z ≤ (4*(1-z)+5*z)*e)
+    (ht : (3*(1-z)-z)*r ≤ (3*(1-z)+z)*e)
+    (hf : 2*(1-z)*(2/3-e) ≤ z*e) (hg : (1-z)*(1-3*e/2) ≤ z*e)
+    (hy : U/2 ≤ y) (hy' : y ≤ U)
+    (hp : 2*U/3 ≤ y ∨ r ≤ 1-z*U) :
+    energyCap z r y ≤ e := by
+  have hb : 0 < 1-z := by linarith
+  have hv : z*e ≤ 2*(1-z)*(z*y) := by
+    have ha : e ≤ 2*(1-z)*y := by
+      linarith only [hu,hr,mul_le_mul_of_nonneg_left hy hb.le]
+    linarith only [mul_le_mul_of_nonneg_left ha hz]
+  unfold energyCap
+  refine max_le (max_le ?_ ?_) ?_
+  · rcases le_total r (2/3) with h|h
+    · rw [max_eq_right (by linarith : r ≤ r/2+1/3)]
+      have ht' : 2/3-e ≤ z*y := le_of_mul_le_mul_left
+        (hf.trans hv) (by linarith : 0 < 2*(1-z))
+      linarith
+    · rw [max_eq_left (by linarith : r/2+1/3 ≤ r)]
+      exact pick_cost hz hb hu (by linarith) hw ht hy hp
+  · have hx : 1-3*e/2 ≤ 2*(z*y) := by
+      apply le_of_mul_le_mul_left _ hb
+      linarith only [hg,hv]
+    linarith
+  · linarith only [hu,mul_le_mul_of_nonneg_left hy' hb.le]
+
+end TorchGate
+
+#print axioms TorchGate.pick_cost
+#print axioms TorchGate.cost
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TorchGate
+
+theorem other_steps {z e : ℝ} (hz : 0 ≤ z) (hz' : z ≤ 1/3)
+    (hw : 4*(1-z)-z ≤ (4*(1-z)+5*z)*e) :
+    2*(1-z)*(2/3-e) ≤ z*e ∧ (1-z)*(1-3*e/2) ≤ z*e := by
+  have h1 : 0 < 4+z := by linarith
+  have h2 : 0 ≤ 8-30*z+19*z^2 := by nlinarith [sq_nonneg (z-1/3)]
+  have h3 : 0 ≤ 4-13*z+7*z^2 := by nlinarith [sq_nonneg (z-1/3)]
+  constructor
+  · apply le_of_mul_le_mul_left _ h1
+    linarith only [h2,mul_le_mul_of_nonneg_left hw (show 0 ≤ 6-3*z by linarith)]
+  · apply le_of_mul_le_mul_left _ h1
+    linarith only [h3,mul_le_mul_of_nonneg_left hw (show 0 ≤ 3-z by linarith)]
+
+def band (z : ℝ) := 3*(1-z)/(3-z)
+def longCap (z : ℝ) := band z * (3-4*z)/(3-2*z)
+
+theorem long_steps {z r : ℝ} (hz : 0 ≤ z) (hz' : z ≤ 1/4) (hr : r ≤ band z) :
+    4*(1-z)-z ≤ (4*(1-z)+5*z)*longCap z ∧
+    (3*(1-z)-z)*r ≤ (3*(1-z)+z)*longCap z := by
+  have ha : 0 < 3-z := by linarith
+  have hb : 0 < 3-2*z := by linarith
+  constructor
+  · unfold longCap band
+    have hh : 0 ≤ 6-26*z+22*z^2 := by nlinarith [sq_nonneg (z-1/4)]
+    field_simp
+    linarith only [mul_nonneg hz hh]
+  · rw [show 3*(1-z)+z = 3-2*z by ring, longCap, mul_div_cancel₀ _ hb.ne']
+    rw [mul_comm (band z),show 3-4*z = 3*(1-z)-z by ring]
+    exact mul_le_mul_of_nonneg_left hr (by linarith)
+
+theorem first_steps {r : ℝ} (hr : r ≤ 3/4) :
+    4*(1-(1:ℝ)/3)-1/3 ≤ (4*(1-1/3)+5*(1/3))*(7/13) ∧
+    (3*(1-1/3)-1/3)*r ≤ (3*(1-1/3)+1/3)*(7/13) := by
+  constructor <;> linarith
+
+theorem strict_cap {a z r y e : ℝ} (ha : z < a) (hy : 0 < y)
+    (h : energyCap z r y ≤ e) : energyCap a r y < e := by
+  have hx := mul_lt_mul_of_pos_right ha hy
+  simp only [energyCap,max_le_iff] at h
+  unfold energyCap
+  rw [max_lt_iff,max_lt_iff]
+  exact ⟨⟨by linarith [h.1.1], by linarith [h.1.2]⟩, by linarith [h.2]⟩
+
+end TorchGate
+
+#print axioms TorchGate.other_steps
+#print axioms TorchGate.long_steps
+#print axioms TorchGate.first_steps
+#print axioms TorchGate.strict_cap
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace TorchGate
+
+def gain (m : ℕ) : ℝ :=
+  if m = 2 then 3/5 else if m = 3 then 6/13
+  else (12*(m:ℝ)-10)/((3*(m:ℝ)-1)*(3*(m:ℝ)-2))
+
+def mark (m h j : ℕ) (side : Bool) : ℤ :=
+  ((2:ℤ)^h)^(m-1) * (max (if side then D h (j*2^h) else -D h (j*2^h)) 0)^(2*m)
+
+def hits (m h : ℕ) (b : ℝ) (K l : ℕ) (side : Bool) : Finset ℕ :=
+  (Icc 1 (24*h)).filter fun j => (j:ℝ) ≤ b*h ∧ j%K = l ∧
+    (B h (j*2^h))^(2*m) < mark m h j side
+
+def Thin (m : ℕ) : Prop :=
+  ∃ (b C : ℝ) (K : ℕ), 0 < b ∧ b ≤ 24 ∧ 0 < C ∧ 0 < K ∧
+    ∀ L : ℕ, ∃ h : ℕ, L ≤ h ∧ ∃ (l : ℕ) (side : Bool), l < K ∧
+      ((hits m h b K l side).card : ℝ) ≤ C * (h:ℝ) ^ (gain m)
+
+def OftenThin : Prop := ∀ L : ℕ, ∃ m : ℕ, L ≤ m ∧ 2 ≤ m ∧ Thin m
+
+def Forces (m : ℕ) : Prop :=
+  ∀ s : ℂ, riemannZeta s = 0 → nu m ≤ s.re →
+   ∀ (b C : ℝ) (K : ℕ), 0 < b → b ≤ 24 → 0 < C → 0 < K →
+    ∃ L : ℕ, ∀ h : ℕ, L ≤ h → ∀ (l : ℕ) (side : Bool), l < K →
+       C * (h:ℝ) ^ (gain m) < ((hits m h b K l side).card : ℝ)
+
+theorem no_hits {m h : ℕ} (hw : WAt m h) (b : ℝ) (K l : ℕ) :
+    hits m h b K l true = ∅ := by
+  apply eq_empty_iff_forall_notMem.mpr
+  intro j hj
+  obtain ⟨hb, _, _, ht⟩ := mem_filter.mp hj
+  obtain ⟨hl,hu⟩ := mem_Icc.mp hb
+  exact (not_lt_of_ge (hw j hl hu)) ht
+
+theorem thin {m : ℕ} (hw : W) (hm : 2 ≤ m) : Thin m := by
+  obtain ⟨H,_,hh⟩ := hw m hm
+  refine ⟨24, 1, 1, by norm_num, le_rfl, one_pos, Nat.one_pos, fun L =>
+    ⟨max L H, le_max_left _ _, 0, true, Nat.one_pos, ?_⟩⟩
+  rw [no_hits (hh _ (le_max_right _ _)), card_empty, Nat.cast_zero]
+  positivity
+
+theorem exclude {m : ℕ} (hf : Forces m) (ht : Thin m)
+    (s : ℂ) (hs : nu m ≤ s.re) : riemannZeta s ≠ 0 := by
+  intro hz
+  obtain ⟨b,C,K,hb,hb',hc,hk,hh⟩ := ht
+  obtain ⟨L,hL⟩ := hf s hz hs b C K hb hb' hc hk
+  obtain ⟨h,hh',l,side,hl,hd⟩ := hh L
+  exact (not_lt_of_ge hd) (hL h hh' l side hl)
+
+theorem bridge (hf : ∀ m : ℕ, 2 ≤ m → Forces m) : OftenThin ↔ W := by
+  constructor
+  · intro ht
+    apply W_of_RH
+    apply RH_of_right
+    intro s hs
+    obtain ⟨L,hL⟩ := exists_nat_gt (1/(2*s.re-1))
+    obtain ⟨m,hl,hm,htm⟩ := ht L
+    have hp : (0:ℝ) < m := by exact_mod_cast (show 0 < m by omega)
+    have h1 := lt_of_lt_of_le hL (Nat.cast_le.mpr hl : (L:ℝ) ≤ m)
+    have h2 := (div_lt_iff₀ (show 0 < 2*s.re-1 by linarith)).mp h1
+    refine exclude (hf m hm) htm s ?_
+    unfold nu alpha
+    field_simp
+    linarith
+  · intro hw L
+    exact ⟨max L 2, le_max_left _ _, le_max_right _ _, thin hw (le_max_right _ _)⟩
+
+theorem standard_target (hf : ∀ m : ℕ, 2 ≤ m → Forces m) (hs : OftenThin) :
+    RiemannHypothesis := RH_of_W ((bridge hf).mp hs)
+
+end TorchGate
+
+#print axioms TorchGate.no_hits
+#print axioms TorchGate.thin
+#print axioms TorchGate.exclude
+#print axioms TorchGate.bridge
+#print axioms TorchGate.standard_target
+end RoundTwo
+end
