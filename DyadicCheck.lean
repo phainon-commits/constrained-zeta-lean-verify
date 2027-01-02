@@ -14688,7 +14688,11 @@ def fee (u : ℕ → ℝ) (n : ℕ) : ℝ :=
 theorem level_nonneg (u : ℕ → ℝ) (n : ℕ) : 0 ≤ level u n := Nat.cast_nonneg _
 
 theorem level_zero (u : ℕ → ℝ) : level u 0 = 0 := by
-  have h : heights u 0 1 = ∅ := by ext k; rw [mem_heights,notMem_empty,iff_false]; omega
+  have h : heights u 0 1 = ∅ := by
+    apply Finset.eq_empty_of_forall_notMem
+    intro k hk
+    obtain ⟨h1,h2,_⟩ := mem_heights.mp hk
+    omega
   simp [level,h]
 
 theorem fee_nonneg (u : ℕ → ℝ) (n : ℕ) : 0 ≤ fee u n := by
@@ -14762,5 +14766,149 @@ end TrackGate
 
 #print axioms TrackGate.fee_sum
 #print axioms TrackGate.level_le
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+theorem record_major {u : ℕ → ℝ} {n N : ℕ} (hn : 1 ≤ n) (hu : n ≤ N) {p q K : ℝ}
+    (hk : 0 < K) (hp : 1/2 < p) (hq : p < q)
+    (hf : level u n ≤ K*((n:ℝ)+1)^p) :
+    level u n^2 / ((n:ℝ)*(n+1)) ≤
+      (K*(2:ℝ)^p)^2 * (N:ℝ)^(2*q-1) * (1/(n:ℝ)^(1+2*(q-p))) := by
+  have h1 : 1 ≤ (n:ℝ) := by exact_mod_cast hn
+  have hx := zero_lt_one.trans_le h1
+  have hn' : (n:ℝ) ≤ N := by exact_mod_cast hu
+  have he : level u n ≤ K*(2:ℝ)^p*(n:ℝ)^p := by
+    rw [mul_assoc,← Real.mul_rpow (by norm_num) hx.le]
+    exact hf.trans (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow (by positivity) (by linarith) (by linarith)) hk.le)
+  calc
+    _ ≤ (K*(2:ℝ)^p*(n:ℝ)^p)^2 / (n:ℝ)^2 := by
+      exact div_le_div₀ (sq_nonneg _) (pow_le_pow_left₀ (level_nonneg u n) he 2)
+        (by positivity) (by rw [sq]; exact mul_le_mul_of_nonneg_left (by linarith) hx.le)
+    _ = (K*(2:ℝ)^p)^2 * (n:ℝ)^(2*q-1) * (1/(n:ℝ)^(1+2*(q-p))) := by
+      rw [mul_pow, mul_div_assoc, mul_assoc]
+      apply congrArg (fun x : ℝ => (K*(2:ℝ)^p)^2 * x)
+      rw [pow_two,← Real.rpow_add hx,← Real.rpow_two,← Real.rpow_sub hx,
+        ← mul_div_assoc,mul_one,← Real.rpow_sub hx]
+      congr 1
+      ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+      (Real.rpow_le_rpow hx.le hn' (by linarith)) (sq_nonneg _)) (by positivity)
+
+theorem endpoint {u : ℕ → ℝ} {N : ℕ} (hn : 1 ≤ N) {p q K : ℝ}
+    (hk : 0 < K) (hp : 1/2 < p) (hq : p < q)
+    (hf : level u N ≤ K*((N:ℝ)+1)^p) :
+    (level u N)^2 / ((N:ℝ)+1) ≤ (K*(2:ℝ)^p)^2 * (N:ℝ)^(2*q-1) := by
+  have h1 : 1 ≤ (N:ℝ) := by exact_mod_cast hn
+  have hx := zero_lt_one.trans_le h1
+  have hh : (N:ℝ) ≤ (N:ℝ)^(1+2*(q-p)) :=
+    (Real.rpow_one (N:ℝ)).symm.trans_le (Real.rpow_le_rpow_of_exponent_le h1 (by linarith))
+  calc
+    _ = (level u N)^2 / ((N:ℝ)*(N+1)) * N := by field_simp
+    _ ≤ (K*(2:ℝ)^p)^2 * (N:ℝ)^(2*q-1) * (1/(N:ℝ)^(1+2*(q-p))) * N :=
+      mul_le_mul_of_nonneg_right (record_major hn le_rfl hk hp hq hf) hx.le
+    _ ≤ _ := by
+      rw [mul_assoc,one_div,inv_mul_eq_div]
+      exact mul_le_of_le_one_right (by positivity) ((div_le_one (hx.trans_le hh)).mpr hh)
+
+end TrackGate
+
+#print axioms TrackGate.record_major
+#print axioms TrackGate.endpoint
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+theorem light_of_prefix {f : ℕ → ℤ} (h0 : f 0 = 0) (hf : ∀ k, |(f k:ℝ)| ≤ 1)
+    (h : PrefixPower f (1/2)) : light f := by
+  intro e he L
+  let a : ℝ := (e+1)/2
+  have ha : 1/2 < a := by unfold a; linarith
+  obtain ⟨q,hq,haq⟩ := exists_between ha
+  obtain ⟨p,hp,hpq⟩ := exists_between hq
+  obtain ⟨K,hK,hf'⟩ := h p hp
+  let g (k : ℕ) := 1/(k:ℝ)^(1+2*(q-p))
+  have hs : Summable g := Real.summable_one_div_nat_rpow.mpr (by linarith)
+  let C := (K*(2:ℝ)^p)^2
+  have hc : 0 ≤ C := sq_nonneg _
+  have ht := (tendsto_rpow_atTop (by linarith : 0 < 2*(a-q))).comp
+    (tendsto_natCast_atTop_atTop (R := ℝ))
+  obtain ⟨N,hN,hL,hn⟩ := ((ht.eventually (eventually_ge_atTop (C * (1+∑' k, g k)))).and
+    ((eventually_ge_atTop L).and (eventually_ge_atTop 1))).exists
+  change C * (1+∑' k, g k) ≤ (N:ℝ)^(2*(a-q)) at hN
+  have hx : (0:ℝ) < N := Nat.cast_pos.mpr hn
+  have hz : line f 1 0 = 0 := by simp [line,tally,h0]
+  refine ⟨N,hL,1,fee (line f 1),abs_one,fee_pays hz (line_step hf (by norm_num)) N,?_⟩
+  have hlev := level_le h0 hK (by linarith : 0 < p) hf'
+  rw [fee_sum]
+  calc
+    _ ≤ C * (N:ℝ)^(2*q-1) + ∑ k ∈ Icc 1 N, C * (N:ℝ)^(2*q-1)*g k := by
+      refine add_le_add (endpoint hn hK hp hpq (hlev N)) (sum_le_sum fun k hk => ?_)
+      exact record_major (mem_Icc.mp hk).1 (mem_Icc.mp hk).2 hK hp hpq (hlev k)
+    _ ≤ C * (N:ℝ)^(2*q-1) + C * (N:ℝ)^(2*q-1) * (∑' k, g k) := by
+      rw [← mul_sum]
+      exact add_le_add le_rfl (mul_le_mul_of_nonneg_left
+        (hs.sum_le_tsum _ (fun k _ => by unfold g; positivity)) (by positivity))
+    _ = C * (1+∑' k, g k) * (N:ℝ)^(2*q-1) := by ring
+    _ ≤ (N:ℝ)^(2*(a-q)) * (N:ℝ)^(2*q-1) := mul_le_mul_of_nonneg_right hN (by positivity)
+    _ = _ := by rw [← Real.rpow_add hx,show 2*(a-q)+(2*q-1)=e by unfold a;ring]
+
+end TrackGate
+
+#print axioms TrackGate.light_of_prefix
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset Filter ArithmeticFunction ShortGate
+
+open scoped ArithmeticFunction.Moebius
+
+namespace TrackGate
+
+theorem W_iff_light_mu : W ↔ light (fun n => μ n) :=
+  ⟨fun hw => light_of_prefix (by simp)
+    (fun k => by exact_mod_cast abs_moebius_le_one (n := k))
+    (mertens_power le_rfl (by norm_num) (right_of_RH (RH_of_W hw))),
+    fun h => W_iff_few_mu.mpr (few_of_light h)⟩
+
+theorem W_iff_light_L : W ↔ light (fun n => liouville n) :=
+  ⟨fun hw => light_of_prefix (by simp) liouville_abs (RawGate.W_iff_liouville.mp hw),
+    fun h => W_iff_few_L.mpr (few_of_light h)⟩
+
+theorem light_mu_iff_RH : light (fun n => μ n) ↔ RiemannHypothesis :=
+  W_iff_light_mu.symm.trans W_iff_RH
+
+theorem light_L_iff_RH : light (fun n => liouville n) ↔ RiemannHypothesis :=
+  W_iff_light_L.symm.trans W_iff_RH
+
+#check light
+#check W_iff_light_mu
+#check W_iff_light_L
+#check light_mu_iff_RH
+#check light_L_iff_RH
+
+end TrackGate
+
+#print axioms TrackGate.W_iff_light_mu
+#print axioms TrackGate.W_iff_light_L
+#print axioms TrackGate.light_mu_iff_RH
+#print axioms TrackGate.light_L_iff_RH
 end RoundTwo
 end
