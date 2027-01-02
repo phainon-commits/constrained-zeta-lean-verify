@@ -5060,7 +5060,7 @@ theorem mean_inner {f : ℂ → ℂ} (hf : Differentiable ℂ f) (r : ℝ) :
   have he : circleAverage f 0 r = f 0 := hf.diffContOnCl.circleAverage
   change circleAverage ((innerSL ℝ (f 0)) ∘ f) 0 r = _
   rw [ContinuousLinearMap.circleAverage_comp_comm _ hi, he]
-  exact real_inner_self_eq_norm_sq _
+  exact real_inner_self_eq_norm_sq (f 0)
 
 theorem variance {f : ℂ → ℂ} (hf : Differentiable ℂ f) (r : ℝ) :
     circleAverage (fun z => ‖f z - f 0‖ ^ 2) 0 r = sqmean f r - ‖f 0‖ ^ 2 := by
@@ -5068,13 +5068,16 @@ theorem variance {f : ℂ → ℂ} (hf : Differentiable ℂ f) (r : ℝ) :
     (innerSL ℝ (f 0)).continuous.comp hf.continuous
   have h1 : CircleIntegrable (fun _ : ℂ => ‖f 0‖ ^ 2) 0 r :=
     continuous_const.continuousOn.circleIntegrable'
+  have hm : Continuous (fun z => (2:ℝ) • inner ℝ (f 0) (f z)) := by
+    simp only [smul_eq_mul]
+    exact continuous_const.mul hi
   have h2 : CircleIntegrable (fun z => (2:ℝ) • inner ℝ (f 0) (f z)) 0 r :=
-    (continuous_const.smul hi).continuousOn.circleIntegrable'
+    hm.continuousOn.circleIntegrable'
   have h3 : CircleIntegrable (fun z => ‖f z‖ ^ 2) 0 r :=
     (hf.continuous.norm.pow 2).continuousOn.circleIntegrable'
   have h12 : CircleIntegrable
       (fun z => ‖f 0‖ ^ 2 - (2:ℝ) • inner ℝ (f 0) (f z)) 0 r :=
-    (continuous_const.sub (continuous_const.smul hi)).continuousOn.circleIntegrable'
+    ((continuous_const : Continuous (fun _ : ℂ => ‖f 0‖ ^ 2)).sub hm).continuousOn.circleIntegrable'
   have hn : (fun z => ‖f z - f 0‖ ^ 2) =
       (fun z => (‖f 0‖ ^ 2 - (2:ℝ) • inner ℝ (f 0) (f z)) + ‖f z‖ ^ 2) := by
     funext z
@@ -5163,7 +5166,7 @@ theorem comparison {r : ℝ} (hr : |r| ≤ 1) (n : ℕ)
       simpa only [sq_abs, one_pow] using
         pow_le_pow_left₀ (abs_nonneg r) hr 2
     have hle := mul_le_of_le_one_left (sqmean_nonneg (dslope f 0) r) hr2
-    rw [recursion hf r, recursion hf 1, pow_succ]
+    rw [recursion hf r, recursion hf 1, pow_succ (1/4:ℝ) n]
     linarith only [h, hle]
 
 theorem disk_mono {f : ℂ → ℂ} (hf : Differentiable ℂ f)
