@@ -47,6 +47,10 @@ import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Analysis.Complex.Norm
 import Mathlib.Data.Complex.BigOperators
 import Mathlib.NumberTheory.ArithmeticFunction.VonMangoldt
+import Mathlib.Analysis.Complex.MeanValue
+import Mathlib.Analysis.Complex.AbsMax
+import Mathlib.Analysis.Complex.RemovableSingularity
+import Mathlib.Analysis.InnerProductSpace.LinearMap
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5028,5 +5032,180 @@ end CapGate
 #print axioms CapGate.recursion
 #print axioms CapGate.interval
 #print axioms CapGate.initial_segment
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace DiscGate
+
+open Real Metric
+
+def sqmean (f : ℂ → ℂ) (r : ℝ) : ℝ :=
+  circleAverage (fun z => ‖f z‖ ^ 2) 0 r
+
+theorem sqmean_nonneg (f : ℂ → ℂ) (r : ℝ) : 0 ≤ sqmean f r :=
+  circleAverage_nonneg_of_nonneg fun _ _ => sq_nonneg _
+
+theorem divided {f : ℂ → ℂ} (hf : Differentiable ℂ f) :
+    Differentiable ℂ (dslope f 0) := by
+  apply differentiableOn_univ.mp
+  exact (Complex.differentiableOn_dslope (c := 0) Filter.univ_mem).mpr hf.differentiableOn
+
+theorem mean_inner {f : ℂ → ℂ} (hf : Differentiable ℂ f) (r : ℝ) :
+    circleAverage (fun z => inner ℝ (f 0) (f z)) 0 r = ‖f 0‖ ^ 2 := by
+  have hi : CircleIntegrable f 0 r := hf.continuous.continuousOn.circleIntegrable'
+  have he : circleAverage f 0 r = f 0 := hf.diffContOnCl.circleAverage
+  change circleAverage ((innerSL ℝ (f 0)) ∘ f) 0 r = _
+  rw [ContinuousLinearMap.circleAverage_comp_comm _ hi, he]
+  exact real_inner_self_eq_norm_sq _
+
+theorem variance {f : ℂ → ℂ} (hf : Differentiable ℂ f) (r : ℝ) :
+    circleAverage (fun z => ‖f z - f 0‖ ^ 2) 0 r = sqmean f r - ‖f 0‖ ^ 2 := by
+  have hi : Continuous (fun z => inner ℝ (f 0) (f z)) :=
+    (innerSL ℝ (f 0)).continuous.comp hf.continuous
+  have h1 : CircleIntegrable (fun _ : ℂ => ‖f 0‖ ^ 2) 0 r :=
+    continuous_const.continuousOn.circleIntegrable'
+  have h2 : CircleIntegrable (fun z => (2:ℝ) • inner ℝ (f 0) (f z)) 0 r :=
+    (continuous_const.smul hi).continuousOn.circleIntegrable'
+  have h3 : CircleIntegrable (fun z => ‖f z‖ ^ 2) 0 r :=
+    (hf.continuous.norm.pow 2).continuousOn.circleIntegrable'
+  have h12 : CircleIntegrable
+      (fun z => ‖f 0‖ ^ 2 - (2:ℝ) • inner ℝ (f 0) (f z)) 0 r :=
+    (continuous_const.sub (continuous_const.smul hi)).continuousOn.circleIntegrable'
+  have hn : (fun z => ‖f z - f 0‖ ^ 2) =
+      (fun z => (‖f 0‖ ^ 2 - (2:ℝ) • inner ℝ (f 0) (f z)) + ‖f z‖ ^ 2) := by
+    funext z
+    rw [norm_sub_rev, norm_sub_sq_real, smul_eq_mul]
+  rw [hn, circleAverage_fun_add h12 h3, circleAverage_fun_sub h1 h2,
+    circleAverage_const, circleAverage_fun_smul, mean_inner hf, smul_eq_mul]
+  unfold sqmean
+  ring
+
+theorem recursion {f : ℂ → ℂ} (hf : Differentiable ℂ f) (r : ℝ) :
+    sqmean f r = ‖f 0‖ ^ 2 + r^2 * sqmean (dslope f 0) r := by
+  have h : circleAverage (fun z => ‖f z - f 0‖ ^ 2) 0 r =
+      circleAverage (fun z => (r^2) • ‖dslope f 0 z‖ ^ 2) 0 r := by
+    apply circleAverage_congr_sphere
+    intro z hz
+    have hz' : ‖z‖ = |r| := by simpa [mem_sphere, dist_zero_right] using hz
+    change ‖f z - f 0‖ ^ 2 = (r^2) • ‖dslope f 0 z‖ ^ 2
+    rw [← sub_smul_dslope f 0 z, sub_zero, norm_smul, mul_pow, hz', sq_abs, smul_eq_mul]
+  rw [variance hf, circleAverage_fun_smul, smul_eq_mul] at h
+  change sqmean f r - ‖f 0‖ ^ 2 = r^2 * sqmean (dslope f 0) r at h
+  linarith only [h]
+
+theorem center {f : ℂ → ℂ} (hf : Differentiable ℂ f) (r : ℝ) :
+    ‖f 0‖ ^ 2 ≤ sqmean f r := by
+  rw [recursion hf]
+  exact le_add_of_nonneg_right (mul_nonneg (sq_nonneg _) (sqmean_nonneg _ _))
+
+end DiscGate
+
+#print axioms DiscGate.sqmean_nonneg
+#print axioms DiscGate.divided
+#print axioms DiscGate.mean_inner
+#print axioms DiscGate.variance
+#print axioms DiscGate.recursion
+#print axioms DiscGate.center
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace DiscGate
+
+open Real Metric Filter
+open scoped Topology
+
+theorem half_bound {f : ℂ → ℂ} {M : ℝ} (hf : Differentiable ℂ f)
+    (hb : ∀ z ∈ closedBall (0:ℂ) 4, ‖f z‖ ≤ M) :
+    ∀ z ∈ closedBall (0:ℂ) 4, ‖dslope f 0 z‖ ≤ M / 2 := by
+  intro z hz
+  refine Complex.norm_le_of_forall_mem_frontier_norm_le
+    (U := closedBall (0:ℂ) 4) isBounded_closedBall
+    (divided hf).diffContOnCl ?_ (subset_closure hz)
+  intro w hw
+  rw [frontier_closedBall (0:ℂ) (by norm_num : (4:ℝ) ≠ 0)] at hw
+  have hn : ‖w‖ = 4 := by simpa [mem_sphere, dist_zero_right] using hw
+  have h0 := hb 0 (mem_closedBall_self (by norm_num))
+  have h1 := hb w (sphere_subset_closedBall hw)
+  have h := norm_sub_le (f w) (f 0)
+  rw [← sub_smul_dslope f 0 w, sub_zero, norm_smul, hn] at h
+  linarith only [h, h0, h1]
+
+theorem bound {f : ℂ → ℂ} {M r : ℝ} (hf : Differentiable ℂ f)
+    (hb : ∀ z ∈ closedBall (0:ℂ) 4, ‖f z‖ ≤ M) (hr : |r| ≤ 1) :
+    sqmean f r ≤ M^2 := by
+  refine circleAverage_mono_on_of_le_circle
+    (hf.continuous.norm.pow 2).continuousOn.circleIntegrable' ?_
+  intro z hz
+  have h : z ∈ closedBall (0:ℂ) 4 := by
+    rw [mem_closedBall, mem_sphere.mp hz]
+    exact hr.trans (by norm_num)
+  exact pow_le_pow_left₀ (norm_nonneg _) (hb z h) 2
+
+theorem comparison {r : ℝ} (hr : |r| ≤ 1) (n : ℕ)
+    {f : ℂ → ℂ} {M : ℝ} (hf : Differentiable ℂ f)
+    (hb : ∀ z ∈ closedBall (0:ℂ) 4, ‖f z‖ ≤ M) :
+    sqmean f r ≤ sqmean f 1 + M^2 * (1/4:ℝ)^n := by
+  induction n generalizing f M with
+  | zero =>
+    rw [pow_zero, mul_one]
+    exact (bound hf hb hr).trans (le_add_of_nonneg_left (sqmean_nonneg _ _))
+  | succ n ih =>
+    have h := ih (divided hf) (half_bound hf hb)
+    have hr2 : r^2 ≤ 1 := by
+      simpa only [sq_abs, one_pow] using
+        pow_le_pow_left₀ (abs_nonneg r) hr 2
+    have hle := mul_le_of_le_one_left (sqmean_nonneg (dslope f 0) r) hr2
+    rw [recursion hf r, recursion hf 1, pow_succ]
+    linarith only [h, hle]
+
+theorem disk_mono {f : ℂ → ℂ} (hf : Differentiable ℂ f)
+    {r : ℝ} (hr : |r| ≤ 1) : sqmean f r ≤ sqmean f 1 := by
+  obtain ⟨M,hb⟩ := (isCompact_closedBall (0:ℂ) 4).exists_bound_of_continuousOn
+    hf.continuous.continuousOn
+  have ht : Tendsto (fun n : ℕ => (1/4:ℝ)^n) atTop (𝓝 0) :=
+    tendsto_pow_atTop_nhds_zero_of_lt_one (by norm_num) (by norm_num)
+  have hlim : Tendsto (fun n : ℕ => sqmean f 1 + M^2 * (1/4:ℝ)^n) atTop
+      (𝓝 (sqmean f 1)) := by
+    simpa using (ht.const_mul (M^2)).const_add (sqmean f 1)
+  exact le_of_tendsto_of_tendsto' tendsto_const_nhds hlim
+    (fun n => comparison hr n hf hb)
+
+theorem drop {f : ℂ → ℂ} (hf : Differentiable ℂ f) {r : ℝ} (hr : |r| ≤ 1) :
+    (1 - r^2) * ‖deriv f 0‖^2 ≤ sqmean f 1 - sqmean f r := by
+  have hr2 : r^2 ≤ 1 := by
+    simpa only [sq_abs, one_pow] using
+      pow_le_pow_left₀ (abs_nonneg r) hr 2
+  have hi := center (divided hf) 1
+  rw [dslope_same] at hi
+  have h0 := mul_le_mul_of_nonneg_left hi (sub_nonneg.mpr hr2)
+  have h1 := mul_le_mul_of_nonneg_left (disk_mono (divided hf) hr) (sq_nonneg r)
+  rw [recursion hf r, recursion hf 1]
+  linarith only [h0, h1]
+
+theorem exp_drop {p : ℂ → ℂ} (hp : Differentiable ℂ p) (h0 : p 0 = 0)
+    {r : ℝ} (hr : |r| ≤ 1) :
+    (1 - r^2) * ‖deriv p 0‖^2 ≤
+      sqmean (fun z => Complex.exp (p z)) 1 - sqmean (fun z => Complex.exp (p z)) r := by
+  have he := (hp 0).hasDerivAt.cexp
+  have hd := drop hp.cexp hr
+  rw [he.deriv, h0, Complex.exp_zero, one_mul] at hd
+  exact hd
+
+end DiscGate
+
+#print axioms DiscGate.half_bound
+#print axioms DiscGate.bound
+#print axioms DiscGate.comparison
+#print axioms DiscGate.disk_mono
+#print axioms DiscGate.drop
+#print axioms DiscGate.exp_drop
 end RoundTwo
 end
