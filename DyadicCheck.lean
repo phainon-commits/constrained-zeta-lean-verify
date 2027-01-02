@@ -51,6 +51,9 @@ import Mathlib.Analysis.Complex.MeanValue
 import Mathlib.Analysis.Complex.AbsMax
 import Mathlib.Analysis.Complex.RemovableSingularity
 import Mathlib.Analysis.InnerProductSpace.LinearMap
+import Mathlib.Analysis.Complex.Basic
+import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
+import Mathlib.Tactic.Choose
 
 /- A finite contraction and a one-sided sampling estimate only.
    No zeta theorem is imported or asserted. -/
@@ -5210,5 +5213,174 @@ end DiscGate
 #print axioms DiscGate.disk_mono
 #print axioms DiscGate.drop
 #print axioms DiscGate.exp_drop
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ExtremGate
+
+open scoped ComplexConjugate
+
+def step (b v : ℂ) := (v - conj b) / (1 - b*v)
+def value (a b v : ℂ) := (1-a*v) / (1-b*v)
+def peak (a b : ℂ) := (‖1-a*conj b‖ + ‖b-a‖) / (1-‖b‖^2)
+
+theorem den_ne {b v : ℂ} (hb : ‖b‖ < 1) (hv : ‖v‖ = 1) : 1-b*v ≠ 0 := by
+  intro h
+  have hh := congrArg norm (sub_eq_zero.mp h)
+  rw [norm_one, norm_mul, hv, mul_one] at hh
+  exact hb.ne hh.symm
+
+theorem step_unit {b v : ℂ} (hb : ‖b‖ < 1) (hv : ‖v‖ = 1) :
+    ‖step b v‖ = 1 := by
+  have hv' : v * conj v = 1 := by rw [Complex.mul_conj', hv]; norm_num
+  have h : v - conj b = v * conj (1 - b*v) := by
+    rw [map_sub, map_one, map_mul, mul_sub, mul_one, mul_left_comm v, hv', mul_one]
+  rw [step, norm_div, h, norm_mul, hv, one_mul, Complex.norm_conj]
+  exact div_self (norm_ne_zero_iff.mpr (den_ne hb hv))
+
+theorem step_right {b t : ℂ} (hb : ‖b‖ < 1) (ht : ‖t‖ = 1) :
+    step b (step (-b) t) = t := by
+  have hn : ‖-b‖ < 1 := by rwa [norm_neg]
+  have hu := step_unit hn ht
+  unfold step at *
+  apply (div_eq_iff (den_ne hb hu)).mpr
+  have hd := den_ne hn ht
+  rw [map_neg]
+  field_simp
+  ring
+
+theorem polar {b v : ℂ} (hb : ‖b‖ < 1) (hv : ‖v‖ = 1) (a : ℂ) :
+    (1-‖b‖^2) * ‖value a b v‖ = ‖(1-a*conj b)+(b-a)*step b v‖ := by
+  have hd := den_ne hb hv
+  have h : ((1-‖b‖^2:ℝ) : ℂ) * value a b v = (1-a*conj b)+(b-a)*step b v := by
+    rw [Complex.ofReal_sub, Complex.ofReal_one, ← Complex.normSq_eq_norm_sq,
+      ← Complex.mul_conj, value, step]
+    field_simp
+    ring
+  have hn : 0 ≤ 1-‖b‖^2 := by nlinarith [norm_nonneg b]
+  rw [← h, norm_mul, Complex.norm_real, Real.norm_of_nonneg hn]
+
+theorem value_le {b v : ℂ} (hb : ‖b‖ < 1) (hv : ‖v‖ = 1) (a : ℂ) :
+    ‖value a b v‖ ≤ peak a b := by
+  have hn : 0 < 1-‖b‖^2 := by nlinarith [norm_nonneg b]
+  rw [peak, le_div_iff₀ hn, mul_comm, polar hb hv]
+  calc
+    _ ≤ _ := norm_add_le _ _
+    _ = _ := by rw [norm_mul, step_unit hb hv, mul_one]
+
+theorem align (x y : ℂ) : ∃ t : ℂ, ‖t‖ = 1 ∧ ‖x+y*t‖ = ‖x‖+‖y‖ := by
+  obtain ⟨c,hc,hx⟩ := Complex.exists_norm_eq_mul_self x
+  obtain ⟨d,hd,hy⟩ := Complex.exists_norm_eq_mul_self y
+  have hne : c ≠ 0 := norm_ne_zero_iff.mp (by rw [hc]; exact one_ne_zero)
+  refine ⟨d/c, by rw [norm_div, hd, hc, div_one], ?_⟩
+  have h : c*(x+y*(d/c)) = ((‖x‖+‖y‖:ℝ) : ℂ) := by
+    rw [Complex.ofReal_add, hx, hy]
+    field_simp
+    ring
+  have he := congrArg norm h
+  rw [norm_mul, hc, one_mul, Complex.norm_real,
+    Real.norm_of_nonneg (add_nonneg (norm_nonneg x) (norm_nonneg y))] at he
+  exact he
+
+theorem attained {b : ℂ} (hb : ‖b‖ < 1) (a : ℂ) :
+    ∃ v : ℂ, ‖v‖ = 1 ∧ ‖value a b v‖ = peak a b := by
+  obtain ⟨t,ht,he⟩ := align (1-a*conj b) (b-a)
+  have hu := step_unit (show ‖-b‖ < 1 by rwa [norm_neg]) ht
+  have hn : 0 < 1-‖b‖^2 := by nlinarith [norm_nonneg b]
+  refine ⟨step (-b) t, hu, ?_⟩
+  rw [peak, eq_div_iff hn.ne', mul_comm, polar hb hu, step_right hb ht, he]
+
+end ExtremGate
+
+#print axioms ExtremGate.den_ne
+#print axioms ExtremGate.step_unit
+#print axioms ExtremGate.step_right
+#print axioms ExtremGate.polar
+#print axioms ExtremGate.value_le
+#print axioms ExtremGate.align
+#print axioms ExtremGate.attained
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ExtremGate
+
+variable {ι : Type*}
+
+theorem product_le (s : Finset ι) (a b v : ι → ℂ)
+    (hb : ∀ i, ‖b i‖ < 1) (hv : ∀ i, ‖v i‖ = 1) :
+    ‖∏ i ∈ s, value (a i) (b i) (v i)‖ ≤ ∏ i ∈ s, peak (a i) (b i) := by
+  rw [norm_prod]
+  exact prod_le_prod (fun _ _ => norm_nonneg _) fun i _ => value_le (hb i) (hv i) (a i)
+
+theorem product_attained (s : Finset ι) (a b : ι → ℂ) (hb : ∀ i, ‖b i‖ < 1) :
+    ∃ v : ι → ℂ, (∀ i, ‖v i‖ = 1) ∧
+      ‖∏ i ∈ s, value (a i) (b i) (v i)‖ = ∏ i ∈ s, peak (a i) (b i) := by
+  choose v hv he using fun i => attained (hb i) (a i)
+  refine ⟨v, hv, ?_⟩
+  rw [norm_prod]
+  exact prod_congr rfl fun i _ => he i
+
+end ExtremGate
+
+#print axioms ExtremGate.product_le
+#print axioms ExtremGate.product_attained
+end RoundTwo
+end
+
+noncomputable section
+namespace RoundTwo
+open Finset
+
+namespace ExtremGate
+
+theorem centered {ι : Type*} (s : Finset ι) (w : ι → ℝ) (z : ι → ℂ) (c : ℂ)
+    (hw : ∀ i ∈ s, 0 ≤ w i) (hz : ∀ i ∈ s, ‖z i‖ ≤ 1)
+    (hc : ∑ i ∈ s, w i • z i = (∑ i ∈ s, w i) • c) :
+    ∑ i ∈ s, w i * ‖z i - c‖^2 ≤ (∑ i ∈ s, w i) * (1-‖c‖^2) := by
+  have he : ∑ i ∈ s, w i * inner ℝ c (z i) = (∑ i ∈ s, w i) * ‖c‖^2 := by
+    have h := congrArg (innerSL ℝ c) hc
+    simp only [map_sum, map_smul, innerSL_apply_apply, smul_eq_mul,
+      real_inner_self_eq_norm_sq] at h
+    exact h
+  have hb : ∑ i ∈ s, w i * ‖z i‖^2 ≤ ∑ i ∈ s, w i := by
+    apply sum_le_sum
+    intro i hi
+    apply mul_le_of_le_one_right (hw i hi)
+    simpa using pow_le_pow_left₀ (norm_nonneg (z i)) (hz i hi) 2
+  have hi (i : ι) : w i * ‖z i - c‖^2 =
+      w i * ‖z i‖^2 - 2 * (w i * inner ℝ c (z i)) + w i * ‖c‖^2 := by
+    rw [norm_sub_rev, norm_sub_sq_real]
+    ring
+  simp_rw [hi]
+  rw [sum_add_distrib, sum_sub_distrib, ← mul_sum, he, ← sum_mul]
+  linarith only [hb]
+
+theorem power_lip {x y : ℂ} (hx : ‖x‖ ≤ 1) (hy : ‖y‖ ≤ 1) (n : ℕ) :
+    ‖x^n - y^n‖ ≤ (n:ℝ) * ‖x-y‖ := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    have he : x^(n+1) - y^(n+1) = (x^n-y^n)*x + y^n*(x-y) := by ring
+    have hpy : ‖y^n‖ ≤ 1 := by
+      rw [norm_pow]
+      exact pow_le_one₀ (norm_nonneg _) hy
+    rw [he, Nat.cast_succ]
+    refine (norm_add_le _ _).trans ?_
+    rw [norm_mul, norm_mul, add_mul, one_mul]
+    exact add_le_add ((mul_le_of_le_one_right (norm_nonneg _) hx).trans ih)
+      (mul_le_of_le_one_left (norm_nonneg _) hpy)
+
+end ExtremGate
+
+#print axioms ExtremGate.centered
+#print axioms ExtremGate.power_lip
 end RoundTwo
 end
